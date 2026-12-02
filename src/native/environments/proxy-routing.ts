@@ -12,7 +12,7 @@ import {
   shortNames,
   webPort,
 } from "./definition";
-import { containerName } from "./translate";
+import { composeContainer, type ComposeEntry } from "./compose-plan";
 
 export interface ProxyPort extends EnvHostPort {
   raw: boolean;
@@ -45,25 +45,38 @@ export function proxyTask(
   slug: string,
   startedAt: number,
   paused: boolean,
+  entry: ComposeEntry | null = null,
 ): ProxyTask {
   const labels = shortNames(env.services.map((service) => service.name));
+  const services: ProxyService[] = orderServices(env.services)
+    .filter((service) => service.ports.length > 0)
+    .map((service) => ({
+      name: service.name,
+      label: labels.get(service.name) ?? service.name,
+      container: composeContainer(slug, service.name),
+      web: webPort(service),
+      ports: portMappings(service).map((port) => ({
+        ...port,
+        raw: rawPort(service, port.container),
+      })),
+    }));
+  const proxy: ProxyService[] = entry
+    ? [
+        {
+          name: entry.service,
+          label: entry.service,
+          container: composeContainer(slug, entry.service),
+          web: entry.port,
+          ports: [],
+        },
+      ]
+    : [];
   return {
     slug,
     startedAt,
     paused,
-    main: mainService(env)?.name ?? null,
-    services: orderServices(env.services)
-      .filter((service) => service.ports.length > 0)
-      .map((service) => ({
-        name: service.name,
-        label: labels.get(service.name) ?? service.name,
-        container: containerName(slug, service.name),
-        web: webPort(service),
-        ports: portMappings(service).map((port) => ({
-          ...port,
-          raw: rawPort(service, port.container),
-        })),
-      })),
+    main: entry?.service ?? mainService(env)?.name ?? null,
+    services: [...proxy, ...services],
   };
 }
 

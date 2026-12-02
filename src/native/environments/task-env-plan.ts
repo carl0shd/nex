@@ -12,10 +12,9 @@ import {
   serviceAddress,
   serviceRole,
   slugName,
-  WORKSPACE_PATH,
   webPort,
 } from "./definition";
-import { containerName, type ContainerRun } from "./translate";
+import { composeContainer, type ComposeEntry } from "./compose-plan";
 import type {
   StoredTaskEnv,
   TaskEnvDown,
@@ -146,28 +145,6 @@ export interface MountTarget {
   target: string;
 }
 
-function repoPath(source: string): string {
-  const normalized = posix.normalize(source).replace(/\/+$/, "");
-  return normalized === "." ? "" : normalized;
-}
-
-export function mountTargets(env: ProjectEnvironment, slug: string): MountTarget[] {
-  return env.services.flatMap((service) => {
-    const container = containerName(slug, service.name);
-    if (service.kind === "app") {
-      return [{ service: service.name, container, source: "", target: WORKSPACE_PATH }];
-    }
-    return (service.mounts ?? [])
-      .filter((mount) => !mount.readOnly)
-      .map((mount) => ({
-        service: service.name,
-        container,
-        source: repoPath(mount.source),
-        target: mount.target,
-      }));
-  });
-}
-
 export interface ForwardBatch {
   container: string;
   paths: string[];
@@ -199,18 +176,6 @@ export function forwardedPath(path: string, exists: boolean): string {
   return parent === "." ? "" : parent;
 }
 
-// Touching each file with its own times fires inotify in the container without changing the
-// file on the Mac, so the watcher here can tell the echo from a real edit.
-export const touchArgs = (batch: ForwardBatch) => [
-  "exec",
-  batch.container,
-  "sh",
-  "-c",
-  'for f; do touch -c -r "$f" "$f"; done',
-  "sh",
-  ...batch.paths,
-];
-
 export interface ObservedContainer {
   service: string;
   running: boolean;
@@ -240,12 +205,6 @@ export function reconciledStatus(
   return { status: observed };
 }
 
-export function exitCodeFromBootLog(log: string): number | null {
-  const matches = [...log.matchAll(/status: (-?\d+) managed process exit/g)];
-  const last = matches.at(-1)?.[1];
-  return last === undefined ? null : Number(last);
-}
-
 export function downFrom(
   service: string,
   code: number | null,
@@ -257,7 +216,7 @@ export function downFrom(
 export interface AddressOptions {
   port: number;
   nex: boolean;
-  hostPorts?: boolean;
+  entry?: ComposeEntry | null;
 }
 
 export const DEFAULT_ADDRESSES: AddressOptions = { port: ENTRY_PORT, nex: false };
@@ -269,10 +228,11 @@ export function serviceUrl(
   addresses: AddressOptions = DEFAULT_ADDRESSES,
 ): Pick<TaskEnvService, "address" | "url" | "localhostUrl"> {
   const opens = serviceRole(service) === "open" && webPort(service) !== undefined;
-  const local = opens ? serviceAddress(env, service, slug, LOCAL_DOMAIN) : null;
+  const root = !addresses.entry;
+  const local = opens ? serviceAddress(env, service, slug, LOCAL_DOMAIN, root) : null;
   if (!local) return { address: null, url: null, localhostUrl: null };
   const localhostUrl = originFor(local, addresses.port);
-  const nex = addresses.nex ? serviceAddress(env, service, slug, NEX_ADDRESS_DOMAIN) : null;
+  const nex = addresses.nex ? serviceAddress(env, service, slug, NEX_ADDRESS_DOMAIN, root) : null;
   const url = nex ? originFor(nex, addresses.port) : localhostUrl;
   return {
     address: url.replace(/^http:\/\//, ""),
@@ -293,57 +253,61 @@ export function initialServices(
   state: TaskEnvServiceState = "waiting",
   addresses: AddressOptions = DEFAULT_ADDRESSES,
 ): TaskEnvService[] {
-  const main = mainService(env)?.name;
-  return orderServices(env.services).map((service) => ({
+  const main = addresses.entry ? null : mainService(env)?.name;
+  const services = orderServices(env.services).map((service) => ({
     name: service.name,
     state,
     ports: service.ports,
     main: service.name === main,
-    localPort: addresses.hostPorts === false ? null : forwardedPort(service),
+    localPort: forwardedPort(service),
     ...serviceUrl(env, service, slug, addresses),
   }));
+  return addresses.entry
+    ? [entryService(addresses.entry, slug, state, addresses), ...services]
+    : services;
 }
 
-export function logsCommand(binary: string, slug: string, services: readonly string[]): string {
-  const quoted = `'${binary.replace(/'/g, `'\\''`)}'`;
-  if (services.length === 1) {
-    return `${quoted} logs -n 200 -f ${containerName(slug, services[0] as string)}`;
-  }
-  const width = Math.max(...services.map((service) => service.length));
-  const follow = services.map(
-    (service) =>
-      `(${quoted} logs -n 50 -f ${containerName(slug, service)} 2>&1 | sed -u 's/^/${service.padEnd(width)} | /') &`,
-  );
-  return `(${follow.join(" ")} wait)`;
-}
-
-export function withPortProbe(
-  spec: ContainerRun,
-  service: EnvServiceDef | undefined,
-): ContainerRun {
-  const port = service?.ports[0];
-  return spec.ready || port === undefined ? spec : { ...spec, ready: { port } };
+export function entryService(
+  entry: ComposeEntry,
+  slug: string,
+  state: TaskEnvServiceState,
+  addresses: AddressOptions,
+): TaskEnvService {
+  const localhostUrl = originFor(`${slug}.${LOCAL_DOMAIN}`, addresses.port);
+  const url = addresses.nex
+    ? originFor(`${slug}.${NEX_ADDRESS_DOMAIN}`, addresses.port)
+    : localhostUrl;
+  return {
+    name: entry.service,
+    state,
+    ports: [entry.port],
+    main: true,
+    localPort: null,
+    address: url.replace(/^http:\/\//, ""),
+    url,
+    localhostUrl: addresses.nex ? localhostUrl : null,
+  };
 }
 
 function agentServiceLine(slug: string, service: TaskEnvService): string {
   const inside = service.ports.map((port) => `${service.name}:${port}`).join(", ");
   const where = [service.url, inside && `inside the task ${inside}`].filter(Boolean).join(" · ");
-  return `- ${service.name}${where ? `: ${where}` : ""} (container ${containerName(slug, service.name)})`;
+  return `- ${service.name}${where ? `: ${where}` : ""} (container ${composeContainer(slug, service.name)})`;
 }
 
 export function agentEnvironmentNote(
   slug: string,
   services: readonly TaskEnvService[],
-  binary: string,
+  compose: string,
 ): string | null {
   if (services.length === 0) return null;
   return [
-    "This task has its own environment in Nex: every service runs in an Apple container from this worktree, with its own databases. Nex starts, pauses and resumes it, so don't start these services yourself (no docker compose, no dev servers on the Mac).",
+    "This task has its own environment in Nex: its services run with Docker Compose in Nex's Colima machine, from this worktree, with their own databases. Nex starts, pauses and resumes it, so don't start these services yourself (no docker compose up, no dev servers on the Mac).",
     "",
     "Services:",
     ...services.map((service) => agentServiceLine(slug, service)),
     "",
-    `Run a command inside a service with \`${binary} exec <container> <command>\` and read its output with \`${binary} logs -n 100 <container>\`.`,
+    `Run a command inside a service with \`${compose} exec <service> <command>\` and read its output with \`${compose} logs --tail 100 <service>\`.`,
     services.some((service) => service.localPort !== null)
       ? "Edits in the worktree reach the containers within a second. Use the addresses above from the Mac: localhost ports reach whichever task the user is viewing, not necessarily this one."
       : "Edits in the worktree reach the containers within a second. Use the addresses above from the Mac.",

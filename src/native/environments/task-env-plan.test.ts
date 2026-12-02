@@ -3,14 +3,11 @@ import type { EnvServiceDef, ProjectEnvironment } from "@native/db/types";
 import {
   admit,
   budgetGb,
-  exitCodeFromBootLog,
   forwardedPath,
   forwardPlan,
   idleToPause,
   initialServices,
-  logsCommand,
   MAX_SLUG,
-  mountTargets,
   notesEnvironment,
   observedStatus,
   pauseAfterMs,
@@ -23,7 +20,6 @@ import {
   slugSource,
   startsByItself,
   taskSlug,
-  touchArgs,
   type IdleCandidate,
 } from "@native/environments/task-env-plan";
 
@@ -171,15 +167,11 @@ describe("idle pause", () => {
 });
 
 describe("hot reload forwarding", () => {
-  const targets = mountTargets(env, "fix-login");
-
-  it("maps every writable bind mount to its container", () => {
-    expect(targets).toEqual([
-      { service: "web", container: "nex-fix-login-web", source: "", target: "/workspace" },
-      { service: "api", container: "nex-fix-login-api", source: "backend", target: "/app" },
-      { service: "worker", container: "nex-fix-login-worker", source: "", target: "/workspace" },
-    ]);
-  });
+  const targets = [
+    { service: "web", container: "nex-fix-login-web", source: "", target: "/workspace" },
+    { service: "api", container: "nex-fix-login-api", source: "backend", target: "/app" },
+    { service: "worker", container: "nex-fix-login-worker", source: "", target: "/workspace" },
+  ];
 
   it("touches the container paths of the changed files, one batch per container", () => {
     expect(forwardPlan(targets, ["backend/app/views.py", "src/App.tsx", "backend"])).toEqual([
@@ -196,19 +188,10 @@ describe("hot reload forwarding", () => {
     expect(forwardPlan(targets.slice(1, 2), ["backendless/x.py"])).toEqual([]);
   });
 
-  it("caps a batch and touches without creating files", () => {
+  it("caps a batch", () => {
     const changed = Array.from({ length: 5 }, (_, index) => `backend/${index}.py`);
     const [batch] = forwardPlan(targets.slice(1, 2), changed, 2);
     expect(batch?.paths).toEqual(["/app/0.py", "/app/1.py"]);
-    expect(touchArgs(batch!)).toEqual([
-      "exec",
-      "nex-fix-login-api",
-      "sh",
-      "-c",
-      'for f; do touch -c -r "$f" "$f"; done',
-      "sh",
-      ...batch!.paths,
-    ]);
   });
 
   it("touches the folder of a deleted file", () => {
@@ -255,19 +238,22 @@ describe("reconciling with the containers on this Mac", () => {
     expect(reconciledStatus(undefined, "none").status).toBe("none");
     expect(reconciledStatus({ slug: "a", status: "paused" }, "running").status).toBe("running");
   });
-
-  it("reads the exit code from the boot log", () => {
-    const log = [
-      "info vminitd: id: nex-a-web, pid: 128 started managed process",
-      "info vminitd: id: nex-a-web, status: 1 managed process exit",
-      "info vminitd: id: nex-a-web closing relay for StandardIO stdout",
-    ].join("\n");
-    expect(exitCodeFromBootLog(log)).toBe(1);
-    expect(exitCodeFromBootLog("")).toBeNull();
-  });
 });
 
 describe("services and addresses", () => {
+  it("puts the compose proxy at the task's address when the project has one", () => {
+    const entry = { service: "traefik", port: 80 };
+    const services = initialServices(env, "fix-login", "waiting", { port: 80, nex: true, entry });
+    expect(services[0]).toMatchObject({
+      name: "traefik",
+      main: true,
+      url: "http://fix-login.nex",
+      localhostUrl: "http://fix-login.localhost",
+    });
+    expect(services.find((item) => item.name === "web")?.url).toBe("http://web.fix-login.nex");
+    expect(services.filter((item) => item.main)).toHaveLength(1);
+  });
+
   it("gives an address only to the services you open", () => {
     const services = initialServices(env, "fix-login");
     expect(services.map((item) => [item.name, item.url])).toEqual([
@@ -314,24 +300,15 @@ describe("services and addresses", () => {
     expect(forwardedPort(env.services.find((item) => item.name === "worker")!)).toBeNull();
   });
 
-  it("follows one service's log, or all of them labelled", () => {
-    expect(logsCommand("/usr/local/bin/container", "a", ["web"])).toBe(
-      "'/usr/local/bin/container' logs -n 200 -f nex-a-web",
-    );
-    const all = logsCommand("/usr/local/bin/container", "a", ["db", "web"]);
-    expect(all).toContain("logs -n 50 -f nex-a-db 2>&1 | sed -u 's/^/db  | /') &");
-    expect(all).toContain("logs -n 50 -f nex-a-web 2>&1 | sed -u 's/^/web | /') &");
-    expect(all.endsWith("wait)")).toBe(true);
-  });
-
   it("tells the agent where its services answer and how to reach them", () => {
     const services = initialServices(env, "fix-login", "ready", { port: 80, nex: true });
-    const note = agentEnvironmentNote("fix-login", services, "/usr/local/bin/container") ?? "";
+    const note =
+      agentEnvironmentNote("fix-login", services, "docker compose -p nex-fix-login") ?? "";
     expect(note).toContain(
-      "- web: http://fix-login.nex · inside the task web:3000 (container nex-fix-login-web)",
+      "- web: http://fix-login.nex · inside the task web:3000 (container nex-fix-login-web-1)",
     );
-    expect(note).toContain("- worker (container nex-fix-login-worker)");
-    expect(note).toContain("`/usr/local/bin/container exec <container> <command>`");
+    expect(note).toContain("- worker (container nex-fix-login-worker-1)");
+    expect(note).toContain("`docker compose -p nex-fix-login exec <service> <command>`");
     expect(agentEnvironmentNote("fix-login", [], "container")).toBeNull();
   });
 });

@@ -216,6 +216,37 @@ function commandText(value: unknown): string | undefined {
 }
 
 const REMOTE_CONTEXT = /^[a-z][a-z0-9+.-]*:\/\/|^git@|\.git(#|$)/i;
+const CONTEXT_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+const DEFAULT_SSH = "default";
+
+export function namedContexts(
+  service: string,
+  value: unknown,
+): { contexts: Record<string, string>; warnings: string[] } {
+  const contexts: Record<string, string> = {};
+  const warnings: string[] = [];
+  for (const [key, path] of Object.entries(environmentEntries(value, {}))) {
+    const local = !CONTEXT_SCHEME.test(path) && !REMOTE_CONTEXT.test(path);
+    if (local && !repoPath(path).startsWith("..")) contexts[key] = repoPath(path);
+    else warnings.push(`${service}: Nex can’t use the build context ${key} (${path}).`);
+  }
+  return { contexts, warnings };
+}
+
+export function sshForward(service: string, value: unknown): { ssh: boolean; warnings: string[] } {
+  const ids = Array.isArray(value)
+    ? value.flatMap((item) => scalar(item)?.split("=")[0] ?? [])
+    : isRecord(value)
+      ? Object.keys(value)
+      : [];
+  const others = ids.filter((id) => id !== DEFAULT_SSH);
+  return {
+    ssh: ids.includes(DEFAULT_SSH),
+    warnings: others.map(
+      (id) => `${service}: Apple container only forwards your SSH agent, not the ${id} key.`,
+    ),
+  };
+}
 
 interface ServiceResult {
   service?: EnvServiceDef;
@@ -242,19 +273,26 @@ async function buildSection(
   const dockerfile = repoPath(context, scalar(section.dockerfile) ?? "Dockerfile");
   const target = scalar(section.target);
   const args = environmentEntries(section.args, vars);
+  const named = namedContexts(name, section.additional_contexts);
+  const ssh = sshForward(name, section.ssh);
   const build: EnvBuild = {
     context,
     dockerfile,
     ...(target ? { target } : {}),
     ...(Object.keys(args).length ? { args } : {}),
+    ...(Object.keys(named.contexts).length ? { contexts: named.contexts } : {}),
+    ...(ssh.ssh ? { ssh: true } : {}),
   };
+  const warnings = [...named.warnings, ...ssh.warnings];
   const text = await files.read(dockerfile);
   if (text === null) return { build, files: [], warnings: [`${name}: ${dockerfile} is missing.`] };
   const missingStage = target && !hasStage(parseDockerfile(text), target);
   return {
     build,
     files: [dockerfile],
-    warnings: missingStage ? [`${name}: ${dockerfile} has no ${target} stage.`] : [],
+    warnings: missingStage
+      ? [...warnings, `${name}: ${dockerfile} has no ${target} stage.`]
+      : warnings,
   };
 }
 
@@ -323,7 +361,7 @@ async function composeService(
   } else if (!image) {
     return skip(`${name} has no image or build, so Nex skips it.`);
   } else if (PROXIES.has(imageRepository(image).split("/").at(-1) ?? "")) {
-    return skip(`Nex gives every service its own address, so ${name} isn’t needed.`);
+    return { files: used, warnings, namedVolumes: [] };
   }
 
   const known = build ? null : knownImage(image ?? "");

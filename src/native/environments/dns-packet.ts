@@ -7,6 +7,7 @@ const HEADER = 12;
 const MAX_LABELS = 128;
 
 const RCODE_FORMERR = 1;
+const RCODE_SERVFAIL = 2;
 const RCODE_NXDOMAIN = 3;
 const RCODE_NOTIMP = 4;
 
@@ -128,3 +129,6 @@ export function answerQuery(
     ...addresses.map((address) => answer(type, address, ttl)),
   ]);
 }
+
+export const serverFailure = (question: DnsQuestion): Buffer =>
+  Buffer.concat([header(question.id, question.flags, RCODE_SERVFAIL, 0), question.raw]);

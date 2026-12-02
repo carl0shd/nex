@@ -20,7 +20,7 @@ export interface EnvCopy {
   description: string;
 }
 
-const RUNTIME_SIZE = "about 160 MB";
+const RUNTIME_SIZE = "about 300 MB";
 
 const STEP_SECONDS: Record<EnvStepId, number> = {
   runtime: 50,
@@ -66,20 +66,19 @@ export function tookLabel(setup: EnvSetupState): string | undefined {
 export function unsupportedCopy(status: EnvironmentStatus): EnvCopy {
   return status.reasonUnsupported === "arch"
     ? {
-        title: "Environments need Apple silicon",
-        description: "Apple container only runs on Macs with Apple silicon.",
+        title: "Environments can’t run on this Mac",
+        description: "Colima needs a Mac with Apple silicon or Intel and macOS 13 or later.",
       }
     : {
-        title: "Environments need macOS 26",
-        description: `This Mac runs macOS ${status.macos}. Apple container only works on macOS 26 and later.`,
+        title: "Environments need macOS 13",
+        description: `This Mac runs macOS ${status.macos}. Colima needs macOS 13 or later.`,
       };
 }
 
 export function runtimeDetail(status: EnvironmentStatus): string {
   const { runtime } = status;
   if (runtime.compatible) return `Already on this Mac · ${runtime.version}`;
-  if (runtime.installed) return `Updates the version on this Mac · ${RUNTIME_SIZE}`;
-  return `Container runtime made by Apple · ${RUNTIME_SIZE}`;
+  return `Colima and Docker, installed with Homebrew · ${RUNTIME_SIZE}`;
 }
 
 export const memoryOptions = (choices: readonly number[]) =>

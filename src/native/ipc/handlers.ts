@@ -38,6 +38,8 @@ import {
   pauseIdleTaskEnvironments,
   pauseTaskEnvironment,
   restartTaskEnvironment,
+  taskEnvironmentFailureLog,
+  taskEnvironmentProblem,
   startTaskEnvironment,
   taskEnvironmentSize,
   taskEnvironments,
@@ -736,6 +738,10 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(IPC.ENV_TASK_PAUSE, (_, sessionId: string) => pauseTaskEnvironment(sessionId));
   ipcMain.handle(IPC.ENV_TASK_RESTART, (_, sessionId: string, service?: string) =>
     restartTaskEnvironment(sessionId, service),
+  );
+  ipcMain.handle(IPC.ENV_TASK_PROBLEM, (_, sessionId: string) => taskEnvironmentProblem(sessionId));
+  ipcMain.handle(IPC.ENV_TASK_FAILURE_LOG, (_, sessionId: string) =>
+    taskEnvironmentFailureLog(sessionId),
   );
   ipcMain.handle(IPC.ENV_TASK_VIEW, (_, sessionId: string | null) =>
     viewTaskEnvironment(sessionId),

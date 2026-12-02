@@ -177,6 +177,8 @@ export const IPC = {
   ENV_TASK_START: "environments:task-start",
   ENV_TASK_PAUSE: "environments:task-pause",
   ENV_TASK_RESTART: "environments:task-restart",
+  ENV_TASK_PROBLEM: "environments:task-problem",
+  ENV_TASK_FAILURE_LOG: "environments:task-failure-log",
   ENV_TASK_VIEW: "environments:task-view",
   ENV_TASK_LOGS: "environments:task-logs",
   ENV_TASK_SIZE: "environments:task-size",

@@ -248,7 +248,19 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             </>
           }
         />
-        <AppEnvBanner sessionId={sessionId} onLogs={openLogs} />
+        <AppEnvBanner
+          sessionId={sessionId}
+          onLogs={openLogs}
+          onFix={
+            agent
+              ? (message) => {
+                  setAgentRunning(sessionId, true);
+                  void window.api.agentSend(sessionId, message);
+                  setView("agent");
+                }
+              : undefined
+          }
+        />
         {view === "agent" && agent && (
           <AppTaskAgent
             ref={agentRef}

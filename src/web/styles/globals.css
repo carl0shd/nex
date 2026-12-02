@@ -80,6 +80,7 @@
   --violet-deep: #5a3fb0;
   --violet-ink: #5a3fb0;
   --violet-tint: rgb(107 79 196 / 12%);
+  --violet-glint: #a58cf0;
   --claude: #d97757;
   --claude-tile: #f6e7e0;
   --control-off: #e3e2de;
@@ -174,6 +175,7 @@
   --violet-deep: #6b4fc4;
   --violet-ink: #b6a3f5;
   --violet-tint: rgb(138 111 224 / 16%);
+  --violet-glint: #ece6ff;
   --claude: #d97757;
   --claude-tile: #2a211d;
   --control-off: #262628;
@@ -261,6 +263,7 @@
   --color-scrim: var(--scrim);
   --color-violet-ink: var(--violet-ink);
   --color-violet-tint: var(--violet-tint);
+  --color-violet-glint: var(--violet-glint);
   --color-claude: var(--claude);
   --color-claude-tile: var(--claude-tile);
   --color-control-off: var(--control-off);
@@ -1901,6 +1904,113 @@ body {
 
 @utility caret-blink {
   animation: caret-blink 1.05s steps(1) infinite;
+}
+
+/* The word ultracode in a message: a violet shimmer and two pixel stars that take no layout space. */
+.ultracode-word {
+  position: relative;
+  font-weight: 500;
+  white-space: nowrap;
+  color: transparent;
+  caret-color: var(--ink);
+  background: linear-gradient(
+      90deg,
+      var(--violet-ink) 35%,
+      var(--violet-glint) 50%,
+      var(--violet-ink) 65%
+    )
+    0 0 / 200% 100%;
+  background-clip: text;
+  animation: shimmer-text 2.4s linear infinite;
+}
+
+.ultracode-word::before,
+.ultracode-word::after {
+  content: "";
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  pointer-events: none;
+  background: var(--violet-glint);
+  opacity: 0;
+  animation: ultracode-pixel-star 2.4s step-end infinite;
+}
+
+.ultracode-word::after {
+  top: 0;
+  right: 3px;
+}
+
+.ultracode-word::before {
+  top: 2px;
+  left: 4px;
+  animation-delay: -1.2s;
+}
+
+@keyframes ultracode-pixel-star {
+  0% {
+    opacity: 0;
+    box-shadow: none;
+  }
+  12% {
+    opacity: 1;
+    box-shadow: none;
+  }
+  24% {
+    opacity: 1;
+    box-shadow:
+      2px 0 var(--violet-glint),
+      -2px 0 var(--violet-glint),
+      0 2px var(--violet-glint),
+      0 -2px var(--violet-glint);
+  }
+  36% {
+    opacity: 1;
+    box-shadow:
+      2px 0 var(--violet-glint),
+      -2px 0 var(--violet-glint),
+      0 2px var(--violet-glint),
+      0 -2px var(--violet-glint),
+      4px 0 color-mix(in srgb, var(--violet) 55%, transparent),
+      -4px 0 color-mix(in srgb, var(--violet) 55%, transparent),
+      0 4px color-mix(in srgb, var(--violet) 55%, transparent),
+      0 -4px color-mix(in srgb, var(--violet) 55%, transparent);
+  }
+  48% {
+    opacity: 1;
+    box-shadow:
+      2px 0 var(--violet-glint),
+      -2px 0 var(--violet-glint),
+      0 2px var(--violet-glint),
+      0 -2px var(--violet-glint);
+  }
+  60% {
+    opacity: 1;
+    box-shadow: none;
+  }
+  72%,
+  100% {
+    opacity: 0;
+    box-shadow: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ultracode-word {
+    animation: none;
+    background-position: 50% 0;
+  }
+
+  .ultracode-word::before,
+  .ultracode-word::after {
+    animation: none;
+    opacity: 1;
+    box-shadow:
+      2px 0 var(--violet-glint),
+      -2px 0 var(--violet-glint),
+      0 2px var(--violet-glint),
+      0 -2px var(--violet-glint);
+  }
 }
 
 /* Effort slider: X-high and Max warm a dithered field in green, Ultracode fills it in violet. */

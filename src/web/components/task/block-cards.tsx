@@ -77,21 +77,26 @@ export function CardButton({
   kind = "neutral",
   size = "md",
   disabled = false,
+  title,
+  className,
   onClick,
 }: {
   children: ReactNode;
   kind?: "primary" | "neutral" | "quiet" | "danger";
   size?: "sm" | "md";
   disabled?: boolean;
+  title?: string;
+  className?: string;
   onClick?: () => void;
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
+      title={title}
       onClick={onClick}
       className={cn(
-        "interactive press flex cursor-pointer items-center gap-1.5 rounded-full font-medium whitespace-nowrap select-none",
+        "interactive press flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full font-medium whitespace-nowrap select-none",
         size === "md" ? "h-7 px-3 text-xs" : "-my-1 h-6 px-2.5 text-2xs",
         kind === "primary" && "bg-accent text-on-accent hover:bg-accent-hover",
         kind === "neutral" &&
@@ -99,6 +104,7 @@ export function CardButton({
         kind === "quiet" && "text-ink-3 hover:text-ink-2",
         kind === "danger" && "text-red hover:bg-red-tint",
         "disabled:pointer-events-none disabled:opacity-50",
+        className,
       )}
     >
       {children}

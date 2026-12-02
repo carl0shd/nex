@@ -1,6 +1,7 @@
 import type { Project, Session } from "@native/db/types";
 import type {
   BlockedPort,
+  EnvLogSection,
   TaskEnvService,
   TaskEnvServiceState,
   TaskEnvState,
@@ -336,3 +337,16 @@ export function closeEnvironment(
     address: main && taskAddress(main)?.label,
   };
 }
+
+export function envProblemKey(env: TaskEnvState | undefined): string | null {
+  if (env?.status === "failed") return `failed:${env.error ?? ""}`;
+  if (env?.status === "down" && env.down) return `down:${env.down.service}:${env.down.code}`;
+  return null;
+}
+
+export const envLogText = (sections: readonly EnvLogSection[]): string =>
+  sections
+    .map((section) =>
+      [`${section.services.join(", ")}: ${section.detail}`, ...section.lines].join("\n"),
+    )
+    .join("\n\n");

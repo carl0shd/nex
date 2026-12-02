@@ -9,15 +9,16 @@ import {
 } from "@native/environments/resolver-file";
 
 const APPLE = "domain nex\nsearch nex\nnameserver 127.0.0.1\nport 2053\n";
-const BINARY = "/usr/local/bin/container";
+const CLEAN = { discovery: false, legacy: false, gatewayRules: false, gatewayDaemon: false };
+const LEFTOVERS = { discovery: true, legacy: true, gatewayRules: true, gatewayDaemon: true };
 
 describe("resolver file", () => {
-  it("points .nex at Nex's DNS on its port, ahead of Apple container's", () => {
+  it("points .nex at Nex's DNS on its port", () => {
     expect(resolverContents(53535)).toBe("nameserver 127.0.0.1\nport 53535\nsearch_order 1\n");
     expect(resolverMatches(resolverContents(53535), 53535)).toBe(true);
   });
 
-  it("reads Apple container's file", () => {
+  it("reads a resolver file", () => {
     expect(parseResolver(APPLE)).toEqual({
       nameservers: ["127.0.0.1"],
       port: 2053,
@@ -31,43 +32,39 @@ describe("resolver file", () => {
     expect(resolverMatches(APPLE, 53535)).toBe(false);
     expect(resolverMatches(resolverContents(53536), 53535)).toBe(false);
     expect(resolverMatches(resolverContents(53535), null)).toBe(false);
-    expect(resolverMatches("nameserver 127.0.0.1\nport 53535", 53535)).toBe(false);
     expect(resolverMatches("# nex\nnameserver 127.0.0.1\nport 53535\nsearch_order 1", 53535)).toBe(
       true,
     );
   });
 
-  it("needs Apple's discovery domain, and Apple's own .nex gone so it can't answer first", () => {
+  it("needs what Apple container left behind gone", () => {
     const nex = resolverContents(53535);
-    expect(addressesRegistered({ nex, discovery: true, legacy: false }, 53535)).toBe(true);
-    expect(addressesRegistered({ nex, discovery: false, legacy: false }, 53535)).toBe(false);
-    expect(addressesRegistered({ nex, discovery: true, legacy: true }, 53535)).toBe(false);
+    expect(addressesRegistered({ nex, ...CLEAN }, 53535)).toBe(true);
+    expect(addressesRegistered({ nex, ...CLEAN, gatewayDaemon: true }, 53535)).toBe(false);
+    expect(addressesRegistered({ nex, ...CLEAN, discovery: true }, 53535)).toBe(false);
   });
 
-  it("moves Apple's domain to nexsvc and writes Nex's file in one admin batch", () => {
-    expect(
-      registerCommands("/tmp/nex", { nex: null, discovery: false, legacy: true }, BINARY),
-    ).toEqual([
-      [BINARY, "system", "dns", "delete", "nex"],
-      [BINARY, "system", "dns", "create", "nexsvc"],
+  it("writes Nex's file and clears Apple container's leftovers in one admin batch", () => {
+    expect(registerCommands("/tmp/nex", { nex: null, ...LEFTOVERS })).toEqual([
       ["/bin/mkdir", "-p", "/etc/resolver"],
       ["/usr/bin/install", "-m", "0644", "/tmp/nex", "/etc/resolver/nex"],
-    ]);
-    expect(
-      registerCommands("/tmp/nex", { nex: APPLE, discovery: true, legacy: false }, BINARY),
-    ).toHaveLength(2);
-  });
-
-  it("removes only the files that exist on uninstall", () => {
-    expect(unregisterCommands({ nex: "x", discovery: true, legacy: true })).toEqual([
       [
         "/bin/rm",
         "-f",
-        "/etc/resolver/nex",
         "/etc/resolver/containerization.nexsvc",
         "/etc/resolver/containerization.nex",
+        "/etc/pf.anchors/nex",
+        "/Library/LaunchDaemons/com.nex.app.container-dns.plist",
       ],
+      ["/sbin/pfctl", "-a", "com.apple/nex", "-F", "all"],
     ]);
-    expect(unregisterCommands({ nex: null, discovery: false, legacy: false })).toEqual([]);
+    expect(registerCommands("/tmp/nex", { nex: null, ...CLEAN })).toHaveLength(2);
+  });
+
+  it("removes only the files that exist on uninstall", () => {
+    expect(unregisterCommands({ nex: "x", ...CLEAN })).toEqual([
+      ["/bin/rm", "-f", "/etc/resolver/nex"],
+    ]);
+    expect(unregisterCommands({ nex: null, ...CLEAN })).toEqual([]);
   });
 });

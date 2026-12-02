@@ -1,38 +1,33 @@
+import { promises as dnsPromises } from "dns";
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "fs";
-import { totalmem } from "os";
+import { cpus, totalmem } from "os";
 import { join } from "path";
 import * as settings from "@native/db/repositories/settings.repo";
+import { readPreferences } from "@native/main/preferences";
 import { getNexDir } from "@native/paths";
-import { type EnvLog } from "./cli";
+import { removeAppleLeftovers } from "./apple-leftovers";
+import { run, runOk, type EnvLog } from "./cli";
+import { DOCKER_PS_FORMAT, parseDockerPs, parseStats } from "./compose-plan";
 import {
-  checkEnvironments,
-  hasOtherContent,
-  nexUsage,
-  NO_USAGE,
-  removeCheckImage,
-  removeLegacySetup,
-  removeNexResources,
-  removeProjectResources,
-} from "./containers";
-import { NEX_DOMAIN } from "./labels";
-import { friendlyError, memoryChoices } from "./parse";
-import {
-  containerBinary,
-  detectRuntime,
-  detectSupport,
-  downloadRuntime,
-  installRuntime,
-  runAsAdmin,
-  startSystem,
-  stopSystem,
-  systemRunning,
-  uninstallScript,
-  verifyPackage,
-  type HostSupport,
-} from "./runtime";
+  colimaPath,
+  colimaRunning,
+  composeRun,
+  deleteColima,
+  detectTools,
+  dockerRun,
+  installTools,
+  missingFormulas,
+  startColima,
+  stopColima,
+  type ColimaSize,
+} from "./docker";
+import { envInstance } from "./instance";
+import { NEX_DOMAIN, NEX_LABEL, PROJECT_LABEL, projectKey } from "./labels";
+import { refreshNexAddresses, registerAddressCommands, unregisterAddressCommands } from "./nex-dns";
+import { adminAppleScript, friendlyError, gbFromBytes, memoryChoices } from "./parse";
+import { blockedPorts } from "./proxy";
 import {
   completeSetup,
-  downloadDetail,
   failStep,
   finishStep,
   newSetup,
@@ -42,19 +37,25 @@ import {
   startStep,
   stepDetail,
 } from "./setup-steps";
-import type { EnvironmentStatus, EnvSetupState, EnvStepId } from "./types";
-import { refreshNexAddresses, registerAddressCommands, unregisterAddressCommands } from "./nex-dns";
-import { blockedPorts } from "./proxy";
+import { budgetGb } from "./task-env-plan";
+import type { EnvironmentStatus, EnvSetupState, EnvStepId, EnvUnsupportedReason } from "./types";
 
 const STATE_KEY = "environments";
-const PROGRESS_EVERY_MS = 250;
-const LEGACY_DIRS = ["image", "scripts"];
 const PASSWORD_DETAIL = "Confirm with your password in the macOS dialog.";
+const ADMIN_TIMEOUT_MS = 10 * 60_000;
+const CHECK_TIMEOUT_MS = 5 * 60_000;
+const CHECK_IMAGE = "docker.io/library/alpine:3.20";
+const MIN_MACOS = 13;
+const MAC_LOOPBACK = "127.0.0.1";
+const LEGACY_DIRS = ["image", "scripts", "downloads", "resolver"];
+
+const ENGINE = "colima";
 
 interface StoredState {
   enabled: boolean;
   installedRuntime: boolean;
-  pulledCheckImage?: boolean;
+  cleanedApple?: boolean;
+  engine?: typeof ENGINE;
 }
 
 const envDir = () => join(getNexDir(), "environments");
@@ -63,7 +64,10 @@ export const environmentLogPath = () => join(envDir(), "setup.log");
 const readState = (): StoredState =>
   settings.get<StoredState>(STATE_KEY, { enabled: false, installedRuntime: false });
 
-export const environmentsEnabled = () => readState().enabled;
+export const environmentsEnabled = () => {
+  const state = readState();
+  return state.enabled && state.engine === ENGINE;
+};
 
 const writeState = (patch: Partial<StoredState>) =>
   settings.set(STATE_KEY, { ...readState(), ...patch });
@@ -79,18 +83,42 @@ export const log: EnvLog = (line) => {
   }
 };
 
-const removeDirs = (names: readonly string[]) => {
-  for (const name of names) rmSync(join(envDir(), name), { recursive: true, force: true });
-};
-
-let support: HostSupport | null = null;
-const hostSupport = async () => (support ??= await detectSupport());
-
 let queue: Promise<unknown> = Promise.resolve();
 export function exclusive<T>(task: () => Promise<T>): Promise<T> {
   const next = queue.then(task, task);
   queue = next.catch(() => {});
   return next;
+}
+
+export async function runAsAdmin(commands: readonly (readonly string[])[], output: EnvLog) {
+  if (commands.length === 0) return;
+  await runOk("osascript", ["-e", adminAppleScript(commands)], {
+    log: output,
+    timeoutMs: ADMIN_TIMEOUT_MS,
+  });
+}
+
+export function colimaSize(hostCpus = cpus().length): ColimaSize {
+  return {
+    cpus: Math.min(Math.max(hostCpus - 2, 2), 8),
+    memoryGb: budgetGb(readPreferences().envMemory, memoryChoices(hostMemoryGb())),
+  };
+}
+
+export const engineRunning = () => colimaRunning();
+
+let startingEngine: Promise<void> | null = null;
+
+export async function ensureEngine(): Promise<void> {
+  if (await colimaRunning()) return;
+  startingEngine ??= (async () => {
+    log("Starting Colima");
+    await startColima(colimaSize(), log);
+  })().finally(() => {
+    startingEngine = null;
+  });
+  await startingEngine;
+  if (!(await colimaRunning())) throw new Error("Colima didn’t start.");
 }
 
 const listeners = new Set<(state: EnvSetupState) => void>();
@@ -109,59 +137,98 @@ export function onSetupProgress(listener: (state: EnvSetupState) => void): () =>
 
 const latest = () => setup as EnvSetupState;
 
-const addressCommands = () =>
-  registerAddressCommands(join(envDir(), "resolver"), containerBinary());
-
 async function registerAddresses(onPrompt: () => void): Promise<void> {
-  const commands = await addressCommands();
+  const commands = await registerAddressCommands(join(envDir(), "resolver"));
   onPrompt();
   await runAsAdmin(commands, log);
   if (!refreshNexAddresses()) throw new Error(".nex addresses didn’t register.");
+}
+
+async function resolvesFromMac(address: string, expected: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const found = await dnsPromises.lookup(address, { family: 4 }).catch(() => null);
+    if (found?.address === expected) return true;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  return false;
+}
+
+async function checkEngine(onDetail: (detail: string) => void) {
+  onDetail("Starting a test container");
+  const started = Date.now();
+  const result = await dockerRun(
+    [
+      "run",
+      "--rm",
+      "--label",
+      `${NEX_LABEL}=${envInstance().label}`,
+      CHECK_IMAGE,
+      "sh",
+      "-c",
+      "nslookup registry-1.docker.io >/dev/null && echo nex-ok",
+    ],
+    { log, timeoutMs: CHECK_TIMEOUT_MS },
+  );
+  if (result.code !== 0 || !result.stdout.includes("nex-ok")) {
+    throw new Error(
+      `A test container couldn’t reach the internet: ${friendlyError(result.stderr || result.stdout)}`,
+    );
+  }
+  const startedMs = Date.now() - started;
+  if (envInstance().ownsMacNetwork) {
+    onDetail("Opening a .nex address");
+    if (!(await resolvesFromMac(`check-${Date.now().toString(36)}.${NEX_DOMAIN}`, MAC_LOOPBACK))) {
+      throw new Error(
+        ".nex addresses don’t resolve on this Mac. A VPN or DNS filter can block them.",
+      );
+    }
+  }
+  return startedMs;
 }
 
 type StepRunner = (index: number) => Promise<{ label: string; detail?: string }>;
 
 const STEP_RUNNERS: Record<EnvStepId, StepRunner> = {
   runtime: async (index) => {
-    const found = await detectRuntime();
-    if (found.compatible) {
-      return { label: `Apple container ${found.version} ready`, detail: "Already on this Mac" };
+    const tools = await detectTools();
+    const missing = missingFormulas(tools);
+    if (missing.length === 0) {
+      return {
+        label: `Colima ${tools.colimaVersion ?? ""} ready`.trim(),
+        detail: "Already on this Mac",
+      };
     }
-    let lastEmit = 0;
-    const pkg = await downloadRuntime(
-      join(envDir(), "downloads"),
-      (received, total) => {
-        const now = Date.now();
-        if (now - lastEmit < PROGRESS_EVERY_MS && received < total) return;
-        lastEmit = now;
-        publish(stepDetail(latest(), index, downloadDetail(received, total)));
-      },
-      log,
-    );
-    await verifyPackage(pkg, log);
-    publish(stepDetail(latest(), index, PASSWORD_DETAIL));
-    const register = refreshNexAddresses() ? [] : await addressCommands().catch(() => []);
-    try {
-      await installRuntime(pkg, register, log);
-    } catch (error) {
-      if (!(await detectRuntime()).compatible) throw error;
-      log("Apple container installed but .nex addresses didn’t register; the next step retries");
-    }
-    const installed = await detectRuntime();
-    if (!installed.compatible) throw new Error("Apple container didn’t install.");
+    publish(stepDetail(latest(), index, `Installing ${missing.join(", ")} with Homebrew`));
+    await installTools(missing, log);
     writeState({ installedRuntime: true });
-    return { label: `Apple container ${installed.version} installed` };
+    const installed = await detectTools();
+    if (missingFormulas(installed).length > 0) throw new Error("Colima and Docker didn’t install.");
+    return { label: `Colima ${installed.colimaVersion ?? ""} installed`.trim() };
   },
   system: async (index) => {
-    if (!(await systemRunning())) await startSystem(log);
-    if (!(await systemRunning())) throw new Error("Apple container’s services didn’t start.");
-    await removeLegacySetup(log, () =>
-      publish(stepDetail(latest(), index, "Removing what an earlier Nex set up")),
-    );
-    removeDirs(LEGACY_DIRS);
-    return { label: "Apple container running" };
+    const size = colimaSize();
+    if (!(await colimaRunning())) {
+      publish(
+        stepDetail(
+          latest(),
+          index,
+          `Starting a Linux machine · ${size.cpus} CPUs · ${size.memoryGb} GB`,
+        ),
+      );
+      await startColima(size, log);
+    }
+    if (!(await colimaRunning())) throw new Error("Colima didn’t start.");
+    if (!readState().cleanedApple) {
+      await removeAppleLeftovers(log).catch(() => {});
+      writeState({ cleanedApple: true });
+    }
+    for (const dir of LEGACY_DIRS) rmSync(join(envDir(), dir), { recursive: true, force: true });
+    return { label: "Colima running", detail: `${size.cpus} CPUs · ${size.memoryGb} GB` };
   },
   addresses: async (index) => {
+    if (!envInstance().ownsMacNetwork) {
+      return { label: ".localhost addresses", detail: "The installed Nex owns .nex" };
+    }
     if (refreshNexAddresses()) {
       return { label: ".nex addresses registered", detail: "Already on this Mac" };
     }
@@ -169,20 +236,18 @@ const STEP_RUNNERS: Record<EnvStepId, StepRunner> = {
     return { label: ".nex addresses registered" };
   },
   check: async (index) => {
-    const result = await checkEnvironments(log, (detail) =>
-      publish(stepDetail(latest(), index, detail)),
-    );
-    if (result.pulledImage) writeState({ pulledCheckImage: true });
+    const startedMs = await checkEngine((detail) => publish(stepDetail(latest(), index, detail)));
     return {
       label: "A test container ran and answered",
-      detail: `${result.address} · started in ${secondsLabel(result.startedMs)}`,
+      detail: `started in ${secondsLabel(startedMs)}`,
     };
   },
 };
 
 const RUNNING_DETAIL: Partial<Record<EnvStepId, string>> = {
-  system: "Installs the Linux kernel the first time.",
-  check: "Starts a test container and opens its .nex address.",
+  runtime: "Installs Colima and Docker with Homebrew the first time.",
+  system: "Starts the Linux machine your environments run in.",
+  check: "Starts a test container and opens a .nex address.",
 };
 
 async function runSetup(from: number): Promise<EnvSetupState> {
@@ -199,7 +264,7 @@ async function runSetup(from: number): Promise<EnvSetupState> {
       return latest();
     }
   }
-  writeState({ enabled: true });
+  writeState({ enabled: true, engine: ENGINE });
   publish(completeSetup(latest(), Date.now()));
   return latest();
 }
@@ -220,84 +285,136 @@ export function setupEnvironments(): EnvSetupState {
   return latest();
 }
 
+async function hostSupport(): Promise<{ macos: string; reason: EnvUnsupportedReason | null }> {
+  const macos = (await run("sw_vers", ["-productVersion"])).stdout.trim();
+  const major = Number(macos.split(".")[0]) || 0;
+  return { macos, reason: major >= MIN_MACOS ? null : "macos" };
+}
+
+async function nexUsage() {
+  const [listed, stats] = await Promise.all([
+    dockerRun([
+      "ps",
+      "--all",
+      "--filter",
+      `label=${NEX_LABEL}=${envInstance().label}`,
+      "--format",
+      DOCKER_PS_FORMAT,
+    ]),
+    dockerRun(["stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}"]),
+  ]);
+  const containers = listed.code === 0 ? parseDockerPs(listed.stdout) : [];
+  const prefix = `${envInstance().prefix}-`;
+  const bytes = [...(stats.code === 0 ? parseStats(stats.stdout) : new Map<string, number>())]
+    .filter(([name]) => name.startsWith(prefix))
+    .reduce((sum, [, value]) => sum + value, 0);
+  return {
+    containers: containers.length,
+    running: containers.filter((item) => item.state === "running").length,
+    usedGb: gbFromBytes(bytes),
+  };
+}
+
+const NO_USAGE = { containers: 0, running: 0, usedGb: 0 };
+
 export async function getEnvironmentStatus(): Promise<EnvironmentStatus> {
   const host = await hostSupport();
   const stored = readState();
-  const runtime = host.reason ? null : await detectRuntime();
-  const ready = Boolean(runtime?.compatible);
-  const up = ready && (await systemRunning());
-  const registered = refreshNexAddresses();
-  const usage = up ? await nexUsage() : NO_USAGE;
+  const tools = await detectTools();
+  const installed = missingFormulas(tools).length === 0;
+  const up = installed && (await colimaRunning());
   return {
     supported: host.reason === null,
     reasonUnsupported: host.reason,
     macos: host.macos,
     hostMemoryGb: hostMemoryGb(),
     memoryChoices: memoryChoices(hostMemoryGb()),
-    enabled: stored.enabled,
+    enabled: environmentsEnabled(),
     runtime: {
-      installed: runtime?.installed ?? false,
-      version: runtime?.version ?? null,
-      path: runtime?.path ?? null,
-      compatible: ready,
+      installed,
+      version: tools.colimaVersion,
+      path: colimaPath(),
+      compatible: installed,
       installedByNex: stored.installedRuntime,
       running: up,
     },
-    dns: { domain: NEX_DOMAIN, registered },
+    dns: {
+      domain: NEX_DOMAIN,
+      registered: !envInstance().ownsMacNetwork || refreshNexAddresses(),
+    },
     blockedPorts: blockedPorts(),
-    usage,
+    usage: up ? await nexUsage() : NO_USAGE,
     setup,
   };
 }
 
+async function projectsLabelled(label: string): Promise<string[]> {
+  const result = await dockerRun([
+    "ps",
+    "--all",
+    "--filter",
+    `label=${label}`,
+    "--format",
+    DOCKER_PS_FORMAT,
+  ]);
+  if (result.code !== 0) return [];
+  return [
+    ...new Set(
+      parseDockerPs(result.stdout)
+        .map((item) => item.project)
+        .filter(Boolean),
+    ),
+  ];
+}
+
+const downAll = async (projects: readonly string[]) => {
+  for (const project of projects) {
+    await composeRun(["-p", project, "down", "--volumes", "--remove-orphans", "--rmi", "local"], {
+      log,
+      timeoutMs: CHECK_TIMEOUT_MS,
+    });
+  }
+};
+
 export async function removeProjectEnvironments(projectPath: string): Promise<void> {
-  if (!(await detectRuntime()).installed || !(await systemRunning())) return;
+  if (!(await colimaRunning())) return;
   log(`Removing the environments of ${projectPath}`);
-  await removeProjectResources(projectPath, log).catch((error: unknown) =>
-    log(`Couldn’t remove them: ${error instanceof Error ? error.message : String(error)}`),
+  await downAll(await projectsLabelled(`${PROJECT_LABEL}=${projectKey(projectPath)}`)).catch(
+    (error: unknown) =>
+      log(`Couldn’t remove them: ${error instanceof Error ? error.message : String(error)}`),
   );
 }
 
 export function restartEnvironments(): Promise<void> {
   return exclusive(async () => {
-    log("Restarting Apple container");
-    if (await systemRunning()) await stopSystem(log);
-    await startSystem(log);
+    log("Restarting Colima");
+    if (await colimaRunning()) await stopColima(log);
+    await startColima(colimaSize(), log);
   });
 }
 
 export function repairAddresses(): Promise<void> {
   return exclusive(async () => {
     log("Repairing .nex addresses");
-    if (!refreshNexAddresses()) await registerAddresses(() => {});
+    if (envInstance().ownsMacNetwork && !refreshNexAddresses()) {
+      await registerAddresses(() => {});
+    }
   });
 }
 
 export function uninstallEnvironments(): Promise<void> {
   return exclusive(async () => {
     log("Removing environments");
-    const stored = readState();
-    const runtime = await detectRuntime();
-    const admin: string[][] = [];
-    if (runtime.installed) {
-      const wasRunning = await systemRunning();
-      if (!wasRunning) await startSystem(log);
-      await removeNexResources(log);
-      await removeLegacySetup(log);
-      if (stored.pulledCheckImage) await removeCheckImage(log);
-      if (stored.installedRuntime) {
-        const keepData = await hasOtherContent();
-        await stopSystem(log);
-        admin.push(uninstallScript(!keepData));
-      } else if (!wasRunning) {
-        await stopSystem(log);
-      }
+    if (await colimaRunning()) {
+      await downAll(await projectsLabelled(`${NEX_LABEL}=${envInstance().label}`)).catch(() => {});
     }
-    admin.unshift(...unregisterAddressCommands());
-    await runAsAdmin(admin, log);
+    if (envInstance().ownsMacNetwork) await deleteColima(log);
+    await runAsAdmin(unregisterAddressCommands(), log);
     refreshNexAddresses();
-    writeState({ enabled: false, installedRuntime: false, pulledCheckImage: false });
+    writeState({ enabled: false, installedRuntime: false });
     setup = null;
-    removeDirs([...LEGACY_DIRS, "downloads"]);
+    for (const dir of [...LEGACY_DIRS, "compose"]) {
+      rmSync(join(envDir(), dir), { recursive: true, force: true });
+    }
   });
 }

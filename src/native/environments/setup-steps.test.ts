@@ -30,7 +30,7 @@ describe("setup steps", () => {
     const failed = failStep(setup, 1, "The password dialog was closed.", 5);
     expect(failed.phase).toBe("failed");
     expect(failed.error).toEqual({
-      title: "Couldn’t start Apple container",
+      title: "Couldn’t start Colima",
       detail: "The password dialog was closed.",
     });
     expect(resumeIndex(failed)).toBe(1);

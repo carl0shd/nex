@@ -325,7 +325,8 @@ function environmentGroups(
         memory,
         row(
           setup?.phase === "failed" ? "Setup stopped" : "Set up environments",
-          setup?.error ?? "Installs Apple container and registers .nex addresses on this Mac.",
+          setup?.error ??
+            "Installs Colima and Docker with Homebrew and registers .nex addresses on this Mac.",
           <>
             {setup && (
               <Button variant="quiet" size="sm" onClick={actions.onShowEnvironmentLog}>
@@ -355,7 +356,7 @@ function environmentGroups(
       blocks: [
         custom(
           "runtime",
-          ["Apple container", "Restart", "Repair", ".nex addresses", env.runtime.version ?? ""],
+          ["Colima", "Docker", "Restart", "Repair", ".nex addresses", env.runtime.version ?? ""],
           <RuntimeCard
             runtime={env.runtime}
             onRestart={actions.onRestartEnvironments}

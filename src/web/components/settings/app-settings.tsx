@@ -331,7 +331,7 @@ export function AppSettings() {
           onShowEnvironmentLog: () => void window.api.showEnvironmentLog(),
           onRestartEnvironments: () =>
             void restartEnvironments()
-              .then(() => notifyCompact({ tone: "green", title: "Apple container restarted" }))
+              .then(() => notifyCompact({ tone: "green", title: "Colima restarted" }))
               .catch(environmentFailed),
           onRepairAddresses: () =>
             void repairAddresses()

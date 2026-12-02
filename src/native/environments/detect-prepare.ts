@@ -2,7 +2,7 @@ import type { EnvPrepareStep, EnvServiceDef } from "@native/db/types";
 import { knownImage, slugName, splitCommand, WORKSPACE_PATH } from "./definition";
 import { parseDockerfile } from "./dockerfile";
 import { repoPath, type ProjectFiles } from "./project-files";
-import { PROJECT_MOUNT } from "./translate";
+import { PROJECT_MOUNT } from "./compose-plan";
 
 interface Migrator {
   markers: string[];

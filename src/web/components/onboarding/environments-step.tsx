@@ -1,6 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
-import { CircleAlert, Database, Globe, MemoryStick, Package } from "lucide-react";
-import { AppleMark } from "@/components/atoms/brand-icons";
+import { CircleAlert, Container, Database, Globe, MemoryStick, Package } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { Orbit } from "@/components/atoms/orbit";
 import { StatusDot } from "@/components/atoms/status-dot";
@@ -46,7 +45,7 @@ const FALLBACK_FAILURE: EnvCopy = {
 
 const FALLBACK_UNSUPPORTED: EnvCopy = {
   title: "Environments aren’t available on this Mac",
-  description: "Apple container needs macOS 26 on Apple silicon.",
+  description: "Colima needs macOS 13 or later.",
 };
 
 function Card({ children, className }: { children: ReactNode; className?: string }) {
@@ -347,11 +346,11 @@ export function EnvironmentsStep({
     running: {
       title: "Setting up environments",
       description:
-        "About 30 seconds, plus the Apple container download if this Mac doesn’t have it yet. Tasks need it, so this finishes first.",
+        "About a minute, plus installing Colima and Docker with Homebrew if this Mac doesn’t have them yet. Tasks need it, so this finishes first.",
     },
     ready: {
       title: "Environments are ready",
-      description: `Apple container is running and .nex addresses work. New tasks in ${project} get their own environment.`,
+      description: `Colima is running and .nex addresses work. New tasks in ${project} get their own environment.`,
     },
     unsupported: setup.unsupported ?? FALLBACK_UNSUPPORTED,
     failed: setup.failure ?? FALLBACK_FAILURE,
@@ -414,7 +413,7 @@ export function EnvironmentsStep({
           <div className="flex flex-col gap-2">
             <span className="text-xs font-medium text-ink-3">Installs once on this Mac</span>
             <Card className="[&>*+*]:border-t [&>*+*]:border-line">
-              <InstallRow icon={AppleMark} title="Apple container" detail={runtimeDetail} />
+              <InstallRow icon={Container} title="Colima and Docker" detail={runtimeDetail} />
               <InstallRow
                 icon={Globe}
                 title=".nex addresses"

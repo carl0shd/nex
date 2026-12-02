@@ -25,6 +25,7 @@ import {
 import { CommandPill, FilePill } from "@/components/composer/inline-pill";
 import { LinkPillNode, pasteLinks, TypedLinkToPill } from "@/components/composer/link-pill-node";
 import { CommandPicker, FilePicker } from "@/components/composer/pickers";
+import { UltracodeWord } from "@/components/composer/ultracode-word";
 import {
   commandPickerEntries,
   commandPickerView,
@@ -289,6 +290,7 @@ export function RichEditor({
       }),
       LinkPillNode,
       TypedLinkToPill,
+      UltracodeWord,
       CommandArgsHint,
       Mention.extend({
         name: "fileMention",

@@ -6,6 +6,8 @@ import {
   environmentEntries,
   healthcheck,
   memoryMb,
+  namedContexts,
+  sshForward,
 } from "@native/environments/detect-compose";
 import { nodeMajor, scriptPort, urlServices } from "@native/environments/detect-stack";
 import { memoryFiles } from "@native/environments/project-files";
@@ -307,7 +309,6 @@ services:
       mounts: [{ source: "", target: "/app" }],
     });
     expect(env.warnings).toEqual([
-      "Nex gives every service its own address, so proxy isn’t needed.",
       "django: .envs/.gone is missing.",
       "worker: .envs/.gone is missing.",
     ]);
@@ -400,6 +401,42 @@ services:
       "oberon: oberon/Dockerfile has no production stage.",
       "triton-django, triton-celeryworker and uploads each get their own media volume.",
     ]);
+  });
+
+  it("keeps named build contexts and SSH forwarding from compose", async () => {
+    const env = await detectFromFiles(
+      memoryFiles({
+        "docker-compose.local.yaml": [
+          "services:",
+          "  backend:",
+          "    build:",
+          "      context: ./backend",
+          "      dockerfile: ../compose/local/backend/Dockerfile",
+          "      additional_contexts:",
+          "        compose: ./compose",
+          "        base: docker-image://python:3.14",
+          "      ssh:",
+          "        - default",
+          "        - deploy=~/.ssh/deploy",
+        ].join("\n"),
+        "compose/local/backend/Dockerfile": "FROM python\nCOPY --from=compose ./start /start",
+      }),
+    );
+    expect(env.services[0]?.build).toEqual({
+      context: "backend",
+      dockerfile: "compose/local/backend/Dockerfile",
+      contexts: { compose: "compose" },
+      ssh: true,
+    });
+    expect(env.warnings).toEqual(
+      expect.arrayContaining([
+        "backend: Nex can’t use the build context base (docker-image://python:3.14).",
+        "backend: Apple container only forwards your SSH agent, not the deploy key.",
+      ]),
+    );
+    expect(namedContexts("web", ["shared=../outside"]).contexts).toEqual({});
+    expect(sshForward("web", { default: "/tmp/agent" }).ssh).toBe(true);
+    expect(sshForward("web", undefined)).toEqual({ ssh: false, warnings: [] });
   });
 
   it("reports unset variables and broken YAML", async () => {
