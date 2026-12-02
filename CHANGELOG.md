@@ -1,5 +1,25 @@
 # nex
 
+## 2.0.0
+
+### Major Changes
+
+- 4227f37: Environments now run your project's Docker Compose setup as it is, on a Colima machine that Nex sets up for you instead of Apple container: set environments up again from Settings, and start each task's environment again.
+
+### Minor Changes
+
+- 4227f37: New "Fix with Claude" button when a task's environment doesn't start or a service goes down: it sends the error and its log to the task's agent so it can fix it.
+
+### Patch Changes
+
+- 4227f37: We now light up the word ultracode in violet with a shimmer and pixel stars when you type it in a task, so you know it's on.
+- 4227f37: We fixed an issue where environments couldn't build or reach their services while Cloudflare WARP was on.
+- 4227f37: When an environment doesn't start or a service stops, View log now shows what went wrong right under the warning, ready to copy.
+- 4227f37: Environments now support builds that copy files from other folders of the project and builds that use your SSH agent, as Docker Compose does.
+- 4227f37: Services you remove from a project's environment no longer start, build or need their env files in its tasks.
+- 4227f37: Environments now build each task from its own branch, so a change to a Dockerfile shows up in that task right away, and we remove the builds no task uses anymore.
+- 4227f37: We fixed long commands, paths and logs spilling out of permission requests and messages in tasks.
+
 ## 1.1.0
 
 ### Minor Changes
