@@ -1,4 +1,4 @@
-import { AppleMark } from "@/components/atoms/brand-icons";
+import { Container } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ValuePill } from "@/components/atoms/value-pill";
 import { usageTone, type UsageTone } from "@/lib/usage";
@@ -33,7 +33,7 @@ function health(runtime: RuntimeStatus): { label: string; tone: "green" | "orang
 }
 
 function summary(runtime: RuntimeStatus): string {
-  const parts = [runtime.version ? `Version ${runtime.version}` : "Apple container"];
+  const parts = [runtime.version ? `Version ${runtime.version}` : "Colima"];
   if (runtime.state !== "running") return [...parts, `${runtime.budgetGb} GB budget`].join(" · ");
   if (runtime.containers > 0) {
     parts.push(`${runtime.containers} ${runtime.containers === 1 ? "container" : "containers"}`);
@@ -63,11 +63,11 @@ export function RuntimeCard({
           running ? "bg-green-tint text-green" : "bg-hover text-ink-3",
         )}
       >
-        <AppleMark width={15} height={15} />
+        <Container width={15} height={15} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-2 text-sm font-medium text-ink">
-          Apple container
+          Colima
           <ValuePill tone={status.tone}>{status.label}</ValuePill>
         </span>
         <span className="text-xs text-ink-3 tabular-nums">{summary(runtime)}</span>

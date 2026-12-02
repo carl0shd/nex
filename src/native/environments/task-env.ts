@@ -1,10 +1,12 @@
 import { existsSync, statSync, watch } from "fs";
+import { readFile } from "fs/promises";
 import { totalmem } from "os";
 import { join } from "path";
 import { createTerminalForSession } from "@native/agents/agent-terminal";
 import {
   onAgentActivity,
   refreshAgentSystemNote,
+  setAgentEnv,
   setAgentSystemNote,
 } from "@native/agents/agent-runner";
 import * as projectRepo from "@native/db/repositories/project.repo";
@@ -14,33 +16,47 @@ import * as terminalRepo from "@native/db/repositories/terminal.repo";
 import type { Project, ProjectEnvironment, Session, Terminal } from "@native/db/types";
 import { isIgnored } from "@native/git/watcher";
 import { readPreferences } from "@native/main/preferences";
-import type { BuildPlan } from "./build";
-import { run, runOk } from "./cli";
+import { awaitServices } from "./compose-ready";
 import {
-  bootLog,
   containerMemory,
-  imageExists,
-  inspectContainer,
+  downProject,
+  execStep,
   lastLogLine,
-  listContainers,
-  listVolumes,
-  removeCleanBases,
-  removeTaskResources,
-} from "./containers";
-import { orderServices, searchDomain } from "./definition";
-import { migratesOnStart } from "./detect-prepare";
-import { brokenSummary, imageConfig, planRun, runServices, waitReady } from "./env-run";
+  nexContainers,
+  prepareProject,
+  projectStates,
+  projectVolumes,
+  publishedPort,
+  restartService,
+  serviceLogs,
+  stopProject,
+  touchInContainer,
+  upProject,
+  upLogPath,
+} from "./compose-engine";
 import {
-  APP_STOP_SECONDS,
-  dataServices,
-  prepareExecArgs,
-  stepServices,
-  stopArgs,
-  stopOrder,
-  STORE_STOP_SECONDS,
-} from "./env-steps";
-import { CHECK_LABEL, isNex, SERVICE_LABEL, TASK_LABEL } from "./labels";
-import { friendlyError, gbFromBytes, memoryChoices, parseLines, type ContainerInfo } from "./parse";
+  buildingService,
+  builtServices,
+  composeContainer,
+  composeProject,
+  failedBuild,
+  failureReason,
+  type ComposeEntry,
+  type DockerContainer,
+} from "./compose-plan";
+import { migratesOnStart } from "./detect-prepare";
+import { agentComposeCommand, agentDockerEnv, composeRun, composeShellCommand } from "./docker";
+import {
+  buildLog,
+  envProblemMessage,
+  envProblems,
+  isBuildFailure,
+  lastLines,
+  type EnvProblem,
+} from "./env-problem";
+import { dataServices, stepServices } from "./env-steps";
+import { envInstance } from "./instance";
+import { friendlyError, gbFromBytes, memoryChoices } from "./parse";
 import {
   blockedPorts,
   checkProxyPorts,
@@ -50,31 +66,27 @@ import {
   proxyEntryPort,
   setProxyTasks,
 } from "./proxy";
-import { envInstance } from "./instance";
 import { nexAddressesOn, onNexAddressesChange, refreshNexAddresses, startNexDns } from "./nex-dns";
 import { projectFiles } from "./project-files";
 import { proxyTask } from "./proxy-routing";
 import {
-  container,
-  containerPath,
-  ensureContentStore,
-  systemRunning,
-  volumeImagePath,
-} from "./runtime";
-import { environmentsEnabled, exclusive, log } from "./service";
+  engineRunning,
+  ensureEngine,
+  environmentLogPath,
+  environmentsEnabled,
+  exclusive,
+  log,
+} from "./service";
 import {
   agentEnvironmentNote,
   admit,
   budgetGb,
   downFrom,
   environmentMemoryMb,
-  exitCodeFromBootLog,
   forwardedPath,
   forwardPlan,
   idleToPause,
   initialServices,
-  logsCommand,
-  mountTargets,
   notesEnvironment,
   observedStatus,
   pauseAfterMs,
@@ -86,14 +98,12 @@ import {
   startsByItself,
   TASK_ENVS_KEY,
   taskSlug,
-  touchArgs,
-  withPortProbe,
   type AddressOptions,
   type IdleCandidate,
+  type MountTarget,
 } from "./task-env-plan";
-import { containerName, dataVolumeName, type ContainerRun } from "./translate";
 import type {
-  EnvCheckService,
+  EnvLogSection,
   StoredTaskEnv,
   TaskEnvPause,
   TaskEnvService,
@@ -103,15 +113,13 @@ import type {
 } from "./types";
 
 const POLL_MS = 15_000;
-const LEGACY_BASES_KEY = "cleanBases";
 const FORWARD_DEBOUNCE_MS = 150;
-const FORWARD_TIMEOUT_MS = 10_000;
 const USAGE_FRESH_MS = 5_000;
-const RESUME_READY_MS = 2 * 60_000;
-const START_TIMEOUT_MS = 2 * 60_000;
-const STOP_TIMEOUT_MS = (STORE_STOP_SECONDS + 30) * 1000;
-const PREPARE_TIMEOUT_MS = 30 * 60_000;
 const IDLE_HINT_MS = 5 * 60_000;
+const START_ESTIMATE_MB = 2048;
+
+// Compose limits aren't enforced in Colima, so admission counts real use plus a fixed guess per start.
+const startEstimate = (live: Live) => Math.min(live.state.memoryMb, START_ESTIMATE_MB);
 
 const ACTIVE: ReadonlySet<TaskEnvStatus> = new Set(["starting", "running", "down"]);
 
@@ -125,6 +133,8 @@ interface Live {
   seeded: boolean;
   restarting: Set<string>;
   exited: Set<string>;
+  entry: ComposeEntry | null;
+  binds: MountTarget[];
   stopForwarding: (() => void) | null;
 }
 
@@ -145,6 +155,9 @@ function store(sessionId: string, record: StoredTaskEnv | null) {
   settings.set(TASK_ENVS_KEY, record ? { ...rest, [sessionId]: record } : rest);
 }
 
+const seededFlag = (live: Live) => (live.seeded ? {} : { seeded: false });
+const entryField = (live: Live) => (live.entry ? { entry: live.entry } : {});
+
 function persist(live: Live) {
   const { state } = live;
   if (state.status === "running" || state.status === "down") {
@@ -153,6 +166,7 @@ function persist(live: Live) {
       status: "running",
       readyMs: state.readyMs,
       ...seededFlag(live),
+      ...entryField(live),
     });
   } else if (state.status === "paused") {
     store(state.sessionId, {
@@ -162,6 +176,7 @@ function persist(live: Live) {
       pausedReason: state.pausedReason,
       idleMinutes: state.idleMinutes,
       ...seededFlag(live),
+      ...entryField(live),
     });
   } else if (state.status === "failed") {
     store(state.sessionId, {
@@ -169,11 +184,10 @@ function persist(live: Live) {
       status: "failed",
       error: state.error,
       ...seededFlag(live),
+      ...entryField(live),
     });
   }
 }
-
-const seededFlag = (live: Live) => (live.seeded ? {} : { seeded: false });
 
 export function onTaskEnvironment(listener: (state: TaskEnvState) => void): () => void {
   listeners.add(listener);
@@ -190,26 +204,26 @@ const ROUTED: ReadonlySet<TaskEnvStatus> = new Set(["starting", "running", "down
 function routeAddresses() {
   const tasks = [...envs.values()]
     .filter((live) => ROUTED.has(live.state.status))
-    .map(({ env, state }) =>
-      proxyTask(env, state.slug, state.startedAt ?? 0, state.status === "paused"),
+    .map(({ env, state, entry }) =>
+      proxyTask(env, state.slug, state.startedAt ?? 0, state.status === "paused", entry),
     );
   const viewed = viewing ? (envs.get(viewing)?.state.slug ?? null) : null;
   void setProxyTasks(tasks, viewed);
 }
 
-const addressOptions = (): AddressOptions => ({
+const addressOptions = (entry: ComposeEntry | null = null): AddressOptions => ({
   port: proxyEntryPort(),
   nex: nexAddressesOn(),
-  hostPorts: envInstance().ownsMacNetwork,
+  entry,
 });
 
 function followProxy() {
   const blocked = blockedPorts();
-  const addresses = addressOptions();
   for (const live of envs.values()) {
     const { env, state } = live;
+    const addresses = addressOptions(live.entry);
     const owners = new Map(
-      proxyTask(env, state.slug, 0, false).services.flatMap((service) =>
+      proxyTask(env, state.slug, 0, false, live.entry).services.flatMap((service) =>
         service.ports.map((port) => [port.host, service.name] as const),
       ),
     );
@@ -218,9 +232,16 @@ function followProxy() {
       return service ? [{ ...item, service }] : [];
     });
     const defs = new Map(env.services.map((service) => [service.name, service]));
+    const fresh = new Map(
+      initialServices(env, state.slug, "stopped", addresses).map((item) => [item.name, item]),
+    );
     const services = state.services.map((service) => {
       const def = defs.get(service.name);
-      return def ? { ...service, ...serviceUrl(env, def, state.slug, addresses) } : service;
+      if (def) return { ...service, ...serviceUrl(env, def, state.slug, addresses) };
+      const entry = fresh.get(service.name);
+      return entry
+        ? { ...service, address: entry.address, url: entry.url, localhostUrl: entry.localhostUrl }
+        : service;
     });
     const next = { blockedPorts: mine.length > 0 ? mine : undefined, services };
     const current = { blockedPorts: state.blockedPorts, services: state.services };
@@ -278,6 +299,8 @@ function liveFor(sessionId: string): Live | null {
   const ctx = context(sessionId);
   if (!ctx) return null;
   const slug = ensureSlug(ctx.session);
+  const record = readStored()[sessionId];
+  const entry = record?.entry ?? null;
   const live: Live = {
     env: ctx.env,
     state: {
@@ -285,7 +308,7 @@ function liveFor(sessionId: string): Live | null {
       projectId: ctx.project.id,
       slug,
       status: "none",
-      services: initialServices(ctx.env, slug, "stopped", addressOptions()),
+      services: initialServices(ctx.env, slug, "stopped", addressOptions(entry)),
       steps: [],
       memoryMb: environmentMemoryMb(ctx.env),
       usedGb: 0,
@@ -296,9 +319,11 @@ function liveFor(sessionId: string): Live | null {
     starting: null,
     stopping: null,
     fresh: false,
-    seeded: readStored()[sessionId]?.seeded !== false,
+    seeded: record?.seeded !== false,
     restarting: new Set(),
     exited: new Set(),
+    entry,
+    binds: [],
     stopForwarding: null,
   };
   envs.set(sessionId, live);
@@ -317,15 +342,15 @@ function budget() {
   };
 }
 
-const ownContainers = (containers: readonly ContainerInfo[], slug: string) =>
-  containers.filter((item) => isNex(item.labels) && item.labels[TASK_LABEL] === slug);
+const ownContainers = (containers: readonly DockerContainer[], slug: string) =>
+  containers.filter((item) => item.project === composeProject(slug));
 
 async function measure(): Promise<Map<string, number>> {
-  const running = (await listContainers()).filter(
-    (item) => isNex(item.labels) && !item.labels[CHECK_LABEL] && item.state === "running",
-  );
-  const memory = await containerMemory(running.map((item) => item.id));
-  const total = [...memory.values()].reduce((sum, bytes) => sum + bytes, 0);
+  const memory = await containerMemory();
+  const prefix = `${envInstance().prefix}-`;
+  const total = [...memory]
+    .filter(([name]) => name.startsWith(prefix) && !name.startsWith(`${prefix}check-`))
+    .reduce((sum, [, bytes]) => sum + bytes, 0);
   usage = { at: Date.now(), usedGb: gbFromBytes(total) };
   return memory;
 }
@@ -361,11 +386,11 @@ async function admitQueued(): Promise<void> {
       active: others.length,
       startingMb: others
         .filter((item) => item.state.status === "starting")
-        .reduce((sum, item) => sum + item.state.memoryMb, 0),
+        .reduce((sum, item) => sum + startEstimate(item), 0),
       usedGb: usage.usedGb,
     };
     const limits = budget();
-    const decision = admit(load, limits, live.state.memoryMb);
+    const decision = admit(load, limits, startEstimate(live));
     if (!decision.ok) {
       const suggested = pauseSuggestion(candidates(), sessionId);
       update(live, {
@@ -413,94 +438,6 @@ export function startTaskEnvironment(sessionId: string): TaskEnvState | null {
   return live.state;
 }
 
-async function runTaskPrepare(
-  live: Live,
-  env: ProjectEnvironment,
-  spec: ContainerRun,
-  signal: AbortSignal,
-) {
-  const service = env.services.find((item) => item.name === spec.service);
-  const steps = (env.taskPrepare ?? []).filter((step) => step.service === spec.service);
-  if (!service || steps.length === 0) return;
-  const config = await imageConfig(service, spec.image);
-  for (const step of steps) {
-    if (signal.aborted) return;
-    updateServices(live, [spec.service], { detail: step.command });
-    const result = await run(container(), prepareExecArgs(spec.name, config, step.command), {
-      log,
-      signal,
-      timeoutMs: PREPARE_TIMEOUT_MS,
-    });
-    if (result.code !== 0 && !signal.aborted) {
-      const last = parseLines(`${result.stdout}\n${result.stderr}`).at(-1);
-      throw new Error(`${step.command} failed${last ? `: ${friendlyError(last)}` : ""}`);
-    }
-  }
-}
-
-function runSpec(slug: string, env: ProjectEnvironment, name: string): ContainerRun {
-  const service = env.services.find((item) => item.name === name);
-  const spec = { service: name, name: containerName(slug, name), image: "", aliases: [], args: [] };
-  return withPortProbe({ ...spec, ready: service?.ready }, service);
-}
-
-async function resume(
-  live: Live,
-  env: ProjectEnvironment,
-  own: readonly ContainerInfo[],
-  signal: AbortSignal,
-) {
-  const { slug } = live.state;
-  const ready = new Map<string, Promise<void>>();
-  for (const service of orderServices(env.services)) {
-    const dependencies = service.dependsOn.map((name) => ready.get(name));
-    const start = async () => {
-      await Promise.all(dependencies);
-      if (signal.aborted) return;
-      const info = own.find((item) => item.labels[SERVICE_LABEL] === service.name);
-      updateServices(live, [service.name], { state: "starting", detail: undefined });
-      if (info?.state !== "running") {
-        await runOk(container(), ["start", containerName(slug, service.name)], {
-          log,
-          timeoutMs: START_TIMEOUT_MS,
-        });
-      }
-      const note = await waitReady(
-        runSpec(slug, env, service.name),
-        RESUME_READY_MS,
-        false,
-        signal,
-      );
-      updateServices(live, [service.name], { state: "ready", detail: note });
-    };
-    ready.set(service.name, start());
-  }
-  await Promise.all(ready.values());
-}
-
-const INTERRUPTED =
-  "Nex quit while it was preparing the data. Start it again to begin from scratch.";
-
-async function freshData(live: Live, env: ProjectEnvironment, existing: Set<string>) {
-  const names = dataServices(env).map((service) => dataVolumeName(live.state.slug, service.name));
-  if (!live.seeded) {
-    for (const name of names.filter((item) => existing.has(item))) {
-      await run(container(), ["volume", "rm", name], { log });
-      existing.delete(name);
-    }
-  }
-  const empty = names.some((name) => !existing.has(name));
-  if (empty && (env.prepare ?? []).length > 0) {
-    live.seeded = false;
-    store(live.state.sessionId, {
-      slug: live.state.slug,
-      status: "failed",
-      error: INTERRUPTED,
-      seeded: false,
-    });
-  }
-}
-
 async function strictServices(env: ProjectEnvironment, worktreePath: string) {
   const files = projectFiles(worktreePath);
   const migrating = await Promise.all(
@@ -521,33 +458,42 @@ function updateStep(live: Live, index: number, state: TaskEnvStepState) {
   });
 }
 
-async function runPrepare(
+async function runTaskPrepare(
   live: Live,
   env: ProjectEnvironment,
-  runs: readonly ContainerRun[],
+  name: string,
   signal: AbortSignal,
 ) {
+  for (const step of (env.taskPrepare ?? []).filter((item) => item.service === name)) {
+    if (signal.aborted) return;
+    updateServices(live, [name], { detail: step.command });
+    await execStep(live.state.slug, name, step.command, log, signal);
+  }
+}
+
+async function runPrepare(live: Live, env: ProjectEnvironment, signal: AbortSignal) {
   for (const [index, step] of (env.prepare ?? []).entries()) {
     if (signal.aborted) return;
-    const service = env.services.find((item) => item.name === step.service);
-    const spec = runs.find((item) => item.service === step.service);
-    if (!service || !spec) throw new Error(`${step.service} isn’t a service.`);
     updateStep(live, index, "running");
-    const config = await imageConfig(service, spec.image);
-    const result = await run(container(), prepareExecArgs(spec.name, config, step.command), {
-      log,
-      signal,
-      timeoutMs: PREPARE_TIMEOUT_MS,
-    });
-    if (signal.aborted) return;
-    if (result.code !== 0) {
+    try {
+      await execStep(live.state.slug, step.service, step.command, log, signal);
+    } catch (error) {
       updateStep(live, index, "failed");
-      const last = parseLines(`${result.stdout}\n${result.stderr}`).at(-1);
-      throw new Error(`${step.command} failed${last ? `: ${friendlyError(last)}` : ""}`);
+      throw error;
     }
+    if (signal.aborted) return;
     updateStep(live, index, "done");
   }
   live.seeded = true;
+}
+
+const INTERRUPTED =
+  "Nex quit while it was preparing the data. Start it again to begin from scratch.";
+
+function brokenSummary(broken: readonly string[]): string {
+  return broken.length === 1
+    ? `${broken[0]} didn’t start`
+    : `${broken.length} services didn’t start: ${broken.join(", ")}`;
 }
 
 function fail(live: Live, message: string) {
@@ -555,8 +501,7 @@ function fail(live: Live, message: string) {
   live.fresh = true;
   update(live, { status: "failed", error: message });
   persist(live);
-  const ctx = context(live.state.sessionId);
-  if (ctx) void stopContainers(ctx.env, live.state.slug).catch(() => {});
+  void stopProject(live.state.slug, log).catch(() => {});
 }
 
 async function begin(live: Live): Promise<void> {
@@ -577,7 +522,7 @@ async function begin(live: Live): Promise<void> {
   update(live, {
     status: "starting",
     startedAt,
-    services: initialServices(env, slug, "waiting", addressOptions()),
+    services: initialServices(env, slug, "waiting", addressOptions(live.entry)),
     memoryMb: environmentMemoryMb(env),
     steps: [],
     error: undefined,
@@ -591,77 +536,88 @@ async function begin(live: Live): Promise<void> {
   });
   try {
     await live.stopping;
-    if (!(await systemRunning())) throw new Error("Apple container isn’t running.");
-    const [containers, volumes] = await Promise.all([listContainers(), listVolumes()]);
-    const own = ownContainers(containers, slug);
-    const present = new Set(own.map((item) => item.labels[SERVICE_LABEL]));
-    const current = own.every((item) => item.searchDomains.includes(searchDomain(slug)));
-    if (
-      !live.fresh &&
-      live.seeded &&
-      current &&
-      own.length > 0 &&
-      env.services.every((s) => present.has(s.name))
-    ) {
-      await resume(live, env, own, signal);
-    } else {
-      if (own.length > 0) {
-        await run(container(), ["delete", "--force", ...own.map((item) => item.id)], { log });
-      }
-      const existing = new Set(
-        volumes
-          .filter((item) => isNex(item.labels) && item.labels[TASK_LABEL] === slug)
-          .map((item) => item.name),
-      );
-      await freshData(live, env, existing);
-      if (!live.seeded) {
-        update(live, {
-          steps: (env.prepare ?? []).map((step) => ({ ...step, state: "pending" })),
-        });
-      }
-      if (signal.aborted) return;
-      const { builds, plan } = await planRun(
-        {
-          environment: env,
-          projectPath: project.path,
-          projectName: project.name,
-          worktreePath: session.worktreePath,
-        },
-        { taskSlug: slug, mountProject: true },
-      );
-      const defs = new Map(env.services.map((service) => [service.name, service]));
-      plan.runs = plan.runs.map((spec) => withPortProbe(spec, defs.get(spec.service)));
-      const missingBuilds: BuildPlan[] = [];
-      for (const build of builds) if (!(await imageExists(build.tag))) missingBuilds.push(build);
-      ensureContentStore();
-      const details = new Map<string, Partial<EnvCheckService>>();
-      const { broken } = await runServices({
-        environment: env,
-        builds: missingBuilds,
-        plan,
-        signal,
-        existingVolumes: existing,
-        strictPorts: await strictServices(env, session.worktreePath),
-        buildLock: exclusive,
-        afterReady: (spec) => runTaskPrepare(live, env, spec, signal),
-        report: (names, patch) => {
-          for (const name of names) details.set(name, { ...details.get(name), ...patch });
-          updateServices(live, names, patch);
-        },
-      });
-      if (signal.aborted) return;
-      if (broken.length > 0) {
-        const detail = details.get(broken[0] as string)?.detail;
-        fail(live, broken.length === 1 && detail ? detail : brokenSummary(broken));
-        return;
-      }
-      if (!live.seeded) await runPrepare(live, env, plan.runs, signal);
+    await ensureEngine();
+    if (signal.aborted) return;
+    const prepared = await prepareProject(
+      { slug, env, projectPath: project.path, worktreePath: session.worktreePath },
+      log,
+    );
+    live.entry = prepared.entry;
+    live.binds = prepared.binds;
+    update(live, { services: initialServices(env, slug, "waiting", addressOptions(live.entry)) });
+    const existing = await projectVolumes(slug);
+    const containers = await projectStates(slug);
+    if (!live.seeded && existing.length > 0) {
+      await composeRun(["-p", composeProject(slug), "down", "--volumes"], { log });
     }
+    const seeding = (env.prepare ?? []).length > 0 && (!live.seeded || existing.length === 0);
+    if (seeding) {
+      live.seeded = false;
+      store(live.state.sessionId, { slug, status: "failed", error: INTERRUPTED, seeded: false });
+      update(live, { steps: (env.prepare ?? []).map((step) => ({ ...step, state: "pending" })) });
+    }
+    const names = env.services.map((service) => service.name);
+    const builds = builtServices(prepared.config);
+    const build = live.fresh || containers.length === 0 || seeding;
+    if (signal.aborted) return;
+    const up = await exclusive(() =>
+      upProject(prepared.args, {
+        build,
+        log,
+        signal,
+        outputFile: upLogPath(slug),
+        services: prepared.services,
+        onLine: (line) => {
+          const step = buildingService(line, builds);
+          if (step && names.includes(step.service)) {
+            updateServices(live, [step.service], { state: "building", detail: step.step });
+          }
+        },
+      }),
+    );
+    if (signal.aborted) return;
+    if (!up.ok) {
+      const failed = failedBuild(up.output, builds);
+      const reason = friendlyError(failureReason(up.output));
+      if (failed) {
+        log(`Failed: ${failed} didn’t build: ${reason}`);
+        updateServices(live, [failed], { state: "failed", detail: `didn’t build: ${reason}` });
+        updateServices(
+          live,
+          names.filter((name) => name !== failed),
+          { state: "skipped", detail: `Waits for ${failed}` },
+        );
+        fail(live, `${failed} didn’t build: ${reason}`);
+      } else {
+        fail(live, reason || "Docker Compose couldn’t start the environment");
+      }
+      return;
+    }
+    forgetAddresses(slug);
+    const broken = await awaitServices({
+      slug,
+      env,
+      names,
+      strict: await strictServices(env, session.worktreePath),
+      webPorts: prepared.webPorts,
+      signal,
+      report: (targets, patch) => updateServices(live, targets, patch),
+      onExited: (name) => live.exited.add(name),
+      afterReady: (name) => runTaskPrepare(live, env, name, signal),
+    });
+    if (signal.aborted) return;
+    if (broken.length > 0) {
+      const detail = live.state.services.find((service) => service.name === broken[0])?.detail;
+      fail(live, broken.length === 1 && detail ? `${broken[0]} ${detail}` : brokenSummary(broken));
+      return;
+    }
+    if (!live.seeded) await runPrepare(live, env, signal);
     if (signal.aborted) return;
     forgetAddresses(slug);
     const readyMs = Date.now() - startedAt;
     log(`Environment of ${slug} ready in ${readyMs} ms`);
     live.fresh = false;
+    updateServices(live, live.entry ? [live.entry.service] : [], { state: "ready" });
     update(live, { status: "running", readyMs, lastActiveAt: Date.now() });
     persist(live);
     startForwarding(live);
@@ -675,37 +631,13 @@ async function begin(live: Live): Promise<void> {
   }
 }
 
-async function stopContainers(env: ProjectEnvironment, slug: string) {
-  const { apps, stores } = stopOrder(env);
-  const byName = new Map(env.services.map((service) => [service.name, service]));
-  await Promise.all(
-    apps.map(async (name) => {
-      const service = byName.get(name);
-      if (service) {
-        await run(container(), stopArgs(service, containerName(slug, name), APP_STOP_SECONDS), {
-          log,
-        });
-      }
-    }),
-  );
-  for (const name of stores) {
-    const service = byName.get(name);
-    if (!service) continue;
-    await run(container(), stopArgs(service, containerName(slug, name), STORE_STOP_SECONDS), {
-      log,
-      timeoutMs: STOP_TIMEOUT_MS,
-    });
-  }
-}
-
 export function pauseTaskEnvironment(
   sessionId: string,
   reason: TaskEnvPause = "you",
   idleMinutes?: number,
 ): Promise<void> {
   const live = envs.get(sessionId);
-  const ctx = context(sessionId);
-  if (!live || !ctx) return Promise.resolve();
+  if (!live || !context(sessionId)) return Promise.resolve();
   const wasQueued = queue.indexOf(sessionId);
   if (wasQueued >= 0) queue.splice(wasQueued, 1);
   live.controller?.abort();
@@ -732,7 +664,7 @@ export function pauseTaskEnvironment(
   const stopping = (async () => {
     await previous;
     await starting?.catch(() => {});
-    await stopContainers(ctx.env, live.state.slug).catch(() => {});
+    await stopProject(live.state.slug, log).catch(() => {});
   })();
   live.stopping = stopping.finally(() => {
     if (live.stopping === stopping) live.stopping = null;
@@ -740,6 +672,59 @@ export function pauseTaskEnvironment(
   });
   void advance();
   return live.stopping;
+}
+
+const FIX_LOG_LINES = 60;
+const VIEW_LOG_LINES = 300;
+
+async function problemLogs(
+  state: TaskEnvState,
+  problems: readonly EnvProblem[],
+  limit: number,
+): Promise<Map<string, string[]>> {
+  const setupLog = await readFile(environmentLogPath(), "utf8").catch(() => "");
+  const logs = new Map<string, string[]>();
+  for (const { services, detail } of problems) {
+    const name = services[0];
+    if (!name) continue;
+    const built = isBuildFailure(detail) ? buildLog(setupLog, name, limit) : null;
+    if (built) {
+      logs.set(name, built);
+      continue;
+    }
+    const output = await serviceLogs(state.slug, name, limit);
+    if (output.trim()) logs.set(name, lastLines(output, limit));
+  }
+  return logs;
+}
+
+export async function taskEnvironmentProblem(sessionId: string): Promise<string | null> {
+  const state = envs.get(sessionId)?.state;
+  if (!state) return null;
+  const problems = envProblems(state);
+  if (problems.length === 0) return null;
+  return envProblemMessage(state, problems, await problemLogs(state, problems, FIX_LOG_LINES));
+}
+
+export async function taskEnvironmentFailureLog(sessionId: string): Promise<EnvLogSection[]> {
+  const state = envs.get(sessionId)?.state;
+  if (!state) return [];
+  const problems = envProblems(state);
+  const logs = await problemLogs(state, problems, VIEW_LOG_LINES);
+  const sections = problems
+    .filter((problem) => problem.services.length > 0)
+    .map((problem) => ({ ...problem, lines: logs.get(problem.services[0] as string) ?? [] }));
+  if (sections.some((section) => section.lines.length > 0)) return sections;
+  const up = await readFile(upLogPath(state.slug), "utf8").catch(() => "");
+  if (!up.trim()) return sections;
+  const first = sections[0];
+  return [
+    {
+      services: first?.services ?? [],
+      detail: first?.detail ?? state.error ?? "",
+      lines: lastLines(up, VIEW_LOG_LINES),
+    },
+  ];
 }
 
 export async function restartTaskEnvironment(sessionId: string, service?: string): Promise<void> {
@@ -752,23 +737,25 @@ export async function restartTaskEnvironment(sessionId: string, service?: string
     startTaskEnvironment(sessionId);
     return;
   }
-  const name = containerName(live.state.slug, def.name);
   live.restarting.add(def.name);
   live.exited.delete(def.name);
   updateServices(live, [def.name], { state: "starting", detail: undefined });
   try {
-    await run(container(), stopArgs(def, name, def.data ? STORE_STOP_SECONDS : APP_STOP_SECONDS), {
-      log,
-      timeoutMs: STOP_TIMEOUT_MS,
-    });
-    await runOk(container(), ["start", name], { log, timeoutMs: START_TIMEOUT_MS });
-    const note = await waitReady(
-      runSpec(live.state.slug, ctx.env, def.name),
-      RESUME_READY_MS,
-      false,
-    );
+    await restartService(live.state.slug, def.name, log);
     forgetAddresses(live.state.slug);
-    updateServices(live, [def.name], { state: "ready", detail: note });
+    const broken = await awaitServices({
+      slug: live.state.slug,
+      env: ctx.env,
+      names: [def.name],
+      strict: new Set(),
+      signal: new AbortController().signal,
+      report: (targets, patch) => updateServices(live, targets, patch),
+      onExited: (name) => live.exited.add(name),
+    });
+    if (broken.length > 0) {
+      const detail = live.state.services.find((item) => item.name === def.name)?.detail;
+      throw new Error(detail ?? "didn’t start");
+    }
     if (live.state.down?.service === def.name) {
       update(live, { status: "running", down: undefined });
       persist(live);
@@ -776,10 +763,7 @@ export async function restartTaskEnvironment(sessionId: string, service?: string
   } catch (error) {
     const message = friendlyError(error instanceof Error ? error.message : String(error));
     updateServices(live, [def.name], { state: "failed", detail: message });
-    update(live, {
-      status: "down",
-      down: downFrom(def.name, null, message),
-    });
+    update(live, { status: "down", down: downFrom(def.name, null, message) });
   } finally {
     live.restarting.delete(def.name);
   }
@@ -806,7 +790,7 @@ export async function deleteTaskEnvironment(sessionId: string): Promise<void> {
   deletingSlugs.add(slug);
   try {
     await Promise.all(pending.map((work) => work?.catch(() => {})));
-    if (await systemRunning()) await removeTaskResources(slug, log).catch(() => {});
+    if (await engineRunning()) await downProject(slug, log).catch(() => {});
   } finally {
     deletingSlugs.delete(slug);
   }
@@ -860,10 +844,10 @@ export function startTaskEnvironmentOnCreate(sessionId: string): void {
 
 export function openTaskEnvironmentLogs(sessionId: string, service?: string): Terminal | null {
   const live = liveFor(sessionId);
-  const ctx = context(sessionId);
-  if (!live || !ctx) return null;
-  const services = service ? [service] : orderServices(ctx.env.services).map((item) => item.name);
-  const name = service ? `${service} logs` : "Logs";
+  if (!live || !context(sessionId)) return null;
+  const failedUp =
+    !service && live.state.status === "failed" && existsSync(upLogPath(live.state.slug));
+  const name = service ? `${service} logs` : failedUp ? "Start log" : "Logs";
   const existing = terminalRepo
     .getBySession(sessionId)
     .find((terminal) => terminal.type === "shell" && terminal.name === name);
@@ -872,32 +856,34 @@ export function openTaskEnvironmentLogs(sessionId: string, service?: string): Te
     sessionId,
     type: "shell",
     name,
-    runCommand: logsCommand(container(), live.state.slug, services),
+    runCommand: composeShellCommand([
+      "-p",
+      composeProject(live.state.slug),
+      "logs",
+      "--follow",
+      "--tail",
+      service ? "200" : "50",
+      ...(service ? [service] : []),
+    ]),
   });
 }
 
 export function taskEnvironmentNote(sessionId: string): string | null {
   if (!environmentsEnabled()) return null;
   const live = liveFor(sessionId);
-  const binary = containerPath();
-  if (live && !notesEnvironment(live.state.status, turnedOff(sessionId))) return null;
-  return live && binary ? agentEnvironmentNote(live.state.slug, live.state.services, binary) : null;
+  if (!live || !notesEnvironment(live.state.status, turnedOff(sessionId))) return null;
+  return agentEnvironmentNote(
+    live.state.slug,
+    live.state.services,
+    agentComposeCommand(["-p", composeProject(live.state.slug)]),
+  );
 }
 
-export async function taskEnvironmentSize(sessionId: string): Promise<number | null> {
-  const slug = envs.get(sessionId)?.state.slug || sessionRepo.getById(sessionId)?.envSlug;
-  if (!slug || !(await systemRunning())) return null;
-  const volumes = (await listVolumes()).filter(
-    (item) => isNex(item.labels) && item.labels[TASK_LABEL] === slug,
-  );
-  if (volumes.length === 0) return null;
-  return volumes.reduce((sum, volume) => {
-    try {
-      return sum + statSync(volumeImagePath(volume.name)).blocks * 512;
-    } catch {
-      return sum;
-    }
-  }, 0);
+const taskAgentEnv = (sessionId: string) =>
+  taskEnvironmentNote(sessionId) ? agentDockerEnv() : {};
+
+export async function taskEnvironmentSize(_sessionId: string): Promise<number | null> {
+  return null;
 }
 
 function mtimeOf(path: string): number | null {
@@ -913,7 +899,7 @@ function startForwarding(live: Live) {
   live.stopForwarding = null;
   const ctx = context(live.state.sessionId);
   if (!ctx) return;
-  const targets = mountTargets(ctx.env, live.state.slug);
+  const targets = live.binds;
   const root = ctx.session.worktreePath;
   if (targets.length === 0 || !existsSync(root)) return;
   const pending = new Set<string>();
@@ -930,7 +916,7 @@ function startForwarding(live: Live) {
     const ready = new Set(
       live.state.services
         .filter((service) => service.state === "ready")
-        .map((service) => containerName(live.state.slug, service.name)),
+        .map((service) => composeContainer(live.state.slug, service.name)),
     );
     const paths = [
       ...new Set([...pending].map((path) => forwardedPath(path, existsSync(join(root, path))))),
@@ -945,9 +931,7 @@ function startForwarding(live: Live) {
       }
       for (const path of paths) touched.set(path, mtimeOf(join(root, path)));
       inflight.add(batch.container);
-      void run(container(), touchArgs(batch), { timeoutMs: FORWARD_TIMEOUT_MS }).finally(() =>
-        inflight.delete(batch.container),
-      );
+      void touchInContainer(batch).finally(() => inflight.delete(batch.container));
     }
   };
   const echoed = (name: string) => {
@@ -975,13 +959,13 @@ function startForwarding(live: Live) {
 
 const serviceNames = (env: ProjectEnvironment) => env.services.map((service) => service.name);
 
-async function observe(live: Live, containers: readonly ContainerInfo[]) {
+async function observe(live: Live, containers: readonly DockerContainer[]) {
   const ctx = context(live.state.sessionId);
   if (!ctx || live.restarting.size > 0 || live.state.status === "starting") return;
   const expected = serviceNames(ctx.env).filter((name) => !live.exited.has(name));
   const own = ownContainers(containers, live.state.slug);
   const observed = own.map((item) => ({
-    service: item.labels[SERVICE_LABEL] ?? "",
+    service: item.service,
     running: item.state === "running",
   }));
   const { status, stopped } = observedStatus(expected, observed);
@@ -993,15 +977,15 @@ async function observe(live: Live, containers: readonly ContainerInfo[]) {
   if (status !== "down" && status !== "paused") return;
   for (const service of stopped) {
     if (live.state.down?.service === service) return;
-    const name = containerName(live.state.slug, service);
-    const code = exitCodeFromBootLog(await bootLog(name));
-    if (code === 0) {
+    const info = own.find((item) => item.service === service);
+    if (info?.exitCode === 0) {
       live.exited.add(service);
       updateServices(live, [service], { state: "exited", detail: "Finished" });
       continue;
     }
+    const line = await lastLogLine(composeContainer(live.state.slug, service));
     updateServices(live, [service], { state: "failed", detail: undefined });
-    update(live, { status: "down", down: downFrom(service, code, await lastLogLine(name)) });
+    update(live, { status: "down", down: downFrom(service, info?.exitCode ?? null, line) });
     persist(live);
     return;
   }
@@ -1013,14 +997,15 @@ async function tick(): Promise<void> {
   await reconcileOnce();
   const watched = [...envs.values()].filter((live) => ACTIVE.has(live.state.status));
   if (watched.length === 0 && queue.length === 0) return;
+  if (!(await engineRunning())) return;
   await checkProxyPorts().catch(() => {});
-  const containers = await listContainers();
+  const containers = await nexContainers();
   const memory = await measure();
   for (const live of watched) {
-    const bytes = ownContainers(containers, live.state.slug).reduce(
-      (sum, item) => sum + (memory.get(item.id) ?? 0),
-      0,
-    );
+    const project = `${composeProject(live.state.slug)}-`;
+    const bytes = [...memory]
+      .filter(([name]) => name.startsWith(project))
+      .reduce((sum, [, value]) => sum + value, 0);
     const usedGb = gbFromBytes(bytes);
     if (usedGb !== live.state.usedGb) update(live, { usedGb });
     if (live.state.status === "running" || live.state.status === "down") {
@@ -1045,10 +1030,10 @@ async function reconcile(): Promise<void> {
   const stored = readStored();
   for (const [sessionId, record] of Object.entries(stored)) {
     if (sessionRepo.getById(sessionId)) continue;
-    await removeTaskResources(record.slug, log).catch(() => {});
+    await downProject(record.slug, log).catch(() => {});
     store(sessionId, null);
   }
-  const containers = await listContainers();
+  const containers = await nexContainers();
   for (const session of sessionRepo.getAll()) {
     if (!session.envSlug) continue;
     const live = liveFor(session.id);
@@ -1057,25 +1042,22 @@ async function reconcile(): Promise<void> {
     const own = ownContainers(containers, session.envSlug);
     const observed = observedStatus(
       serviceNames(ctx.env),
-      own.map((item) => ({
-        service: item.labels[SERVICE_LABEL] ?? "",
-        running: item.state === "running",
-      })),
+      own.map((item) => ({ service: item.service, running: item.state === "running" })),
     );
     const record = stored[session.id];
     const { status, pausedReason } = reconciledStatus(record, observed.status);
     live.env = ctx.env;
     const running = new Set(
-      own.filter((item) => item.state === "running").map((item) => item.labels[SERVICE_LABEL]),
+      own.filter((item) => item.state === "running").map((item) => item.service),
     );
     update(live, {
       status,
-      services: initialServices(ctx.env, session.envSlug, "stopped", addressOptions()).map(
-        (service) => ({
-          ...service,
-          state: running.has(service.name) ? "ready" : "stopped",
-        }),
-      ),
+      services: initialServices(
+        ctx.env,
+        session.envSlug,
+        "stopped",
+        addressOptions(live.entry),
+      ).map((service) => ({ ...service, state: running.has(service.name) ? "ready" : "stopped" })),
       steps: [],
       readyMs: record?.readyMs,
       ...(status === "paused"
@@ -1090,20 +1072,38 @@ async function reconcile(): Promise<void> {
     live.fresh = status === "failed";
     persist(live);
     if (status === "running" || status === "down") {
+      const prepared = await prepareProject(
+        {
+          slug: session.envSlug,
+          env: ctx.env,
+          projectPath: ctx.project.path,
+          worktreePath: session.worktreePath,
+        },
+        log,
+      ).catch(() => null);
+      if (prepared) {
+        live.entry = prepared.entry;
+        live.binds = prepared.binds;
+      }
       startForwarding(live);
       if (status === "down") await observe(live, containers);
     }
   }
 }
 
+async function resolveUpstream(container: string, port: number) {
+  return publishedPort(container, port);
+}
+
 export async function initTaskEnvironments(): Promise<void> {
   if (started) return;
   started = true;
-  configureProxy({ resolve: async (name) => (await inspectContainer(name))?.ip ?? null, log });
+  configureProxy({ resolve: resolveUpstream, log });
   onProxyChange(followProxy);
   onNexAddressesChange(followProxy);
   void startNexDns(log);
   setAgentSystemNote(taskEnvironmentNote);
+  setAgentEnv(taskAgentEnv);
   onAgentActivity((sessionId, state) => {
     if (state === "running") agentRunning.add(sessionId);
     else agentRunning.delete(sessionId);
@@ -1119,11 +1119,7 @@ export async function initTaskEnvironments(): Promise<void> {
 let reconciled = false;
 
 async function reconcileOnce(): Promise<void> {
-  if (reconciled || !environmentsEnabled() || !(await systemRunning())) return;
+  if (reconciled || !environmentsEnabled() || !(await engineRunning())) return;
   reconciled = true;
-  if (settings.get(LEGACY_BASES_KEY, null) !== null) {
-    await removeCleanBases(log).catch(() => {});
-    settings.remove(LEGACY_BASES_KEY);
-  }
   await reconcile();
 }

@@ -1,10 +1,9 @@
-import { run } from "./cli";
-import { removeTaskResources } from "./containers";
+import { downProject, prepareProject, upProject } from "./compose-engine";
+import { buildingService, builtServices, failedBuild, failureReason } from "./compose-plan";
+import { awaitServices } from "./compose-ready";
 import { slugName } from "./definition";
-import { brokenSummary, planRun, runServices } from "./env-run";
 import { friendlyError } from "./parse";
-import { container, ensureContentStore, systemRunning } from "./runtime";
-import { exclusive, log } from "./service";
+import { ensureEngine, exclusive, log } from "./service";
 import type { EnvCheckInput, EnvCheckService, EnvCheckState } from "./types";
 
 const checks = new Map<string, EnvCheckState>();
@@ -22,13 +21,17 @@ export function onCheckProgress(listener: (state: EnvCheckState) => void): () =>
   return () => listeners.delete(listener);
 }
 
-function updateService(projectPath: string, name: string, patch: Partial<EnvCheckService>) {
+function updateServices(
+  projectPath: string,
+  names: readonly string[],
+  patch: Partial<EnvCheckService>,
+) {
   const state = checks.get(projectPath);
   if (!state) return;
   publish({
     ...state,
     services: state.services.map((service) =>
-      service.name === name ? { ...service, ...patch } : service,
+      names.includes(service.name) ? { ...service, ...patch } : service,
     ),
   });
 }
@@ -53,38 +56,69 @@ function finish(projectPath: string, error?: string) {
   });
 }
 
+const brokenSummary = (broken: readonly string[]) =>
+  broken.length === 1
+    ? `${broken[0]} didn’t start`
+    : `${broken.length} services didn’t start: ${broken.join(", ")}`;
+
 const controllers = new Map<string, { controller: AbortController; taskSlug: string }>();
 
 async function runCheck(input: EnvCheckInput, signal: AbortSignal): Promise<void> {
   const { projectPath, projectName, environment } = input;
-  const taskSlug = checkTaskSlug(projectName);
+  const slug = checkTaskSlug(projectName);
+  const names = environment.services.map((service) => service.name);
+  const report = (targets: readonly string[], patch: Partial<EnvCheckService>) =>
+    updateServices(projectPath, targets, patch);
+  const reportService: Parameters<typeof awaitServices>[0]["report"] = (targets, patch) =>
+    report(targets, {
+      ...patch,
+      state: patch.state === "exited" ? "ready" : (patch.state as EnvCheckService["state"]),
+    });
   try {
-    if (!(await systemRunning())) throw new Error("Apple container isn’t running.");
-    const { builds, plan } = await planRun(input, { taskSlug, check: true });
+    await ensureEngine();
     log(`Checking the environment of ${projectName}`);
-    await removeTaskResources(taskSlug, log);
-    ensureContentStore();
-    const { broken } = await runServices({
-      environment,
-      builds,
-      plan,
+    await downProject(slug, log);
+    const prepared = await prepareProject(
+      { slug, env: environment, projectPath, worktreePath: projectPath },
+      log,
+    );
+    const builds = builtServices(prepared.config);
+    const up = await upProject(prepared.args, {
+      build: true,
+      services: prepared.services,
+      log,
       signal,
-      report: (names, patch) => {
-        for (const name of names) updateService(projectPath, name, patch);
+      onLine: (line) => {
+        const step = buildingService(line, builds);
+        if (step && names.includes(step.service)) {
+          report([step.service], { state: "building", detail: step.step });
+        }
       },
     });
-    if (signal.aborted) {
-      finish(projectPath, "Stopped");
-      return;
+    if (signal.aborted) return finish(projectPath, "Stopped");
+    if (!up.ok) {
+      const failed = failedBuild(up.output, builds);
+      const reason = friendlyError(failureReason(up.output));
+      if (failed) report([failed], { state: "failed", detail: `didn’t build: ${reason}` });
+      return finish(projectPath, failed ? `${failed} didn’t build: ${reason}` : reason);
     }
+    const broken = await awaitServices({
+      slug,
+      env: environment,
+      names,
+      strict: new Set(),
+      webPorts: prepared.webPorts,
+      signal,
+      report: reportService,
+    });
+    if (signal.aborted) return finish(projectPath, "Stopped");
     finish(projectPath, broken.length === 0 ? undefined : brokenSummary(broken));
   } catch (error) {
     const message = friendlyError(error instanceof Error ? error.message : String(error));
     log(`Check failed: ${message}`);
     finish(projectPath, message);
   } finally {
-    await removeTaskResources(taskSlug, log).catch(() => {});
-    await run(container(), ["builder", "stop"], { log }).catch(() => {});
+    await downProject(slug, log).catch(() => {});
   }
 }
 
@@ -114,5 +148,5 @@ export async function stopProjectCheck(projectPath: string): Promise<void> {
   const running = controllers.get(projectPath);
   if (!running) return;
   running.controller.abort();
-  await removeTaskResources(running.taskSlug, log).catch(() => {});
+  await downProject(running.taskSlug, log).catch(() => {});
 }

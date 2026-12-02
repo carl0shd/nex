@@ -3,15 +3,15 @@ import type { EnvSetupState, EnvSetupStep, EnvStepId } from "./types";
 export const SETUP_STEPS: readonly EnvStepId[] = ["runtime", "system", "addresses", "check"];
 
 const FAILED_TITLE: Record<EnvStepId, string> = {
-  runtime: "Couldn’t install Apple container",
-  system: "Couldn’t start Apple container",
+  runtime: "Couldn’t install Colima and Docker",
+  system: "Couldn’t start Colima",
   addresses: "Couldn’t register .nex addresses",
   check: "Environments didn’t pass the check",
 };
 
 const PENDING_LABEL: Record<EnvStepId, string> = {
-  runtime: "Install Apple container",
-  system: "Start Apple container",
+  runtime: "Install Colima and Docker",
+  system: "Start Colima",
   addresses: "Register .nex addresses",
   check: "Check that a task can run",
 };

@@ -381,6 +381,10 @@ const api = {
   pauseTaskEnvironment: (sessionId: string) => ipcRenderer.invoke(IPC.ENV_TASK_PAUSE, sessionId),
   restartTaskEnvironment: (sessionId: string, service?: string) =>
     ipcRenderer.invoke(IPC.ENV_TASK_RESTART, sessionId, service),
+  taskEnvironmentProblem: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.ENV_TASK_PROBLEM, sessionId),
+  taskEnvironmentFailureLog: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.ENV_TASK_FAILURE_LOG, sessionId),
   viewTaskEnvironment: (sessionId: string | null) =>
     ipcRenderer.invoke(IPC.ENV_TASK_VIEW, sessionId),
   openTaskEnvironmentLogs: (sessionId: string, service?: string) =>

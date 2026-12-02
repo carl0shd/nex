@@ -14,6 +14,7 @@ export interface RunOptions {
   timeoutMs?: number;
   onLine?: (line: string) => void;
   signal?: AbortSignal;
+  env?: NodeJS.ProcessEnv;
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -45,7 +46,7 @@ export function run(command: string, args: readonly string[], options: RunOption
     };
     const outLines = splitLines(emit);
     const errLines = splitLines(emit);
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: options.env });
     const timer = setTimeout(() => child.kill("SIGTERM"), timeoutMs);
     options.signal?.addEventListener("abort", () => child.kill("SIGTERM"), { once: true });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {

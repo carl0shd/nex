@@ -6,6 +6,7 @@ import Paragraph from "@tiptap/extension-paragraph";
 import Placeholder from "@tiptap/extension-placeholder";
 import Text from "@tiptap/extension-text";
 import { LinkPillNode, pasteLinks, TypedLinkToPill } from "@/components/composer/link-pill-node";
+import { UltracodeWord } from "@/components/composer/ultracode-word";
 import { cn } from "@/lib/utils";
 
 function plainText(editor: Editor) {
@@ -60,6 +61,7 @@ export function DetailsEditor({
       Placeholder.configure({ placeholder: ({ editor }) => placeholders.get(editor) ?? "" }),
       LinkPillNode,
       TypedLinkToPill,
+      UltracodeWord,
       Extension.create({
         name: "submitOnEnter",
         addKeyboardShortcuts: () => ({

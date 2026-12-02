@@ -2,48 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { nexLabels } from "@native/environments/labels";
 import {
   adminAppleScript,
-  compareVersions,
   friendlyError,
   gbFromBytes,
   memoryChoices,
   parseContainers,
-  parseIds,
-  parseImageNames,
   parseImages,
-  parseLines,
-  parseMemoryUsage,
-  parseSystemRunning,
-  parseVersion,
-  parseImageConfig,
   parseVolumes,
-  unsupportedReason,
 } from "@native/environments/parse";
-
-describe("versions", () => {
-  it("compares dotted versions numerically", () => {
-    expect(compareVersions("1.7.1", "1.7.0")).toBe(1);
-    expect(compareVersions("1.10.0", "1.9.9")).toBe(1);
-    expect(compareVersions("1.7", "1.7.0")).toBe(0);
-    expect(compareVersions("1.6.9", "1.7.0")).toBe(-1);
-  });
-
-  it("reads the version from the CLI banner", () => {
-    expect(parseVersion("container CLI version 1.7.1 (build: release, commit: a15b460)")).toBe(
-      "1.7.1",
-    );
-    expect(parseVersion("command not found")).toBeNull();
-  });
-});
-
-describe("unsupportedReason", () => {
-  it("needs Apple silicon first, then macOS 26", () => {
-    expect(unsupportedReason("26.6.2", true)).toBeNull();
-    expect(unsupportedReason("27.0", true)).toBeNull();
-    expect(unsupportedReason("15.6", true)).toBe("macos");
-    expect(unsupportedReason("26.1", false)).toBe("arch");
-    expect(unsupportedReason("", true)).toBe("macos");
-  });
-});
 
 const CONTAINERS = JSON.stringify([
   {
@@ -63,13 +28,14 @@ const CONTAINERS = JSON.stringify([
       id: "nex-check-1",
       labels: { nex: "1", "nex.check": "1" },
       dns: { nameservers: [], searchDomains: ["check.nexsvc"] },
+      image: { reference: "docker.io/library/nex-shop-web:abc" },
     },
     status: { state: "stopped", networks: [] },
   },
 ]);
 
 describe("parseContainers", () => {
-  it("reads id, state, labels, the first IPv4 address and the DNS search domains", () => {
+  it("reads id, state, labels, image, the first IPv4 address and the DNS search domains", () => {
     expect(parseContainers(CONTAINERS)).toEqual([
       {
         id: "buildkit",
@@ -77,6 +43,7 @@ describe("parseContainers", () => {
         labels: { "com.apple.container.resource.role": "builder" },
         ip: "192.168.64.2",
         searchDomains: [],
+        image: null,
       },
       {
         id: "nex-check-1",
@@ -84,6 +51,7 @@ describe("parseContainers", () => {
         labels: { nex: "1", "nex.check": "1" },
         ip: null,
         searchDomains: ["check.nexsvc"],
+        image: "docker.io/library/nex-shop-web:abc",
       },
     ]);
   });
@@ -103,72 +71,36 @@ describe("other listings", () => {
     ]);
   });
 
-  it("reads the entrypoint and working directory of the image’s arm64 variant", () => {
-    const variant = (architecture: string, config: Record<string, unknown>) => ({
-      platform: { os: "linux", architecture },
-      config: { config },
-    });
-    const json = JSON.stringify([
-      {
-        variants: [
-          variant("amd64", { Entrypoint: ["/amd"] }),
-          variant("arm64", { Entrypoint: ["/entrypoint"], WorkingDir: "/app" }),
-        ],
-      },
-    ]);
-    expect(parseImageConfig(json)).toEqual({ entrypoint: ["/entrypoint"], workdir: "/app" });
-    expect(parseImageConfig(JSON.stringify([{ variants: [variant("arm64", {})] }]))).toEqual({
-      entrypoint: [],
-      workdir: null,
-    });
-    expect(parseImageConfig("Error: not found")).toEqual({ entrypoint: [], workdir: null });
-  });
-
-  it("maps memory use by container", () => {
-    const json = JSON.stringify([
-      { id: "a", memoryUsageBytes: 2236416, memoryLimitBytes: 268435456 },
-      { id: "b", memoryUsageBytes: 104857600 },
-    ]);
-    expect(parseMemoryUsage(json)).toEqual(
-      new Map([
-        ["a", 2236416],
-        ["b", 104857600],
-      ]),
-    );
-  });
-
-  it("reads image names, machine ids and quiet lines", () => {
-    expect(
-      parseImageNames('[{"configuration":{"name":"docker.io/library/nex-machine:1"}}]'),
-    ).toEqual(["docker.io/library/nex-machine:1"]);
+  it("reads image names and labels", () => {
     expect(
       parseImages(
         JSON.stringify([
           {
             configuration: { name: "docker.io/library/nex-shop-web:abc" },
-            variants: [{ config: { config: { Labels: { nex: "1", "nex.build": "x" } } } }],
+            variants: [
+              {
+                config: {
+                  created: "2026-11-25T19:00:00Z",
+                  config: { Labels: { nex: "1", "nex.build": "x" } },
+                },
+              },
+            ],
           },
           { configuration: { name: "docker.io/library/alpine:3.20" }, variants: [{}] },
         ]),
       ),
     ).toEqual([
-      { name: "docker.io/library/nex-shop-web:abc", labels: { nex: "1", "nex.build": "x" } },
-      { name: "docker.io/library/alpine:3.20", labels: {} },
+      {
+        name: "docker.io/library/nex-shop-web:abc",
+        labels: { nex: "1", "nex.build": "x" },
+        created: Date.parse("2026-11-25T19:00:00Z"),
+      },
+      { name: "docker.io/library/alpine:3.20", labels: {}, created: 0 },
     ]);
-    expect(parseIds('[{"id":"nex","status":"running"}]')).toEqual(["nex"]);
-    expect(parseLines("nex\n test \n\n")).toEqual(["nex", "test"]);
   });
 
   it("labels everything Nex creates", () => {
     expect(nexLabels({ "nex.task": "t1" })).toEqual(["--label", "nex=1", "--label", "nex.task=t1"]);
-  });
-});
-
-describe("parseSystemRunning", () => {
-  it("is true only for a running apiserver", () => {
-    expect(parseSystemRunning('{"status":"running"}')).toBe(true);
-    expect(parseSystemRunning('{"status":"stopped"}')).toBe(false);
-    expect(parseSystemRunning("apiserver is not running")).toBe(false);
   });
 });
 

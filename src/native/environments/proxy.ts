@@ -4,7 +4,7 @@ import type { Duplex } from "stream";
 import { run } from "./cli";
 import { WEB_ENTRY_PORT } from "./definition";
 import { envInstance } from "./instance";
-import { containerName } from "./translate";
+import { composeProject } from "./compose-plan";
 import {
   forwardedHeaders,
   hostPorts,
@@ -33,8 +33,13 @@ const LOOPBACKS = ["127.0.0.1", "::1"] as const;
 const WILDCARDS = ["0.0.0.0", "::"] as const;
 const STALE_ADDRESS = new Set(["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT"]);
 
+export interface Upstream {
+  host: string;
+  port: number;
+}
+
 export interface ProxyOptions {
-  resolve: (container: string) => Promise<string | null>;
+  resolve: (container: string, port: number) => Promise<Upstream | null>;
   log?: (line: string) => void;
 }
 
@@ -42,8 +47,8 @@ let options: ProxyOptions = { resolve: async () => null };
 let table: ProxyTable = { tasks: [], viewing: null, entryPort: WEB_ENTRY_PORT };
 const listening = new Map<number, net.Server[]>();
 const blocked = new Map<number, BlockedReason>();
-const addresses = new Map<string, { ip: string | null; at: number }>();
-const lookups = new Map<string, Promise<string | null>>();
+const addresses = new Map<string, { upstream: Upstream | null; at: number }>();
+const lookups = new Map<string, Promise<Upstream | null>>();
 const changeListeners = new Set<() => void>();
 let syncing: Promise<void> = Promise.resolve();
 let entryBound = false;
@@ -71,25 +76,30 @@ const changed = () => {
 };
 
 export function forgetAddresses(slug?: string): void {
-  for (const name of addresses.keys()) {
-    if (!slug || name.startsWith(containerName(slug, ""))) addresses.delete(name);
+  for (const key of addresses.keys()) {
+    if (!slug || key.startsWith(`${composeProject(slug)}-`)) addresses.delete(key);
   }
 }
 
-async function addressOf(container: string, fresh = false): Promise<string | null> {
-  const cached = addresses.get(container);
-  if (!fresh && cached && Date.now() - cached.at < ADDRESS_FRESH_MS) return cached.ip;
-  const pending = lookups.get(container);
+const sameUpstream = (a: Upstream | null, b: Upstream | null) =>
+  a?.host === b?.host && a?.port === b?.port;
+
+async function addressOf(target: Route, fresh = false): Promise<Upstream | null> {
+  const { container } = target.service;
+  const key = `${container}:${target.port}`;
+  const cached = addresses.get(key);
+  if (!fresh && cached && Date.now() - cached.at < ADDRESS_FRESH_MS) return cached.upstream;
+  const pending = lookups.get(key);
   if (pending) return pending;
   const lookup = options
-    .resolve(container)
+    .resolve(container, target.port)
     .catch(() => null)
-    .then((ip) => {
-      addresses.set(container, { ip, at: Date.now() });
-      return ip;
+    .then((upstream) => {
+      addresses.set(key, { upstream, at: Date.now() });
+      return upstream;
     })
-    .finally(() => lookups.delete(container));
-  lookups.set(container, lookup);
+    .finally(() => lookups.delete(key));
+  lookups.set(key, lookup);
   return lookup;
 }
 
@@ -181,7 +191,7 @@ async function openEntry(): Promise<void> {
 const snapshot = () => JSON.stringify([table.entryPort, blockedPorts()]);
 
 async function reconcile(retry: boolean, before = snapshot()): Promise<void> {
-  const wanted = new Set(envInstance().ownsMacNetwork ? hostPorts(table.tasks) : []);
+  const wanted = new Set(hostPorts(table.tasks));
   const wantEntry = table.tasks.length > 0;
   if (!wantEntry && entryBound) {
     close(table.entryPort);
@@ -209,9 +219,7 @@ function schedule(retry = false, before?: string): Promise<void> {
 }
 
 export function setProxyTasks(tasks: readonly ProxyTask[], viewing: string | null): Promise<void> {
-  const samePorts =
-    !envInstance().ownsMacNetwork ||
-    JSON.stringify(hostPorts(tasks)) === JSON.stringify(hostPorts(table.tasks));
+  const samePorts = JSON.stringify(hostPorts(tasks)) === JSON.stringify(hostPorts(table.tasks));
   const sameEntry = Boolean(tasks.length) === Boolean(table.tasks.length);
   table = { ...table, tasks, viewing };
   return samePorts && sameEntry ? syncing : schedule();
@@ -246,18 +254,20 @@ function sniffConnection(socket: net.Socket) {
   socket.resume();
 }
 
-async function pipeRaw(socket: net.Socket, stale?: string) {
+async function pipeRaw(socket: net.Socket, stale?: Upstream) {
   const target = rawRoute(table, socket.localPort ?? 0);
-  const ip = target ? await addressOf(target.service.container, stale !== undefined) : null;
-  if (!target || !ip || ip === stale || socket.destroyed) return void socket.destroy();
-  const upstream = net.connect({ host: ip, port: target.port });
+  const address = target ? await addressOf(target, stale !== undefined) : null;
+  if (!target || !address || sameUpstream(address, stale ?? null) || socket.destroyed) {
+    return void socket.destroy();
+  }
+  const upstream = net.connect(address);
   let connected = false;
   upstream.setTimeout(CONNECT_MS, () =>
     upstream.destroy(Object.assign(new Error("timeout"), { code: "ETIMEDOUT" })),
   );
   upstream.on("error", (error: NodeJS.ErrnoException) => {
     if (!connected && stale === undefined && STALE_ADDRESS.has(error.code ?? "")) {
-      return void pipeRaw(socket, ip);
+      return void pipeRaw(socket, address);
     }
     socket.destroy();
   });
@@ -309,13 +319,13 @@ function forward(
   req: IncomingMessage,
   res: ServerResponse,
   target: Route,
-  ip: string,
+  address: Upstream,
   attempt = 0,
 ) {
   const forwarded = forwardedHeaders(table, target, req.headers);
   const upstream = http.request({
-    host: ip,
-    port: target.port,
+    host: address.host,
+    port: address.port,
     method: req.method,
     path: req.url,
     headers: forwarded.headers,
@@ -341,8 +351,8 @@ function forward(
   upstream.on("error", (error: NodeJS.ErrnoException) => {
     clearTimeout(connectTimer);
     if (!STALE_ADDRESS.has(error.code ?? "")) return plain(res, 502, notAnswering(target));
-    void addressOf(target.service.container, true).then((fresh) => {
-      if (bodyless(req) && attempt === 0 && fresh && fresh !== ip) {
+    void addressOf(target, true).then((fresh) => {
+      if (bodyless(req) && attempt === 0 && fresh && !sameUpstream(fresh, address)) {
         forward(req, res, target, fresh, 1);
       } else plain(res, 502, notAnswering(target));
     });
@@ -358,19 +368,19 @@ server.on("request", async (req: IncomingMessage, res: ServerResponse) => {
   const target = route(req);
   if (!isRoute(target))
     return plain(res, target.miss === "paused" ? 503 : 404, MISS_TEXT[target.miss](target.slug));
-  const ip = await addressOf(target.service.container);
-  if (!ip) return plain(res, 502, notAnswering(target));
-  forward(req, res, target, ip);
+  const address = await addressOf(target);
+  if (!address) return plain(res, 502, notAnswering(target));
+  forward(req, res, target, address);
 });
 
 server.on("upgrade", async (req: IncomingMessage, socket: Duplex, head: Buffer) => {
   socket.on("error", () => socket.destroy());
   const target = route(req);
-  const ip = isRoute(target) ? await addressOf(target.service.container) : null;
-  if (!isRoute(target) || !ip) {
+  const address = isRoute(target) ? await addressOf(target) : null;
+  if (!isRoute(target) || !address) {
     return void socket.end("HTTP/1.1 502 Bad Gateway\r\nconnection: close\r\n\r\n");
   }
-  const upstream = net.connect({ host: ip, port: target.port });
+  const upstream = net.connect(address);
   upstream.setTimeout(CONNECT_MS, () => upstream.destroy());
   upstream.on("error", () => socket.destroy());
   socket.on("close", () => upstream.destroy());

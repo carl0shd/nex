@@ -39,8 +39,8 @@ const SETUP: EnvSetupState = {
   current: 0,
   startedAt: 0,
   steps: [
-    { id: "runtime", label: "Install Apple container", state: "running" },
-    { id: "system", label: "Start Apple container", state: "pending" },
+    { id: "runtime", label: "Install Colima and Docker", state: "running" },
+    { id: "system", label: "Start Colima", state: "pending" },
     { id: "addresses", label: "Register .nex addresses", state: "pending" },
     { id: "check", label: "Check that a task can run", state: "pending" },
   ],
@@ -74,7 +74,7 @@ describe("labels", () => {
   it("explains why a Mac is unsupported", () => {
     expect(unsupportedCopy({ ...STATUS, macos: "15.6" }).description).toContain("macOS 15.6");
     expect(unsupportedCopy({ ...STATUS, reasonUnsupported: "arch" }).title).toBe(
-      "Environments need Apple silicon",
+      "Environments can’t run on this Mac",
     );
   });
 
@@ -85,7 +85,7 @@ describe("labels", () => {
         ...STATUS,
         runtime: { ...STATUS.runtime, installed: false, compatible: false },
       }),
-    ).toBe("Container runtime made by Apple · about 160 MB");
+    ).toBe("Colima and Docker, installed with Homebrew · about 300 MB");
   });
 });
 

@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { Expand } from "@/components/atoms/expand";
 import { FileCard } from "@/components/composer/attachments";
 import { FilePill, LinkPill, PastedPill } from "@/components/composer/inline-pill";
+import { UltracodeText } from "@/components/composer/ultracode-text";
 import { UserBubble } from "@/components/task/conversation";
 import { MessageImages } from "@/components/task/message-images";
 import { relativePath } from "@/lib/tool-display";
@@ -19,7 +20,7 @@ function MessageParts({
   onOpenUrl?: (url: string) => void;
 }) {
   return parts.map((part, index) => {
-    if (part.kind === "text") return <Fragment key={index}>{part.text}</Fragment>;
+    if (part.kind === "text") return <UltracodeText key={index} text={part.text} />;
     if (part.kind === "file") {
       return (
         <span key={index} title={part.path}>
@@ -45,7 +46,7 @@ function MessageParts({
 function PastedTextCard({ content, lines }: PastedText) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex max-w-[460px] flex-col items-end gap-1.5 self-end">
+    <div className="flex max-w-[460px] min-w-0 flex-col items-end gap-1.5 self-end">
       <button
         type="button"
         aria-expanded={open}
@@ -55,7 +56,7 @@ function PastedTextCard({ content, lines }: PastedText) {
         <FileCard name="Pasted text" meta={`${lines} lines`} pasted />
       </button>
       <Expand open={open} className="w-full">
-        <div className="quiet-scroll max-h-60 overflow-y-auto rounded-field bg-inset px-3 py-2.5 text-xs leading-[18px] break-words whitespace-pre-wrap text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] select-text">
+        <div className="quiet-scroll max-h-60 overflow-y-auto rounded-field bg-inset px-3 py-2.5 text-xs leading-[18px] [overflow-wrap:anywhere] whitespace-pre-wrap text-ink-2 shadow-[inset_0_0_0_1px_var(--line)] select-text">
           {content}
         </div>
       </Expand>

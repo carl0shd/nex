@@ -8,10 +8,11 @@ import { envInstance } from "./instance";
 import { NEX_DOMAIN } from "./labels";
 import {
   addressesRegistered,
-  discoveryCommands,
   DISCOVERY_RESOLVER,
   DNS_HOST,
   DNS_PORTS,
+  GATEWAY_DAEMON,
+  GATEWAY_RULES,
   LEGACY_RESOLVER,
   NEX_RESOLVER,
   registerCommands,
@@ -92,13 +93,15 @@ export const resolverFiles = (): ResolverFiles => ({
   nex: readText(NEX_RESOLVER),
   discovery: existsSync(DISCOVERY_RESOLVER),
   legacy: existsSync(LEGACY_RESOLVER),
+  gatewayRules: existsSync(GATEWAY_RULES),
+  gatewayDaemon: existsSync(GATEWAY_DAEMON),
 });
 
 export const nexAddressesOn = () => registered && envInstance().ownsMacNetwork;
 
 export function refreshNexAddresses(): boolean {
   const files = resolverFiles();
-  const next = envInstance().ownsMacNetwork ? addressesRegistered(files, port) : files.discovery;
+  const next = envInstance().ownsMacNetwork && addressesRegistered(files, port);
   if (next !== registered) {
     registered = next;
     for (const listener of listeners) listener();
@@ -111,17 +114,14 @@ export function onNexAddressesChange(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-export async function registerAddressCommands(
-  dir: string,
-  containerBinary: string,
-): Promise<string[][]> {
-  if (!envInstance().ownsMacNetwork) return discoveryCommands(resolverFiles(), containerBinary);
+export async function registerAddressCommands(dir: string): Promise<string[][]> {
+  if (!envInstance().ownsMacNetwork) return [];
   const bound = await startNexDns();
   if (bound === null) throw new Error("Nex couldn’t find a free port to answer .nex names.");
   mkdirSync(dir, { recursive: true });
   const staged = join(dir, "resolver-nex");
   writeFileSync(staged, resolverContents(bound));
-  return registerCommands(staged, resolverFiles(), containerBinary);
+  return registerCommands(staged, resolverFiles());
 }
 
 export const unregisterAddressCommands = () =>

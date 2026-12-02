@@ -142,6 +142,12 @@ export interface TaskEnvDown {
   line: string;
 }
 
+export interface EnvLogSection {
+  services: string[];
+  detail: string;
+  lines: string[];
+}
+
 export interface TaskEnvState {
   sessionId: string;
   projectId: string;
@@ -173,4 +179,5 @@ export interface StoredTaskEnv {
   readyMs?: number;
   error?: string;
   seeded?: boolean;
+  entry?: { service: string; port: number };
 }

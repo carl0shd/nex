@@ -9,10 +9,12 @@ async function withSteps(
   services: EnvServiceDef[],
   detectedFrom: string[],
   warnings: string[],
+  composeFile?: string,
 ): Promise<ProjectEnvironment> {
   const steps = await prepareSteps(files, services);
   return {
     services,
+    ...(composeFile ? { compose: { files: [composeFile] } } : {}),
     ...(steps.prepare.length ? { prepare: steps.prepare } : {}),
     ...(steps.taskPrepare.length ? { taskPrepare: steps.taskPrepare } : {}),
     source: "detected",
@@ -26,7 +28,7 @@ export async function detectFromFiles(files: ProjectFiles): Promise<ProjectEnvir
     const text = await files.read(path);
     if (text === null) continue;
     const found = await composeServices(files, path, text);
-    return withSteps(files, found.services, found.files, found.warnings);
+    return withSteps(files, found.services, found.files, found.warnings, path);
   }
   const found = await stackServices(files);
   return withSteps(files, found.services, found.services.length ? found.files : [], found.warnings);

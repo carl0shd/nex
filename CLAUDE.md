@@ -226,7 +226,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   data so search (`lib/settings-search.ts`) filters rows and drops empty sections; only options that
   do something are listed; `SettingsIndex`
   follows the scroll with a sliding marker and jumps on click; `AccountList` + `RemoveAccountDialog`,
-  `WorkspaceCard`, `RuntimeCard` (Apple container, `.nex` addresses, ports other apps hold, Restart and Repair) + `RemoveEnvironmentsDialog`, `ShortcutRow` records a new shortcut (`lib/shortcut.ts`);
+  `WorkspaceCard`, `RuntimeCard` (Colima, `.nex` addresses, ports other apps hold, Restart and Repair) + `RemoveEnvironmentsDialog`, `ShortcutRow` records a new shortcut (`lib/shortcut.ts`);
   `LicensesView` + `LicenseSheet` read `assets/licenses.json`; defaults and options in
   `settings-values.ts`; its dialogs use `Overlay fullWindow`, which portals to the body so the scrim covers the whole window and the dialog sits in its center),
   `onboarding/` (`OnboardingFlow` runs Welcome and the five steps — `AgentStep` (ready, signed out,
@@ -367,133 +367,105 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
 
 ### Environments
 
-Tasks run their services on native Apple container (`native/environments/`): every service is its
-own container, so its own micro-VM with its own IP on `192.168.64.0/24`. No Linux machine, no Docker;
-images a project builds come from Apple container's own builder. Nothing is published by Apple
-container; the Mac reaches every task through Nex's own proxy (`proxy.ts`), so tasks never collide.
+Tasks run their services with Docker Compose on a Colima machine of their own (`native/environments/`).
+Nex never uses the Docker you already have: every command goes to the `nex` Colima profile's socket
+(`docker.ts` sets `DOCKER_HOST` and drops `DOCKER_CONTEXT`), and that profile is started with
+`--activate=false`, so OrbStack or Docker Desktop stay the default. Each task is one compose project,
+`nex-<task>` (`nexdev-<task>` for Nex Dev), so its network, volumes and service names (`db`, `redis`)
+are its own and nothing is translated: `additional_contexts`, `ssh`, profiles, healthchecks, volumes
+filled from the image and traefik all behave as in compose.
 
-- **Setup** (`service.ts`, steps in `setup-steps.ts`): install Apple container (signed pkg from
-  GitHub), start it with `--enable-kernel-install`, register `.nex` addresses, then run a throwaway
-  container and check that its `nexsvc` alias answers on Apple's DNS, from the Mac and inside the
-  container (`getent ahostsv4` through its search domain), and that a `.nex` name is loopback. Install and `.nex` share one password prompt; a failed step retries from itself; Settings ›
-  Environments "Repair" re-runs the registration (existing installs show ".nex addresses off" until then). Setup also removes what the old Linux-machine version left (`nex` machine, `nex-machine`
-  images, its builder and folders).
-- **Labels:** everything Nex creates carries `nex=1` (`labels.ts`), plus `nex.task=<id>` per task;
-  status, memory use (`container stats`) and uninstall only ever look at labelled containers and volumes.
-- **Nex Dev** (`instance.ts`, selected in `main/index.ts` when unpackaged) shares Apple container with the
-  installed app, so it never touches its resources: label `nex=dev`, names `nexdev-…`, discovery
-  `<task>-dev.nexsvc`, entry port 1375+, and no Nex DNS, `/etc/resolver/nex`, port 80 or host ports — its
-  tasks answer on `.localhost` only. It still creates Apple's `nexsvc` domain when missing.
+- **Setup** (`service.ts`, steps in `setup-steps.ts`): install Colima, Docker and the compose plugin
+  with Homebrew when missing (`brew install colima docker docker-compose`; without Homebrew it says
+  so), start the profile (`colima start nex --activate=false --vm-type vz --mount-type virtiofs
+  --mount-inotify --mount $HOME:w`, CPUs = cores − 2 up to 8, memory = `envMemory`), register `.nex`
+  addresses, then run a test container that resolves a name and check that a `.nex` name is loopback.
+  The machine size only changes on Restart. Setup also removes, once, what Nex left in Apple container
+  (`apple-leftovers.ts`). `ensureEngine` starts Colima when a task needs it (after a reboot).
+- **Projects outside the home folder** can't run: Colima only mounts `$HOME`.
+- **Nex Dev** (`instance.ts`, selected in `main/index.ts` when unpackaged) shares the `nex` Colima profile
+  with the installed app, so it keeps to its own projects (`nexdev-…`, label `nex=dev`) and runs no Nex
+  DNS, `/etc/resolver/nex` or port 80: its tasks answer on `.localhost:1375`. It does take the compose
+  host ports (`localhost:8000`) when they are free, so a frontend calling its API works; when the
+  installed app holds one, Dev shows it as used by another app.
+- **No shared data:** every task is a new compose project with empty volumes; its databases are
+  migrated and filled by its own code, never copied from the main checkout or another task.
+- **Per task** (`compose-engine.ts`, pure parts in `compose-plan.ts`): `docker compose -p nex-<task>
+  --project-directory <worktree> -f <compose> -f <override> --profile '*'`. The compose file is the
+  project's (`composeFiles`: `compose.files`, else the compose file in `detectedFrom`); projects
+  detected from their stack get one generated from the definition (`compose-generate.ts`). The
+  override comes from `docker compose config --format json`: `container_name` and the image name of
+  built services reset (two tasks never share a container or a tag), every port published as
+  `127.0.0.1::<port>` (Docker picks a free port; nothing clashes with the Mac or other tasks),
+  `restart: "no"` (Nex decides what runs), the worktree read-only at `/nex-project` (SQL seeds), Nex's
+  labels, a traefik that uses the docker provider gets a constraint on its own compose project, and,
+  only when the environment was edited in Nex, the env vars and command that differ.
+  A compose service removed from an edited environment (`skippedServices`; proxies never count)
+  isn't run: `up` names the services to start, the override resets its `env_file`, and `config` is
+  read with `--no-env-resolution` so a skipped service's missing env file can't block the start.
+- **Start** (`task-env.ts`): `up --detach --remove-orphans`, with `--build` on a fresh start, under the
+  shared lock; build lines (`#N [service stage x/y] …`) feed each service's detail, and a failed build
+  names its service (`failedBuild`). Then `compose-ready.ts` polls `compose ps` until every service is
+  ready: healthy when it has a healthcheck, else its `ready` command via `docker exec`, else (not strict)
+  its published web port answering, which after a minute only notes "not answering yet". A service that
+  exits 0 is "Finished"; any other exit fails the start with its last log line. `taskPrepare` runs once
+  its service is ready and `prepare` after all are, through `docker exec` with the image's entrypoint.
+  Seeding works as before: `seeded: false` until it finishes, and a start that finds it unfinished runs
+  `down --volumes` and seeds again.
+- **Pause, resume, restart, delete:** `compose stop --timeout 30`; resume is `up` again without
+  `--build`; one service restarts with `compose restart`; closing a task runs `down --volumes
+  --remove-orphans --rmi local`, which also removes the images built for it (BuildKit's cache stays).
+- **Published ports move** on every stop and start, so the proxy never caches them: `resolve(container,
+  port)` asks `docker port` (2 s cache, dropped on start, pause and restart, retried once when refused).
+- **The task's address:** when the compose has a proxy (traefik, caddy, nginx-proxy, haproxy) that
+  publishes a web port (`composeEntry`), `http://<task>.nex` goes to it and it routes by path as it
+  does in compose; the entry is kept in the stored record and shown as the main service. Otherwise the
+  main service as below.
+- **Status:** a 15 s poll reads `docker ps` filtered by Nex's label (project, service, state, exit code)
+  and `docker stats`; a service that stops is "down" with its exit code and last log line. When Nex
+  starts it reconciles the stored records with what runs (all stopped → paused).
+- **Hot reload** (verified on Colima 0.10): edits on the Mac don't fire inotify inside the containers
+  through virtiofs, even with `--mount-inotify` (only new files show up, as an attribute change). Nex
+  watches each running task's worktree, maps the paths through the compose's writable bind mounts
+  (`bindTargets`), and runs one batched `docker exec <container> sh -c 'for f; do touch -c -r "$f"
+  "$f"; done'` per container; events whose mtime matches what was touched are dropped as echoes.
+- **Logs in Shell** run `DOCKER_HOST=… docker compose -p nex-<task> logs --follow`. The failed and down banners' View log opens `EnvLogPanel` under the banner instead: the same per-service output Fix with Claude sends (`taskEnvironmentFailureLog`, up to 300 lines), falling back to the saved `compose up` output (`upLogPath`, removed once `up` succeeds and on `down`); a down service can also follow its logs in Shell.
+- **Claude's docker** points at Colima: the agent starts with `DOCKER_HOST` set (and `DOCKER_CONTEXT` dropped) while its task has an environment, so the note's commands are plain `docker compose -p …`.
+- **Claude knows its environment:** `agentEnvironmentNote` lists each service with its task address and
+  container and how to `exec` and read logs with the compose command; it goes in through
+  `--append-system-prompt` on the next agent start.
+- **Uninstall** runs `down` on every Nex project, deletes the `nex` Colima profile (Colima and Docker stay
+  installed) and removes `/etc/resolver/nex` plus what Apple container's setup left (`containerization.*`
+  resolvers, the `pf` anchor and its LaunchDaemon) in one admin prompt. Repair writes the resolver and
+  removes the same leftovers; while any is there, addresses count as off.
 - **Nex DNS** (`nex-dns.ts`, packets pure in `dns-packet.ts`, resolver file in `resolver-file.ts`): a
   UDP server in main on `127.0.0.1:53535` (or the next free one up to 53544, kept in the `nexDnsPort`
   setting). `/etc/resolver/nex` (`nameserver 127.0.0.1`, `port`, `search_order 1`) sends the Mac's
   `.nex` lookups to it. Every `.nex` name answers `127.0.0.1` / `::1` (TTL 5 s); names outside `.nex`
   are NXDOMAIN.
-- **Two domains, never one** (verified on 1.7.1): containers ask the gateway `192.168.64.1`, which
-  answers aliases only inside a domain registered with `container system dns create`; an alias in an
-  unregistered domain answers on 2053 from the Mac but is NXDOMAIN inside containers. Apple's
-  `/etc/resolver/containerization.<domain>` wins over Nex's file whatever its `search_order`, so a
-  registered `nex` handed the Mac container IPs for `mailpit.<task>.nex`. Discovery lives in its own
-  domain, `nexsvc` (`DISCOVERY_DOMAIN`), and `nex` belongs to Nex alone. Registered means Nex's file on
-  the current port, `containerization.nexsvc` present and `containerization.nex` gone; one admin batch
-  (`dns delete nex`, `dns create nexsvc`, Nex's file; with the install when both are needed), which is
-  also what Repair runs. Uninstall removes all three files.
-- **Service discovery** (verified on 1.7.1): every service of a task gets the alias
-  `<service>.<task>.nexsvc`, and every container of that task runs with `--dns-search <task>.nexsvc`,
-  so the names a project already uses (`db`, `redis` in `DATABASE_URL`) resolve inside the task, each
-  task to its own containers. A task whose containers carry another search domain (the older
-  `<task>.svc.nex`) is recreated on its next start instead of resumed, volumes kept. There is no
-  `--add-host`. Isolation is by name only: every container shares `192.168.64.0/24`.
-- **Definition** (`EnvServiceDef` / `ProjectEnvironment` in `db/types.ts`, stored as JSON in
-  `projects.environment`): per service `kind` (`image` = a ready image, `build` = an image built from
-  the project's Dockerfile, `app` = the project's code on a runtime image, for repos without compose),
-  `image`, `build` (`context`, `dockerfile` — both repo paths — `target`, `args`), `entrypoint`,
-  `command`, `workdir`, `mounts` (project paths bind-mounted from the worktree), `volumes` (paths that
-  get a task volume filled from the image), `ports` (container ports compose published; every port
-  is reachable inside the task), `hostPorts` (`{ host, container }` only where compose published a
-  different Mac port, `"5173:80"`; missing means the same number, so older data needs nothing), `env`, `envFiles` (read from the worktree at run
-  time, so secrets never land in Nex's database), `data` (the directory a task volume keeps), `dependsOn`,
-  `ready` (a probe command or a port), `seed`, `memoryMb`. `source` turns `edited` on the first change.
-  A project created without one gets it detected in main.
 - **Detection** (`detect.ts`, never runs project code): the first of `compose.yaml`,
   `docker-compose.yml` and their `.local` / `.dev` variants (`detect-compose.ts`, faithful to compose:
-  `.env` interpolation, YAML anchors and merge keys, `build` → a `build` service, `env_file`,
+  `.env` interpolation, YAML anchors and merge keys, `build` → a `build` service (with
+  `additional_contexts` inside the project → `contexts`, `ssh` → `ssh`), `env_file`,
   `environment`, `command` / `entrypoint` (string or list), `working_dir`, `healthcheck` → `ready`,
   `ports` → container ports plus host ports (`"5173:80"`, `"8000"`, `ip:host:container`, `[::1]:…`,
   `/udp`, equal-length ranges, long syntax; anything else becomes a warning),
   bind mounts inside the project → `mounts` (`:ro` kept, `:z` dropped), anonymous and named volumes →
   `volumes`, the named volume of a known data store → `data`; `stdin_open`, `tty`, `container_name`,
-  `networks` and `restart` are ignored and proxies like traefik dropped; `depends_on` only orders,
-  since the check waits for each service to be ready);
+  `networks` and `restart` are ignored and proxies like traefik left out of the list (they still run); `depends_on` only orders,
+  since the check waits for each service to be ready). The compose file is kept in `compose.files`; the
+  service list only feeds the UI, since tasks run the compose itself;
   otherwise the stack (`detect-stack.ts`: `package.json` dev script, lockfile, `.nvmrc`/`engines`,
   framework ports, `--host 0.0.0.0` for vite-like servers, database URLs in `.env.example`, Procfile,
-  seeds). Anything Apple container can't do becomes a warning in the editor; the editor drops a
+  seeds). Anything Nex can't use becomes a warning in the editor; the editor drops a
   warning about a service that already has a validation error, so a problem never shows twice.
-- **Translation** (`translate.ts` `toContainerRuns`, pure): `volume create` and `run` args in
-  `dependsOn` order (a cycle throws): `nex-<task>-<service>`, labels `nex`, `nex.task`, `nex.project`,
-  `nex.service`, at least 256 MB. App services mount the worktree at `/workspace`, run their command
-  through `--entrypoint sh -c` (not `-l`: a login shell resets the image's `PATH`) and, on node or bun,
-  get a `node_modules` volume so the container's install never touches the checkout; installs are
-  `--frozen-lockfile` / `npm ci` so lockfiles aren't rewritten. `build` and `image` services mount only
-  their `mounts`, and pass `command` as words after the image's entrypoint, like compose (`entrypoint`
-  → `--entrypoint` plus the rest as arguments). Data directories are named volumes; postgres gets
-  `PGDATA=<data>/pgdata` and mysql `--datadir`, because volumes have `lost+found` at the root.
-- **Volumes start empty** (verified on 1.7.1): neither a named volume nor `-v /path` gets the image's
-  files at that path, unlike Docker, so a `- /app/.venv` under `./triton:/app` would hide the deps the
-  build installed. Each `volumes` path gets `nex-<task>-<service>-<n>`, filled before the service starts by
-  a throwaway `run --rm --user 0:0` of the same image that `cp -a`s the directory in and deletes
-  `lost+found`. Never use `-v /path`: Apple creates an unlabelled volume that survives `--rm`. A mount
-  point under a bind mount is created in the worktree, as Docker does.
-- **Builds** (`build.ts`): `container build --progress plain` from the project's main checkout, tagged
-  `nex-<project>-<service>:<hash>` and reused by every task. The hash covers the project path, the build
-  section, the Dockerfile and what it copies in that is a plain file (entrypoint scripts) or a known
-  manifest or lockfile in a copied folder — not the code, which dev setups bind-mount. Services with the
-  same build section (anchors) share one build; after a new build the previous tag of that service
-  (`nex.build` label) is removed. The first build starts Apple's `buildkit` builder VM (defaults: 2 GB).
-- **Check** (`check.ts`): runs the plan once against the project's main checkout as task
-  `check-<project>` with `nex.check=1`, streams building (with the current `#N [stage x/y]` step) /
-  pulling / starting / ready / failed per service (`ENV_CHECK_PROGRESS`) and always removes the
-  containers and volumes afterwards; built and pulled images stay.
-- **Memory:** `envMemory` is the budget every environment shares (the task queue enforces it);
-  changing it restarts nothing. Each container needs at least 200 MiB.
-- **No shared data:** every task is a new, isolated environment. Its databases start empty and are
-  migrated and filled by its own code, never copied from the main checkout or another task (a copy made
-  with one version of the code breaks a task on another, as submodules ahead of their recorded commit
-  showed). Volumes an older Nex kept for this (`nex.base` label, `nex-base-*`, `nex-next-*`, the
-  `cleanBases` setting) are deleted once at startup (`removeCleanBases`).
-- **Prepare steps** (`prepare`, `taskPrepare` on the environment, helpers in `env-steps.ts`) run with
-  `container exec` through the image's entrypoint and working directory (the cookiecutter entrypoints
-  export `DATABASE_URL`). `taskPrepare` (migrations) runs on every start, right after its service is
-  ready; `prepare` (seeds) runs once, in order, after every service is up, when the task's data volumes
-  are new. Until it finishes the stored record carries `seeded: false` (written before it starts, as a
-  failed start, so quitting mid-seed counts), and the next start deletes the task's data volumes and
-  seeds again from scratch. Data services, services with steps and services whose start command
-  migrates (`migratesOnStart`) get strict readiness, so steps never race the server's own migrate. Every
-  non-app service mounts the worktree read-only at `/nex-project` (SQL seeds).
-  Detection (`detect-prepare.ts`): migrations for Django, Rails, Prisma, Alembic, Knex and Sequelize as
-  `taskPrepare` unless the start command or the script it runs (a Dockerfile `COPY` to that path, a
-  package script) already migrates; Prisma seeds, `seed.file` SQL loaded with `psql`/`mysql`, and
-  `Makefile` targets named `*seed*` that `run`/`exec` one of the services, as `prepare`.
-- **Task environments** (`task-env.ts`, pure parts in `task-env-plan.ts`): each task gets a DNS-safe slug
-  of at most 20 characters (`sessions.env_slug`), from its name without the `-2` a taken branch added
-  (`slugSource`), `-2`… only when a task that still exists (or one being deleted) holds it, so a closed
-  task frees its slug; never `check-`. Existing tasks keep theirs. Start =
-  build missing images under the shared lock, run every service against the task's worktree with its
-  own empty data volumes, `taskPrepare` after its service is ready, then `prepare` when the data is
-  new; readiness soft for the rest (a service with ports and no probe gets a port probe that only
-  notes "not answering yet"). The empty state shows "Filling its databases" while `prepare` runs. States `queued` · `starting` · `running` · `paused` · `down` (service, exit
-  code from `container logs --boot`, last log line) · `failed` · `none`; the result is kept in the
-  `taskEnvironments` setting and reconciled with `container ls` by `nex.task` when Nex starts (all stopped
-  → paused, resumes on open). Pause stops apps, then data stores (postgres `SIGINT`); resume starts in
-  dependency order, each after its dependencies answer; a failed environment is recreated (volumes
-  kept) instead of resumed. Closing a task deletes everything with its `nex.task` label.
 - **When:** on task creation if `envStartOnCreate`, otherwise the next time the task is opened or its
   first message; never blocking either. The new task dialog's Environment switch (`FieldToggle`, only for projects
   with an environment) creates a task with `sessions.env_off`: nothing starts it by itself and Claude gets no
   note; the tab bar globe (`EnvButton` `off`) or the empty state's "Start it" starts it, clears the flag and restarts
   the agent between turns so it gets the note. The renderer reports the viewed task (`viewTaskEnvironment`).
 - **Queue and budget:** at most `envRunAtMost` environments starting or running, and new ones must fit
-  `envMemory` counting `container stats` of running Nex containers plus the limits of environments still
+  `envMemory` counting `docker stats` of running Nex containers plus the limits of environments still
   starting; the first one always starts. Otherwise `queued` with the oldest unused task as "Pause X now";
   pausing, deleting or finishing a start advances the queue (and every 15 s poll).
 - **Idle pause:** after `envPauseAfter` minutes (`never` turns it off) with no agent activity and not
@@ -518,16 +490,6 @@ container; the Mac reaches every task through Nex's own proxy (`proxy.ts`), so t
   falls back to `ENTRY_PORT` 1355 (next free up to 1364) on `127.0.0.1`/`::1`, and only then do
   addresses show the port. A packaged build may make the macOS firewall ask once to allow incoming
   connections; denying it doesn't matter, since only loopback is served.
-- **Host ports:** while an environment is starting, running or down, Nex also listens on every host
-  port its services publish (`8000`, `1234`, `5173`…), like compose did. Routing per request: a
-  `<short>.<task>.nex` (or `.localhost`) Host picks the task directly (on the entry port, the
-  service's web port; on a host port, the service publishing it); otherwise the page's `Origin` (else `Referer`) names the
-  task; with neither (a typed URL, curl) it's the task being viewed, else the newest. The service is the
-  one publishing that host port, forwarded to its **container** port (`5173` → `80`). WebSocket
-  upgrades route the same way. The container's IP is looked up per connection (`container inspect`,
-  cached 2 s, dropped on every start, pause and restart); a refused connect is retried once with a
-  fresh lookup, so a resume's new IP is invisible. A non-HTTP first packet (debugpy) is piped raw to
-  the fallback task.
 - **Database ports** (`speaksRaw`, `rawPort`): a host port published by a data service (postgres,
   mysql, redis, mongo…) or on a non-web port (SMTP `1025`) is piped raw at once, without waiting for a
   first packet, to the task you're viewing, else the newest running one, so TablePlus or `psql` on
@@ -555,26 +517,14 @@ container; the Mac reaches every task through Nex's own proxy (`proxy.ts`), so t
   `envFiles` plus the `.env*` files `git ls-files --others --ignored --exclude-standard` lists in each
   service's code root (app root, build context, mount sources; run inside nested repos and submodules),
   only when missing in the worktree, never overwriting, at most 50. The worktree setup line says so.
-- **Hot reload** (verified on 1.7.1): file events on the Mac never reach a container's inotify through a
-  virtiofs bind mount. Nex watches each running task's worktree (skipping `.git`, `node_modules` and
-  build dirs), debounces 150 ms, maps paths through the writable mounts and runs one batched
-  `container exec <name> sh -c 'for f; do touch -c -r "$f" "$f"; done'` per container (deleted files
-  touch their folder); the guest sees the change with fresh content (~60 ms). A plain `touch` changes
-  the file's time on the Mac and loops back into the watcher; `-r` keeps it, and events whose mtime
-  matches what was touched are dropped as echoes.
-- **Claude knows its environment:** `agentEnvironmentNote` (pure, in `task-env-plan.ts`) lists each service
-  with its task address, its in-task names and container, and how to `exec` and read logs; the agent gets it
-  through `--append-system-prompt` (`setAgentSystemNote`, registered by `initTaskEnvironments`), so it uses
-  the task's addresses instead of `localhost` and never starts the services itself. It applies on the next
-  agent start.
-- **Logs in Shell** open a terminal tab running `container logs -f` (one service, or all prefixed).
-- Every container boots its own kernel with 8k inotify watches, too few for dev-server file watchers, so
-  service runs pass `--kernel-arg sysctl.fs.inotify.max_user_watches=524288` (and `max_user_instances`).
-- Apple container 1.7.1 never creates `content/blobs/sha256` after a fresh install, so the first pull
-  fails: `ensureContentStore()` runs before any pull or build.
-- **Uninstall** stops the system before running Apple's uninstall script (running containers and the
-  builder are left orphaned otherwise) and batches removing `/etc/resolver/nex` and Apple's
-  `containerization.nexsvc` (and an old `containerization.nex`) with the script in one admin prompt; the runtime goes only when Nex installed it.
+  Compose projects also get the root `.env*` files, which compose reads to fill `${VAR}`.
+- **Fix with Claude:** the failed and down banners send the task's agent the problem
+  (`taskEnvironmentProblem`, pure parts in `env-problem.ts`): services grouped by the same detail, each
+  with its build output from `setup.log` (from the last `compose up --build` before its `Failed:` line)
+  or the last 60 lines of `docker logs`, and a request to fix it in the worktree.
+- **Readiness probes are HTTP:** Colima's port forwarding accepts a TCP connection before anything
+  listens inside, so a web port counts as answering only when a `HEAD /` gets a reply. Ports traefik
+  routes to (`loadbalancer.server.port` labels) are published too, so they can be probed.
 
 ### Diff viewer
 

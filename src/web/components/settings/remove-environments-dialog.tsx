@@ -1,5 +1,4 @@
-import { FolderGit2, Globe, Package, Trash2 } from "lucide-react";
-import { AppleMark } from "@/components/atoms/brand-icons";
+import { Container, FolderGit2, Globe, Package, Trash2 } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ModalCard, ModalConsequence, StatusIcon } from "@/components/primitives/modal-card";
 
@@ -52,12 +51,14 @@ export function RemoveEnvironmentsDialog({
           outcome="Removed"
         />
         <ModalConsequence
-          icon={AppleMark}
-          title="Apple container"
+          icon={Container}
+          title="Colima"
           detail={
-            removesRuntime ? "Nex installed it, so it goes too" : "You had it before Nex set up"
+            removesRuntime
+              ? "Its Nex machine goes; Colima and Docker stay in Homebrew"
+              : "Its Nex machine goes; your Colima and Docker stay"
           }
-          outcome={removesRuntime ? "Uninstalled" : "Stays installed"}
+          outcome="Machine deleted"
         />
         <ModalConsequence
           icon={FolderGit2}

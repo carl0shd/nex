@@ -48,6 +48,7 @@ import type {
   EnvironmentStatus,
   EnvSetupState,
   TaskEnvState,
+  EnvLogSection,
 } from "@native/environments/types";
 import type { UsageGranularity, UsageStats, UsageSummary } from "@native/usage/types";
 
@@ -281,6 +282,8 @@ interface NexAPI {
   startTaskEnvironment: (sessionId: string) => Promise<TaskEnvState | null>;
   pauseTaskEnvironment: (sessionId: string) => Promise<void>;
   restartTaskEnvironment: (sessionId: string, service?: string) => Promise<void>;
+  taskEnvironmentProblem: (sessionId: string) => Promise<string | null>;
+  taskEnvironmentFailureLog: (sessionId: string) => Promise<EnvLogSection[]>;
   viewTaskEnvironment: (sessionId: string | null) => Promise<void>;
   openTaskEnvironmentLogs: (sessionId: string, service?: string) => Promise<Terminal | null>;
   getTaskEnvironmentSize: (sessionId: string) => Promise<number | null>;

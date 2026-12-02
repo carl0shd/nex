@@ -5,12 +5,23 @@ import { Expand } from "@/components/atoms/expand";
 import { SideScroll } from "@/components/atoms/side-scroll";
 import { Orbit } from "@/components/atoms/orbit";
 import { StatusDot } from "@/components/atoms/status-dot";
+import { AgentLogo } from "@/components/atoms/agent-logo";
 import { BootField } from "@/components/environment/boot-field";
+import { EnvLogPanel } from "@/components/environment/env-log-panel";
+import type { EnvLogSection } from "@native/environments/types";
 import { cn } from "@/lib/utils";
 
 export interface StartingService {
   name: string;
   state: "done" | "running" | "pending";
+}
+
+export interface EnvBannerLog {
+  open: boolean;
+  sections: readonly EnvLogSection[] | null;
+  onToggle?: () => void;
+  onCopy?: () => void;
+  onOpenShell?: () => void;
 }
 
 export type EnvBannerState =
@@ -21,10 +32,17 @@ export type EnvBannerState =
       service: string;
       code: number | null;
       error: string;
+      log?: EnvBannerLog;
       onRestart?: () => void;
-      onViewLog?: () => void;
+      onFix?: () => void;
     }
-  | { kind: "failed"; error: string; onRetry?: () => void; onViewLog?: () => void }
+  | {
+      kind: "failed";
+      error: string;
+      log?: EnvBannerLog;
+      onRetry?: () => void;
+      onFix?: () => void;
+    }
   | { kind: "ports"; title: string; detail: string }
   | {
       kind: "waiting";
@@ -62,6 +80,16 @@ function StartingStep({ service }: { service: StartingService }) {
       {service.state === "running" && <Orbit size="sm" />}
       {service.name}
     </span>
+  );
+}
+
+function FixButton({ onFix }: { onFix?: () => void }) {
+  if (!onFix) return null;
+  return (
+    <Button size="xs" onClick={onFix}>
+      <AgentLogo agent="claude" size={16} />
+      Fix with Claude
+    </Button>
   );
 }
 
@@ -132,7 +160,30 @@ function StartingStrip({
   );
 }
 
+function LogButton({ log }: { log?: EnvBannerLog }) {
+  if (!log) return null;
+  return (
+    <Button size="xs" onClick={log.onToggle}>
+      {log.open ? "Hide log" : "View log"}
+    </Button>
+  );
+}
+
 export function EnvBanner({ state }: { state: EnvBannerState }) {
+  const log = state.kind === "down" || state.kind === "failed" ? state.log : undefined;
+  return (
+    <div>
+      <BannerRow state={state} />
+      {log && (
+        <Expand open={log.open}>
+          <EnvLogPanel sections={log.sections} onCopy={log.onCopy} onOpenShell={log.onOpenShell} />
+        </Expand>
+      )}
+    </div>
+  );
+}
+
+function BannerRow({ state }: { state: EnvBannerState }) {
   return (
     <div
       role="status"
@@ -170,9 +221,8 @@ export function EnvBanner({ state }: { state: EnvBannerState }) {
           <span className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-4">
             {state.error}
           </span>
-          <Button size="xs" onClick={state.onViewLog}>
-            View log
-          </Button>
+          <LogButton log={state.log} />
+          <FixButton onFix={state.onFix} />
           <Button variant="inverse" size="xs" onClick={state.onRestart}>
             Restart
           </Button>
@@ -185,9 +235,8 @@ export function EnvBanner({ state }: { state: EnvBannerState }) {
           <span className="min-w-0 flex-1 truncate font-mono text-2xs text-ink-4">
             {state.error}
           </span>
-          <Button size="xs" onClick={state.onViewLog}>
-            View log
-          </Button>
+          <LogButton log={state.log} />
+          <FixButton onFix={state.onFix} />
           <Button variant="inverse" size="xs" onClick={state.onRetry}>
             Try again
           </Button>

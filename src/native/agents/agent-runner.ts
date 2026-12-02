@@ -98,8 +98,14 @@ function broadcast(channel: string, payload: unknown) {
 const activityListeners = new Set<(sessionId: string, state: AgentRunState) => void>();
 let systemNote: (sessionId: string) => string | null = () => null;
 
+let extraEnv: (sessionId: string) => Record<string, string | null> = () => ({});
+
 export function setAgentSystemNote(note: (sessionId: string) => string | null): void {
   systemNote = note;
+}
+
+export function setAgentEnv(vars: (sessionId: string) => Record<string, string | null>): void {
+  extraEnv = vars;
 }
 
 const systemNoteArgs = (note: string | null) => (note ? ["--append-system-prompt", note] : []);
@@ -297,6 +303,10 @@ function start(sessionId: string): RunningAgent {
   const env: Record<string, string> = { ...(process.env as Record<string, string>) };
   if (account && agent.configEnvVar && account.configDir !== agent.defaultConfigDir) {
     env[agent.configEnvVar] = account.configDir;
+  }
+  for (const [name, value] of Object.entries(extraEnv(sessionId))) {
+    if (value === null) delete env[name];
+    else env[name] = value;
   }
 
   const settings = readAgentSettings(sessionId);

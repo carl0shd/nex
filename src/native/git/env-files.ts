@@ -2,6 +2,7 @@ import { constants, existsSync } from "fs";
 import { copyFile, mkdir } from "fs/promises";
 import { dirname, join, posix } from "path";
 import type { ProjectEnvironment } from "@native/db/types";
+import { composeFiles } from "@native/environments/compose-plan";
 import { gitSilent } from "@native/git/git";
 
 export const MAX_ENV_FILES = 50;
@@ -20,7 +21,7 @@ const outside = (path: string) => path === ".." || path.startsWith("../") || pat
 
 export function envFileSources(env: ProjectEnvironment): EnvFileSources {
   const files = new Set<string>();
-  const dirs = new Set<string>();
+  const dirs = new Set<string>(composeFiles(env).length > 0 ? [""] : []);
   for (const service of env.services) {
     for (const file of service.envFiles ?? []) files.add(clean(file));
     if (service.kind === "app") dirs.add("");

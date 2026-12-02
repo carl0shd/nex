@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { hasStage, parseDockerfile } from "@native/environments/dockerfile";
+import {
+  hasStage,
+  namedContextsUsed,
+  parseDockerfile,
+  replaceReferences,
+} from "@native/environments/dockerfile";
 
 const HOCUSPOCUS = `# Define an alias for the specific node version used in this file.
 FROM node:20-alpine AS node
@@ -20,6 +25,47 @@ RUN --mount=type=bind,source=uv.lock,target=uv.lock \\
     --mount=type=cache,target=/root/.cache/uv \\
     uv sync --frozen
 CMD ["npm", "run", "start"]`;
+
+describe("named build contexts", () => {
+  const TEXT = [
+    "FROM python:3.14 AS python",
+    "FROM compose AS scripts",
+    "FROM python",
+    "RUN --mount=type=bind,from=compose,source=local,target=/x \\",
+    "    ls /x",
+    "COPY --chown=app --from=compose ./local/backend/start /start",
+    "COPY --from=python /usr /usr",
+    "COPY --from=composer /a /a",
+  ].join("\n");
+
+  it("lists what a build copies from other stages, images and contexts", () => {
+    const parsed = parseDockerfile(TEXT);
+    expect(parsed.references).toEqual(["python:3.14", "compose", "python", "composer"]);
+    expect(parsed.contextCopies).toEqual([
+      { from: "compose", sources: ["local"] },
+      { from: "compose", sources: ["./local/backend/start"] },
+      { from: "python", sources: ["/usr"] },
+      { from: "composer", sources: ["/a"] },
+    ]);
+    expect(parsed.sources).toEqual([]);
+    expect(namedContextsUsed(parsed, { compose: "compose", python: "py" })).toEqual(["compose"]);
+  });
+
+  it("points every use of a context at its image and leaves the rest alone", () => {
+    expect(replaceReferences(TEXT, { compose: "nex-pos-compose-context:abc" })).toBe(
+      [
+        "FROM python:3.14 AS python",
+        "FROM nex-pos-compose-context:abc AS scripts",
+        "FROM python",
+        "RUN --mount=type=bind,from=nex-pos-compose-context:abc,source=local,target=/x \\",
+        "    ls /x",
+        "COPY --chown=app --from=nex-pos-compose-context:abc ./local/backend/start /start",
+        "COPY --from=python /usr /usr",
+        "COPY --from=composer /a /a",
+      ].join("\n"),
+    );
+  });
+});
 
 describe("parseDockerfile", () => {
   it("reads stages, aliases included", () => {

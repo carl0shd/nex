@@ -29,19 +29,24 @@ export function PermissionCard({
       <div className="truncate rounded-control bg-inset px-3 py-[7px] font-mono text-xs text-ink select-text">
         {subject}
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex min-w-0 items-center gap-1.5">
         <CardButton kind="primary" disabled={answering} onClick={onAllow}>
           Allow once
         </CardButton>
         {canRemember && (
-          <CardButton disabled={answering} onClick={onAlwaysAllow}>
-            {alwaysLabel}
+          <CardButton
+            disabled={answering}
+            title={alwaysLabel}
+            className="min-w-0 shrink"
+            onClick={onAlwaysAllow}
+          >
+            <span className="truncate">{alwaysLabel}</span>
           </CardButton>
         )}
         <CardButton kind="danger" disabled={answering} onClick={onDeny}>
           Deny
         </CardButton>
-        <span className="ml-auto text-2xs text-ink-4">esc to deny</span>
+        <span className="ml-auto shrink-0 text-2xs whitespace-nowrap text-ink-4">esc to deny</span>
       </div>
     </div>
   );

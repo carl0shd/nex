@@ -12,7 +12,6 @@ import {
   portMappings,
   rawPort,
   serviceAddress,
-  discoveryAlias,
   shortNames,
   slugName,
   splitCommand,
@@ -68,7 +67,6 @@ describe("names and addresses", () => {
     ]);
     const [db, api, web] = env.services as [EnvServiceDef, EnvServiceDef, EnvServiceDef];
     expect(mainService(env)?.name).toBe("oberon-web");
-    expect(discoveryAlias(api, "fix-login")).toBe("api.fix-login.nexsvc");
     expect(serviceAddress(env, web, "fix-login")).toBe("fix-login.nex");
     expect(serviceAddress(env, api, "fix-login")).toBe("api.fix-login.nex");
     expect(serviceAddress(env, api, "fix-login", "localhost")).toBe("api.fix-login.localhost");
@@ -101,7 +99,6 @@ describe("names and addresses", () => {
     const env = environment(triton.map((name) => service({ name, ports: [8000] })));
     const django = env.services[3] as EnvServiceDef;
     expect(serviceAddress(env, django, "fix-login")).toBe("django.fix-login.nex");
-    expect(discoveryAlias(django, "fix-login")).toBe("triton-django.fix-login.nexsvc");
   });
 
   it("keeps the full name when the short one would clash or be empty", () => {

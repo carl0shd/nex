@@ -1,6 +1,11 @@
+import { useState } from "react";
 import { useNavigate } from "react-router";
-import type { TaskEnvState } from "@native/environments/types";
-import { EnvBannerSlot, type EnvBannerState } from "@/components/environment/env-banner";
+import type { EnvLogSection, TaskEnvState } from "@native/environments/types";
+import {
+  EnvBannerSlot,
+  type EnvBannerLog,
+  type EnvBannerState,
+} from "@/components/environment/env-banner";
 import { EnvTaskButton } from "@/components/environment/env-menu";
 import { EnvButton } from "@/components/task/env-button";
 import { EnvStartStatus } from "@/components/environment/env-start-status";
@@ -9,6 +14,8 @@ import { notifyCompact } from "@/lib/notify";
 import {
   bannerState,
   envButtonLabel,
+  envLogText,
+  envProblemKey,
   envButtonState,
   mainAddress,
   menuServices,
@@ -105,9 +112,11 @@ const IDLE_TICK_MS = 60_000;
 export function AppEnvBanner({
   sessionId,
   onLogs,
+  onFix,
 }: {
   sessionId: string;
   onLogs: (service?: string) => void;
+  onFix?: (message: string) => void;
 }) {
   const env = useTaskEnvironment(sessionId);
   const startTask = useEnvironmentsStore((s) => s.startTask);
@@ -115,6 +124,13 @@ export function AppEnvBanner({
   const restartTask = useEnvironmentsStore((s) => s.restartTask);
   const navigate = useNavigate();
   const now = useNow(env?.status === "starting" ? TICK_MS : IDLE_TICK_MS);
+  const log = useFailureLog(sessionId, env, onLogs);
+  const fix = onFix
+    ? () =>
+        void window.api.taskEnvironmentProblem(sessionId).then((message) => {
+          if (message) onFix(message);
+        })
+    : undefined;
   return <EnvBannerSlot state={withActions(bannerState(env, now))} />;
 
   function withActions(state: EnvBannerState | null): EnvBannerState | null {
@@ -126,11 +142,17 @@ export function AppEnvBanner({
       case "down":
         return {
           ...state,
-          onViewLog: () => onLogs(env.down?.service),
+          log,
           onRestart: () => restartTask(sessionId, env.down?.service),
+          onFix: fix,
         };
       case "failed":
-        return { ...state, onViewLog: () => onLogs(), onRetry: () => startTask(sessionId) };
+        return {
+          ...state,
+          log,
+          onRetry: () => startTask(sessionId),
+          onFix: fix,
+        };
       case "waiting":
         return {
           ...state,
@@ -141,6 +163,34 @@ export function AppEnvBanner({
         return state;
     }
   }
+}
+
+function useFailureLog(
+  sessionId: string,
+  env: TaskEnvState | undefined,
+  onLogs: (service?: string) => void,
+): EnvBannerLog {
+  const key = envProblemKey(env);
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const [sections, setSections] = useState<EnvLogSection[] | null>(null);
+  const open = key !== null && openFor === key;
+  const down = env?.status === "down" ? env.down?.service : undefined;
+  return {
+    open,
+    sections,
+    onToggle: () => {
+      if (open) return setOpenFor(null);
+      setOpenFor(key);
+      setSections(null);
+      void window.api.taskEnvironmentFailureLog(sessionId).then(setSections);
+    },
+    onCopy: () => {
+      if (!sections) return;
+      void navigator.clipboard.writeText(envLogText(sections));
+      notifyCompact({ tone: "green", title: "Log copied" });
+    },
+    onOpenShell: down ? () => onLogs(down) : undefined,
+  };
 }
 
 export function AppEnvStartStatus({ sessionId }: { sessionId: string }) {

@@ -40,6 +40,8 @@ export interface EnvBuild {
   dockerfile: string;
   target?: string;
   args?: Record<string, string>;
+  contexts?: Record<string, string>;
+  ssh?: boolean;
 }
 
 export interface EnvMount {
@@ -81,6 +83,7 @@ export interface EnvPrepareStep {
 
 export interface ProjectEnvironment {
   services: EnvServiceDef[];
+  compose?: { files: string[] };
   prepare?: EnvPrepareStep[];
   taskPrepare?: EnvPrepareStep[];
   source: "detected" | "edited";
