@@ -315,6 +315,7 @@ export interface UpdateTerminalInput {
 export type InterfaceSize = "compact" | "default" | "large";
 export type MotionPreference = "system" | "reduce" | "full";
 export type HomeScene = "time" | "dawn" | "day" | "dusk" | "night" | "off";
+export type TaskGrouping = "none" | "workspace";
 export type TerminalCursor = "block" | "bar" | "underline";
 
 export interface Preferences {
@@ -327,6 +328,7 @@ export interface Preferences {
   reduceTransparency: boolean;
   motion: MotionPreference;
   homeScene: HomeScene;
+  taskGrouping: TaskGrouping;
   notifyNeedsYou: boolean;
   notifyFinished: boolean;
   notifyErrors: boolean;

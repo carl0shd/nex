@@ -5,6 +5,7 @@ import { run } from "./cli";
 import { WEB_ENTRY_PORT } from "./definition";
 import { envInstance } from "./instance";
 import { composeProject } from "./compose-plan";
+import { proxyPageHtml, wantsHtml, type ProxyPage } from "./proxy-page";
 import {
   forwardedHeaders,
   hostPorts,
@@ -282,24 +283,57 @@ async function pipeRaw(socket: net.Socket, stale?: Upstream) {
   });
 }
 
-const MISS_TEXT: Record<RouteMiss["miss"], (slug?: string) => string> = {
-  "no-task": () => "Nex has no running task at this address.",
-  paused: (slug) =>
-    `The environment of ${slug ?? "this task"} is paused. Open the task in Nex to resume it.`,
-  "no-service": (slug) => `${slug ?? "This task"} has nothing to open here.`,
-};
-
-function plain(res: ServerResponse, status: number, text: string) {
-  if (res.headersSent) return void res.destroy();
-  res.writeHead(status, {
-    "content-type": "text/plain; charset=utf-8",
-    "cache-control": "no-store",
-  });
-  res.end(`${text}\n`);
+function missPage({ miss, slug }: RouteMiss): ProxyPage {
+  const task = slug ?? "this task";
+  if (miss === "paused") {
+    return {
+      tone: "waiting",
+      status: "Paused",
+      title: `${slug ?? "This task"} is paused`,
+      detail: "Open the task in Nex to resume it. This page reloads once it's back.",
+      text: `The environment of ${task} is paused. Open the task in Nex to resume it.`,
+      retrySeconds: 4,
+    };
+  }
+  if (miss === "no-service") {
+    return {
+      tone: "quiet",
+      status: "Nothing here",
+      title: `${slug ?? "This task"} has nothing to open here`,
+      detail:
+        "No service of this task answers at this address. Its environment menu in Nex lists the ones you can open.",
+      text: `${slug ?? "This task"} has nothing to open here.`,
+    };
+  }
+  return {
+    tone: "quiet",
+    status: "Not running",
+    title: "Nothing is running here",
+    detail: slug
+      ? `Nex isn't running ${slug} right now. The task may be closed, waiting its turn, or have its environment off.`
+      : "Open a task's address to reach its environment.",
+    text: "Nex has no running task at this address.",
+  };
 }
 
-const notAnswering = (route: Route) =>
-  `${route.service.name} in ${route.task.slug} isn’t answering on port ${route.port} yet.`;
+const notAnswering = ({ service, task, port }: Route): ProxyPage => ({
+  tone: "waiting",
+  status: "Not answering yet",
+  title: `${service.name} isn't answering yet`,
+  detail: `${service.name} in ${task.slug} isn't answering on port ${port}. It may still be starting; this page tries again every few seconds.`,
+  text: `${service.name} in ${task.slug} isn’t answering on port ${port} yet.`,
+  retrySeconds: 3,
+});
+
+function respond(req: IncomingMessage, res: ServerResponse, status: number, page: ProxyPage) {
+  if (res.headersSent) return void res.destroy();
+  const html = wantsHtml(req.headers.accept);
+  res.writeHead(status, {
+    "content-type": `${html ? "text/html" : "text/plain"}; charset=utf-8`,
+    "cache-control": "no-store",
+  });
+  res.end(html ? proxyPageHtml({ ...page, address: req.headers.host }) : `${page.text}\n`);
+}
 
 function route(req: IncomingMessage): Route | RouteMiss {
   return routeRequest(table, {
@@ -350,11 +384,11 @@ function forward(
   });
   upstream.on("error", (error: NodeJS.ErrnoException) => {
     clearTimeout(connectTimer);
-    if (!STALE_ADDRESS.has(error.code ?? "")) return plain(res, 502, notAnswering(target));
+    if (!STALE_ADDRESS.has(error.code ?? "")) return respond(req, res, 502, notAnswering(target));
     void addressOf(target, true).then((fresh) => {
       if (bodyless(req) && attempt === 0 && fresh && !sameUpstream(fresh, address)) {
         forward(req, res, target, fresh, 1);
-      } else plain(res, 502, notAnswering(target));
+      } else respond(req, res, 502, notAnswering(target));
     });
   });
   res.on("close", () => {
@@ -367,9 +401,9 @@ function forward(
 server.on("request", async (req: IncomingMessage, res: ServerResponse) => {
   const target = route(req);
   if (!isRoute(target))
-    return plain(res, target.miss === "paused" ? 503 : 404, MISS_TEXT[target.miss](target.slug));
+    return respond(req, res, target.miss === "paused" ? 503 : 404, missPage(target));
   const address = await addressOf(target);
-  if (!address) return plain(res, 502, notAnswering(target));
+  if (!address) return respond(req, res, 502, notAnswering(target));
   forward(req, res, target, address);
 });
 

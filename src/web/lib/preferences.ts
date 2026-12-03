@@ -10,6 +10,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   reduceTransparency: false,
   motion: "system",
   homeScene: "time",
+  taskGrouping: "none",
   notifyNeedsYou: true,
   notifyFinished: true,
   notifyErrors: true,
