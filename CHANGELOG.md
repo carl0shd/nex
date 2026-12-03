@@ -1,5 +1,27 @@
 # nex
 
+## 2.2.0
+
+### Minor Changes
+
+- 67aa349: You can now reorder your tasks in Tasks by dragging a card by its header.
+
+### Patch Changes
+
+- 67aa349: We removed the failed connectors warning from the composer, and connectors that only need you to sign in no longer show as failed.
+- 67aa349: The composer's Connectors menu is now called MCP servers, with your claude.ai connectors as one of its groups, matching what /mcp shows.
+- 67aa349: The composer's model chip now shows the full model name, like Opus 5.5.
+- 67aa349: We fixed the model menu jumping back to the top while you scroll through it.
+- 9f32d6f: Opening a task no longer resumes its paused environment by itself: it stays paused until you press Resume or send Claude a message.
+- 9ba93b0: In Tasks, the home background now steps back behind your task cards, darker by day and softer at dawn and dusk.
+- 67aa349: We fixed an issue where tasks running on an added Claude account didn't see the MCP servers you set up in Claude Code.
+- 67aa349: We now list your MCP servers and their status in the chat when you run /mcp in a task.
+- 67aa349: Claude no longer adds itself as a co-author or mentions AI in the commits and pull requests it makes from your tasks.
+- 67aa349: Pull request cards in tasks now show the real title when Claude sets it from a variable, and the whole card opens the pull request.
+- 67aa349: Tasks now remember the tab you left open when you come back from Settings or Overview, instead of jumping to Changes or Agent.
+- 67aa349: You can now rename a task by clicking its title in the task header.
+- 67aa349: Toasts now go away by themselves: a few seconds for most of them, a little longer when a task needs you or stopped.
+
 ## 2.1.0
 
 ### Minor Changes
