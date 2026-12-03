@@ -19,6 +19,7 @@ import {
   serviceUrl,
   slugSource,
   startsByItself,
+  startsOnView,
   taskSlug,
   type IdleCandidate,
 } from "@native/environments/task-env-plan";
@@ -323,6 +324,12 @@ describe("tasks created without their environment", () => {
     expect(startsByItself({ status: "paused", pausedReason: "idle" }, false)).toBe(true);
     expect(startsByItself({ status: "paused", pausedReason: "you" }, false)).toBe(false);
     expect(startsByItself({ status: "running" }, false)).toBe(false);
+  });
+
+  it("opening a task starts only an environment that never ran, never a paused one", () => {
+    expect(startsOnView({ status: "none" }, false)).toBe(true);
+    expect(startsOnView({ status: "none" }, true)).toBe(false);
+    expect(startsOnView({ status: "paused" }, false)).toBe(false);
   });
 
   it("tells Claude about the environment unless it is off and never started", () => {

@@ -96,6 +96,7 @@ import {
   serviceUrl,
   slugSource,
   startsByItself,
+  startsOnView,
   TASK_ENVS_KEY,
   taskSlug,
   type AddressOptions,
@@ -830,7 +831,7 @@ export function viewTaskEnvironment(sessionId: string | null): void {
   touch(sessionId);
   if (skipNextView.delete(sessionId)) return;
   const live = liveFor(sessionId);
-  if (live && startsByItself(live.state, turnedOff(sessionId))) startTaskEnvironment(sessionId);
+  if (live && startsOnView(live.state, turnedOff(sessionId))) startTaskEnvironment(sessionId);
 }
 
 export function startTaskEnvironmentOnCreate(sessionId: string): void {
