@@ -9,7 +9,7 @@ import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { notifyCompact } from "@/lib/notify";
 import { repoAt } from "@/lib/repo-at";
 import { environmentsUsage, memoryBudget } from "@/lib/environments";
-import { buildSidebar, hiddenWorkspaces } from "@/lib/sidebar-model";
+import { buildSidebar } from "@/lib/sidebar-model";
 import { idleCount, machineEnvironments } from "@/lib/task-environment";
 import { useAddProjectStore } from "@/stores/add-project.store";
 import { useCloseTaskStore } from "@/stores/close-task.store";
@@ -75,8 +75,6 @@ export function AppSidebar() {
     [rawWorkspaces, projects, sessions, terminals, environments, now],
   );
 
-  const hidden = useMemo(() => hiddenWorkspaces(rawWorkspaces), [rawWorkspaces]);
-
   const usage = useMemo(() => {
     if (!envStatus) return null;
     const budget = memoryBudget(envStatus, envMemory);
@@ -114,7 +112,6 @@ export function AppSidebar() {
   return (
     <SidebarFrame
       workspaces={workspaces}
-      hiddenWorkspaces={hidden}
       activeTaskId={onHome ? (activeTaskId ?? undefined) : undefined}
       overviewActive={onHome && !activeTaskId && homeView === "overview"}
       tasksActive={onHome && !activeTaskId && homeView === "tasks"}
@@ -144,7 +141,6 @@ export function AppSidebar() {
       onRemoveProject={showRemoveProject}
       onEditProject={showEditProject}
       onHideWorkspace={(id) => setWorkspaceHidden(id, true)}
-      onShowWorkspace={(id) => setWorkspaceHidden(id, false)}
       onRemoveWorkspace={showRemoveWorkspace}
       onRenameWorkspace={(id, name) => void renameWorkspace(id, name)}
       onWorkspaceLookChange={(id, look) => void setWorkspaceLook(id, look)}

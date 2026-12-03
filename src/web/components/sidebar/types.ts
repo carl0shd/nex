@@ -22,5 +22,3 @@ export type SidebarWorkspace = {
   projects: SidebarProject[];
   expanded: boolean;
 };
-
-export type HiddenWorkspace = Pick<SidebarWorkspace, "id" | "name" | "color" | "image" | "icon">;
