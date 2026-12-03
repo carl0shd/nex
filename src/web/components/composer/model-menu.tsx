@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 
 const LIST_MAX_HEIGHT = 272;
 
+const revealOnce = (node: HTMLElement | null) => node?.scrollIntoView({ block: "nearest" });
+
 export interface ModelOption {
   id: string;
   name: string;
@@ -69,7 +71,7 @@ function ModelRow({
       role="menuitemradio"
       aria-checked={selected}
       data-menu-row
-      ref={selected ? (node) => node?.scrollIntoView({ block: "nearest" }) : undefined}
+      ref={selected ? revealOnce : undefined}
       onClick={onSelect}
       className={cn(
         "interactive press-wide relative flex w-full cursor-pointer items-center gap-2 rounded-control px-2.5 text-left select-none",

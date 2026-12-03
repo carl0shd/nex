@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { dedent, describeTool, lineDiff } from "@/lib/tool-display";
+import { dedent, describeTool, lineDiff, prTitle } from "@/lib/tool-display";
 
 const bash = (input: Record<string, unknown>, data: Record<string, unknown>, isError = false) =>
   describeTool(
@@ -43,6 +43,21 @@ describe("describeTool", () => {
       branch: undefined,
       base: undefined,
     });
+  });
+
+  it("reads a pull request title from a variable set in the same command", () => {
+    expect(prTitle('T="Attach users"; gh pr create --title "[DEV] $T"')).toBe("[DEV] Attach users");
+    expect(prTitle("gh pr create --title '[DEV] $T'")).toBe("[DEV] $T");
+  });
+
+  it("drops a pull request title it can't expand", () => {
+    expect(prTitle('gh pr create --title "[DEV] $T"')).toBe("");
+    expect(prTitle('gh pr create --title "$(git log -1 --format=%s)"')).toBe("");
+    const display = bash(
+      { command: 'gh pr create --title "[DEV] ${T}"', description: "Open the dev pull request" },
+      { stdout: "https://github.com/acme/app/pull/7" },
+    );
+    expect(display.pullRequest?.title).toBe("Open the dev pull request");
   });
 
   it("reads the branch a pull request was opened from", () => {

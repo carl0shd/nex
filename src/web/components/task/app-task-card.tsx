@@ -77,7 +77,10 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   const editProject = useAddProjectStore((s) => s.edit);
   const showCloseTask = useCloseTaskStore((s) => s.show);
   const setTaskMinimized = useWorkspaceStore((s) => s.setTaskMinimized);
-  const [chosenView, setView] = useState<TaskView>("agent");
+  const chosenView = useWorkspaceStore((s) => s.taskViews[sessionId] ?? "agent");
+  const setTaskView = useWorkspaceStore((s) => s.setTaskView);
+  const consumeReplyFocus = useWorkspaceStore((s) => s.consumeReplyFocus);
+  const setView = (next: TaskView) => setTaskView(sessionId, next);
   const view: TaskView = !agent && chosenView === "agent" ? "shell" : chosenView;
   const tabOrder: TaskView[] = agent
     ? ["agent", "changes", "notes", "shell"]
@@ -103,22 +106,17 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
     if (!replyFocus) return;
     let inner = 0;
     const outer = requestAnimationFrame(() => {
-      if (replyFocus.insert) setView("agent");
-      inner = requestAnimationFrame(() => agentRef.current?.focusReply(replyFocus.insert));
+      if (replyFocus.insert) setTaskView(sessionId, "agent");
+      inner = requestAnimationFrame(() => {
+        agentRef.current?.focusReply(replyFocus.insert);
+        consumeReplyFocus(replyFocus.request);
+      });
     });
     return () => {
       cancelAnimationFrame(outer);
       cancelAnimationFrame(inner);
     };
-  }, [replyFocus]);
-  const viewRequest = useWorkspaceStore((s) =>
-    s.viewRequest?.sessionId === sessionId ? s.viewRequest : null,
-  );
-  useEffect(() => {
-    if (!viewRequest) return;
-    const frame = requestAnimationFrame(() => setView(viewRequest.view));
-    return () => cancelAnimationFrame(frame);
-  }, [viewRequest]);
+  }, [replyFocus, sessionId, setTaskView, consumeReplyFocus]);
   const focusReplyOnEmptyClick = useEmptyClick(() => agentRef.current?.focusReply());
   const files = useWorktreeChanges(session?.worktreePath ?? "", session?.baseBranch ?? "");
   const runtimes = useTerminalRuntimes();

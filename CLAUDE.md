@@ -156,7 +156,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `segmented-control` (text or icons), `switch`, `select-button`, `text-field`, `selection-mark`
   (clickable when it gets `onClick`), `option-card`,
   `agent-tile` (`ClaudeTile`), `agent-logo` (Claude or shell), `entity-chip` (`Monogram` workspace badge), `meter`, `orbit`,
-  `shimmer`, `stream-text` (block caret), `spinner` (`Spinner`, `SpinnerArc` icon), `color-swatches`, `dither-progress`, `dither-field` (the effort slider's dot field), `dither-scene` (`DitherScene`: a dithered sea and sky at dawn, day, dusk or night — `scenePhase` from the hour — with drifting cumulus (clusters of puffs lit from above, clear of the sun or moon at the start), waves, the light's reflection, stars and meteors at night; opaque, drawn at half resolution with a 4×4 screen in three tones (`--scene-<phase>-0..2`), the only colored backdrop in the app, and `HomeHero` sits on it in the dark theme; `focusRef` centers the quiet area behind that element; the Home background preference (`homeScene`: time of day, a fixed phase or off) goes through `homeScenePhase`; math in `lib/dither-scene.ts`), `dither-stars` (a canvas starfield in the dither palette — three parallax layers drifting left, stars that twinkle, pulse or bob, sparkles and meteors; pauses off screen; math in `lib/dither.ts`), `slider` (`Slider`: a range input with a thin track and a round thumb), `checkbox` (square), `search-field` (search input with an optional key hint), `hover-swap` (`HoverSwap`: a row's detail cross-fades into its hover action), `expand` (`Expand`: a detail opens and closes by height and fade; its content mounts on first open), `side-scroll` (`SideScroll`: a row that scrolls sideways — wheel too — with a dark blurred fade on each edge that has more, centering the `data-scroll-focus` item when `focusKey` changes), `inline-code`, `service-chip` (`ServiceChip`: a status dot and a service name, pressed while its detail is open), `nex-logo` (`NexLogo`, the isotype on its own — never inside a tile — and `NexWordmark`), `logo-tile` (connector and MCP
+  `shimmer`, `stream-text` (block caret), `spinner` (`Spinner`, `SpinnerArc` icon), `color-swatches`, `dither-progress`, `dither-field` (the effort slider's dot field), `dither-scene` (`DitherScene`: a dithered sea and sky at dawn, day, dusk or night — `scenePhase` from the hour — with drifting cumulus (clusters of puffs lit from above, clear of the sun or moon at the start), waves, the light's reflection, stars and meteors at night; opaque, drawn at half resolution with a 4×4 screen in three tones (`--scene-<phase>-0..2`), the only colored backdrop in the app, and `HomeHero` sits on it in the dark theme; `focusRef` centers the quiet area behind that element; the Home background preference (`homeScene`: time of day, a fixed phase or off) goes through `homeScenePhase`; math in `lib/dither-scene.ts`), `dither-stars` (a canvas starfield in the dither palette — three parallax layers drifting left, stars that twinkle, pulse or bob, sparkles and meteors; pauses off screen; math in `lib/dither.ts`), `slider` (`Slider`: a range input with a thin track and a round thumb), `checkbox` (square), `search-field` (search input with an optional key hint), `hover-swap` (`HoverSwap`: a row's detail cross-fades into its hover action), `expand` (`Expand`: a detail opens and closes by height and fade; its content mounts on first open), `side-scroll` (`SideScroll`: a row that scrolls sideways — wheel too — with a dark blurred fade on each edge that has more, centering the `data-scroll-focus` item when `focusKey` changes), `inline-code`, `inline-rename` (`InlineRename`) and `editable-text` (`EditableText`: text that turns into `InlineRename` on click, used for the task title), `service-chip` (`ServiceChip`: a status dot and a service name, pressed while its detail is open), `nex-logo` (`NexLogo`, the isotype on its own — never inside a tile — and `NexWordmark`), `logo-tile` (connector and MCP
   logos). `segmented-control` also has a `bar` variant (icon-only, full width) and `switch` /
   `selection-mark` take `size="sm"`.
 - primitives: `menu` (`Menu`, `MenuItem`, `MenuLabel`, `MenuSeparator` over `GlideMenu`),
@@ -177,14 +177,15 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   (`TaskCard`, `TaskHeader`, `TaskTabBar`, `Conversation` blocks `UserBubble` · `AgentText` · `ToolRow`
   · `InlineDiff` · `ToolOutput` · `WorkingLine`, `PermissionCard`, `QuestionCard`, `EnvButton`, `TaskEmptyState`;
   `blocks` — every tool call is a `BlockRow` with an optional `BlockDetail` body (`DiffLines`,
-  `OutputLines`, `FileList`, `GrepMatches`, `WebResults`, `ImagePreview`); `block-cards` (`TodoPlan`,
+  `OutputLines`, `FileList`, `GrepMatches`, `WebResults`, `ImagePreview`, `ConnectorList` — a bare
+  `/mcp` run lists the servers live from `mcpStatus`, its text as fallback); `block-cards` (`TodoPlan`,
   `SubagentCard`, `ParallelAgents`, `PlanApproval`, `PullRequestCard`, `UsageLimitCard`,
   `TurnSummary`, `SystemDivider`, `SystemRow`); `agent-flow` (`ThinkingLine`, `ThoughtToggle`,
   `StreamingParagraph`, `QueuedMessage`, `ResponseActions`, `ContextMeter`); `markdown` (`Md*`,
   `CodeBlock`)),
   `composer/` (`Composer` holds its own menu state; `ComposerPill`, `ContextRing`, `PermissionChip` +
   `PermissionMenu`, `ModelChip` + `ModelMenu` with `EffortSlider` (X-high/Max dither green, Ultracode
-  violet as the last step), `AddMenu` + `ConnectorsMenu` + `ConnectorAlert`, `DictateButton` +
+  violet as the last step), `AddMenu` + `ConnectorsMenu`, `DictateButton` +
   `DictationMenu` + `VoiceOrb` + `LevelMeter`; `RichEditor` is the tiptap input — `@` and `/` open
   `FilePicker` / `CommandPicker` and insert `FilePill` / `CommandPill`, a pasted or typed link becomes a
   `LinkPill` (read from the URL only, `lib/link-preview.ts`; the node lives in `link-pill-node.ts` and the
@@ -207,7 +208,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `ContextPopover`, `ConnectorsPopover`), `task-view/` (`ExpandedTaskView` lays out header, strip,
   `TaskChat` and the `TaskDock` side panel, which can expand to full width; `TaskViewHeader`), `home/`
   (the sidebar's Overview and Tasks links switch `homeView` in `workspace.store.ts`; opening a task goes to Tasks; `AgentStrip`, the Tasks view — freely scrolling task cards with the previous one peeking, `StripSummary` in a glass pill and a
-  scroll map; the pill's `TaskGroupingToggle` (the `taskGrouping` preference, shown with two or more workspaces) turns it into one full-height row per workspace (`groupByWorkspace`), snapping vertically with its own vertical scroll map, over the same full-window scene (`HomeBackdrop`) — `HomeHero`, the Overview in `routes/home.tsx`: the greeting, `HomePrompt`
+  scroll map; the pill's `TaskGroupingToggle` (the `taskGrouping` preference, shown with two or more workspaces) turns it into one full-height row per workspace (`groupByWorkspace`), snapping vertically with its own vertical scroll map, and dragging a card by its header (`data-drag-handle`, `hooks/use-strip-drag.ts`) reorders tasks (`reorderTasks`), over the same full-window scene (`HomeBackdrop`) — `HomeHero`, the Overview in `routes/home.tsx`: the greeting, `HomePrompt`
   (a title plus the new task fields — `TaskFieldRows`, which wrap to a second row, over `hooks/use-task-fields.tsx`, shared with
   `NewTaskDialog` — that starts the task directly; `AppHomePrompt` wires it through `hooks/use-new-task-launcher.ts`,
   which `AppNewTask` uses too) and `HomeStats` (`HomeStat` tiles: tasks by state, which opens Tasks, spend today, the usage limit and environments; `lib/home-stats.ts`, counts in `lib/task-status.ts`) over `DitherScene`; the route renders one `HomeBackdrop` for Overview and Tasks (so switching never redraws it, `HomeHero backdrop={false}`), which `fullWindow` portals into the app shell's backdrop layer
@@ -352,6 +353,8 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
 - **Sent messages** are parsed back into pills and pasted-text cards by `lib/user-message.ts`; attached
   images carry their file name as an `[Image N: name]` line that the chat strips from the bubble.
 - **MCP servers** are added with `claude mcp add` through `mcpAdd` (`agents/mcp-servers.ts` builds the args).
+  An added account runs with its own `CLAUDE_CONFIG_DIR`, which doesn't read the user servers in
+  `~/.claude.json`, so `agents/shared-mcp.ts` passes the missing ones with `--mcp-config` (each account signs in to them once).
 - **Subagents and workflows** (verified on 2.1.322): `task_started` / `task_progress` / `task_updated` /
   `task_notification` for `local_agent` and `local_workflow` are kept per task by `agents/agent-tasks.ts`
   (pure) and `agent-task-tracker.ts` (`AGENT_TASKS`); a workflow's `workflow_progress` lists its phases and
@@ -363,6 +366,10 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
 - **Continuing a Claude Code session:** `agents/claude-sessions.ts` lists the CLI conversations of a project's
   folder (not ones a task already owns); picking one in the "New chat" pill copies its transcript into the
   task's worktree folder and the agent starts with `--resume`.
+- **No AI credit in git or GitHub:** every agent starts with `agentFlagSettings` (`agents/attribution.ts`) in
+  `--settings` (empty `attribution`, `includeCoAuthoredBy: false` and a `PreToolUse` hook that blocks a Bash
+  command crediting Claude) and `NO_ATTRIBUTION_RULE` in `--append-system-prompt`; `apply_flag_settings` resends
+  the same settings when ultracode toggles.
 - Never drive the agent through a pty or by simulating keys.
 
 ### Environments

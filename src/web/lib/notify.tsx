@@ -15,6 +15,9 @@ interface NotifyOptions {
 }
 
 const CONFIRM_MS = 2000;
+const TOAST_MS = 10_000;
+export const URGENT_TOAST_MS = 15_000;
+export const PROGRESS_TOAST_MS = 60_000;
 
 const dismissing = (actions: readonly ToastAction[] | undefined, id: ToastId) =>
   actions?.map((action) => ({
@@ -34,7 +37,7 @@ export function notify(props: ToastProps, options: NotifyOptions = {}): ToastId 
         onDismiss={() => toast.dismiss(id)}
       />
     ),
-    { id: options.id, duration: options.duration ?? props.countdown ?? Infinity },
+    { id: options.id, duration: options.duration ?? props.countdown ?? TOAST_MS },
   );
 }
 

@@ -8,7 +8,7 @@ export function ChromeGlass() {
   return (
     <div
       aria-hidden
-      className="chrome-glass pointer-events-none absolute inset-0 bg-page-glass backdrop-blur-[28px] backdrop-saturate-[1.2]"
+      className="chrome-glass pointer-events-none absolute inset-0 bg-page-glass backdrop-blur-[40px] backdrop-saturate-[1.2]"
       style={{ "--titlebar": `${TITLEBAR_HEIGHT}px`, "--sidebar": `${sidebar}px` } as CSSProperties}
     />
   );

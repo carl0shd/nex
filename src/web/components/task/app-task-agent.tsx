@@ -152,6 +152,19 @@ export function AppTaskAgent({
   const [servers, setServers] = useState<McpServer[]>([]);
   const [addingServer, setAddingServer] = useState(false);
   const loadServers = () => void window.api.mcpStatus(sessionId).then(setServers);
+  const mcpRequest = useRef<Promise<McpServer[]> | null>(null);
+  const fetchServers = () => {
+    mcpRequest.current ??= window.api
+      .mcpStatus(sessionId)
+      .then((next) => {
+        if (next.length) setServers(next);
+        return next;
+      })
+      .finally(() => {
+        mcpRequest.current = null;
+      });
+    return mcpRequest.current;
+  };
   const [busyServers, setBusyServers] = useState<ReadonlySet<string>>(new Set());
   const updateServer = (name: string, change: () => Promise<McpServer[]>) => {
     setBusyServers((current) => new Set([...current, name]));
@@ -161,6 +174,14 @@ export function AppTaskAgent({
         setBusyServers((current) => new Set([...current].filter((item) => item !== name))),
       );
   };
+  const toggleServer = (name: string, enabled: boolean) =>
+    updateServer(name, () => window.api.mcpToggle(sessionId, name, enabled));
+  const retryServer = (name: string) =>
+    updateServer(name, () =>
+      servers.find((server) => server.name === name)?.status === "needs-auth"
+        ? window.api.mcpSignIn(sessionId, name)
+        : window.api.mcpReconnect(sessionId, name),
+    );
   useEffect(() => {
     let cancelled = false;
     void window.api
@@ -505,6 +526,8 @@ export function AppTaskAgent({
               : undefined,
             onStopTask: stopTask,
             onOpenSubagent: (toolUseId, title) => setSubagent({ toolUseId, title }),
+            onLoadMcpServers: focused && !live.exit ? fetchServers : undefined,
+            mcp: { servers, busy: busyServers, onToggle: toggleServer, onRetry: retryServer },
             onNotifyAtReset: (at) =>
               remindAtReset(
                 { id: sessionId, title: task ? task.title || task.name : "Your task" },
@@ -549,16 +572,8 @@ export function AppTaskAgent({
           onCompact={() => void window.api.agentSend(sessionId, "/compact")}
           connectors={connectorGroups(servers, busyServers)}
           onConnectorsOpen={loadServers}
-          onConnectorToggle={(name, enabled) =>
-            updateServer(name, () => window.api.mcpToggle(sessionId, name, enabled))
-          }
-          onConnectorRetry={(name) =>
-            updateServer(name, () =>
-              servers.find((server) => server.name === name)?.status === "needs-auth"
-                ? window.api.mcpSignIn(sessionId, name)
-                : window.api.mcpReconnect(sessionId, name),
-            )
-          }
+          onConnectorToggle={toggleServer}
+          onConnectorRetry={retryServer}
           onConnectorRemove={(name) =>
             updateServer(name, () => window.api.mcpRemove(sessionId, name))
           }

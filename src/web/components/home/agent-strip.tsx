@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useStripDrag } from "@/hooks/use-strip-drag";
 import { STRIP_CARD_MAX, STRIP_PEEK_PX } from "@/lib/agent-strip";
 import { cn } from "@/lib/utils";
 
@@ -160,14 +161,21 @@ function StripRow({
   initialId,
   trailing,
   onSelect,
+  onReorder,
 }: {
   items: readonly StripItem[];
   initialId?: string;
   trailing?: ReactNode;
   onSelect?: (id: string) => void;
+  onReorder?: (ids: string[]) => void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const visible = useVisible(scrollerRef, "data-strip-id", items);
+  const { onPointerDown, itemStyle } = useStripDrag(
+    scrollerRef,
+    items.map((item) => item.id),
+    onReorder,
+  );
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -195,10 +203,16 @@ function StripRow({
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div
         ref={scrollerRef}
+        onPointerDown={onPointerDown}
         className="flex min-h-0 flex-1 scroll-px-[62px] gap-2.5 overflow-x-auto overflow-y-hidden pr-[62px] pl-3 pt-1 pb-8 no-scrollbar"
       >
-        {items.map((item) => (
-          <div key={item.id} data-strip-id={item.id} className="flex h-full shrink-0">
+        {items.map((item, index) => (
+          <div
+            key={item.id}
+            data-strip-id={item.id}
+            style={itemStyle(index)}
+            className="flex h-full shrink-0"
+          >
             {item.card}
           </div>
         ))}
@@ -221,10 +235,12 @@ function WorkspaceRows({
   groups,
   initialId,
   onSelect,
+  onReorder,
 }: {
   groups: readonly StripRowGroup[];
   initialId?: string;
   onSelect?: (id: string) => void;
+  onReorder?: (ids: string[]) => void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const visible = useVisible(scrollerRef, "data-row-id", groups);
@@ -253,7 +269,12 @@ function WorkspaceRows({
             className="flex h-full shrink-0 snap-start flex-col"
           >
             <div className="flex h-9 shrink-0 items-center px-3">{group.header}</div>
-            <StripRow items={group.items} initialId={initialId} onSelect={onSelect} />
+            <StripRow
+              items={group.items}
+              initialId={initialId}
+              onSelect={onSelect}
+              onReorder={onReorder}
+            />
           </section>
         ))}
       </div>
@@ -269,6 +290,7 @@ export function AgentStrip({
   initialId,
   trailing,
   onSelect,
+  onReorder,
 }: {
   items: readonly StripItem[];
   groups?: readonly StripRowGroup[];
@@ -276,6 +298,7 @@ export function AgentStrip({
   initialId?: string;
   trailing?: ReactNode;
   onSelect?: (id: string) => void;
+  onReorder?: (ids: string[]) => void;
 }) {
   return (
     <div className="relative flex min-w-0 flex-1 flex-col">
@@ -283,9 +306,20 @@ export function AgentStrip({
         <GlassPill>{summary}</GlassPill>
       </div>
       {groups ? (
-        <WorkspaceRows groups={groups} initialId={initialId} onSelect={onSelect} />
+        <WorkspaceRows
+          groups={groups}
+          initialId={initialId}
+          onSelect={onSelect}
+          onReorder={onReorder}
+        />
       ) : (
-        <StripRow items={items} initialId={initialId} trailing={trailing} onSelect={onSelect} />
+        <StripRow
+          items={items}
+          initialId={initialId}
+          trailing={trailing}
+          onSelect={onSelect}
+          onReorder={onReorder}
+        />
       )}
     </div>
   );

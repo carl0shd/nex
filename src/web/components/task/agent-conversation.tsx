@@ -1,4 +1,12 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Ban,
   CircleHelp,
@@ -40,6 +48,7 @@ import {
   BlockNote,
   BlockRow,
   BlockTag,
+  ConnectorList,
   DiffLines,
   FileList,
   GrepMatches,
@@ -71,6 +80,8 @@ import {
   type SubagentStep,
 } from "@/lib/agent-live";
 import type { AgentTask } from "@native/agents/agent-tasks";
+import type { McpServer } from "@native/agents/mcp-servers";
+import { connectorGroups, isMcpListCommand } from "@/lib/connectors";
 import { agentTaskMeta, workflowMeta, workflowPhases } from "@/lib/agent-task-display";
 import { describeTool, formatDuration, relativePath, type ToolIcon } from "@/lib/tool-display";
 import type { ConversationItem, ToolCall, TodoStatus } from "@/lib/transcript";
@@ -132,6 +143,15 @@ export interface ConversationActions {
   onNotifyAtReset?: (at: Date) => void;
   onStopTask?: (taskId: string) => void;
   onOpenSubagent?: (toolUseId: string, title: string) => void;
+  onLoadMcpServers?: () => Promise<McpServer[]>;
+  mcp?: McpControls;
+}
+
+export interface McpControls {
+  servers: readonly McpServer[];
+  busy: ReadonlySet<string>;
+  onToggle: (name: string, enabled: boolean) => void;
+  onRetry: (name: string) => void;
 }
 
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
@@ -423,6 +443,62 @@ function CommandBlock({ name, output }: { name: string; output?: string }) {
   );
 }
 
+function McpCommandBlock({
+  name,
+  output,
+  onLoad,
+  controls,
+}: {
+  name: string;
+  output?: string;
+  onLoad?: () => Promise<McpServer[]>;
+  controls?: McpControls;
+}) {
+  const [loaded, setServers] = useState<readonly McpServer[] | null>(null);
+  const servers = loaded && controls?.servers.length ? controls.servers : loaded;
+  const [failed, setFailed] = useState(false);
+  const [open, setOpen] = useState(true);
+  const canLoad = Boolean(onLoad);
+  const load = useEffectEvent(() => onLoad?.());
+  useEffect(() => {
+    if (!canLoad) return;
+    let cancelled = false;
+    load()
+      ?.then((next) => {
+        if (cancelled) return;
+        setServers(next.length ? next : null);
+        setFailed(!next.length);
+      })
+      .catch(() => !cancelled && setFailed(true));
+    return () => {
+      cancelled = true;
+    };
+  }, [canLoad]);
+  if (!servers && (!canLoad || failed)) return <CommandBlock name={name} output={output} />;
+  const connected = servers?.filter((server) => server.status === "connected").length ?? 0;
+  return (
+    <div className="flex flex-col">
+      <BlockRow
+        icon={Slash}
+        verb="Ran"
+        target={name}
+        meta={servers ? `${connected} of ${servers.length} connected` : undefined}
+        chevron={servers ? (open ? "down" : "right") : undefined}
+        onToggle={servers ? () => setOpen(!open) : undefined}
+      />
+      <Expand open={open && Boolean(servers)}>
+        {servers && (
+          <ConnectorList
+            groups={connectorGroups(servers, controls?.busy)}
+            onToggle={controls?.onToggle}
+            onRetry={controls?.onRetry}
+          />
+        )}
+      </Expand>
+    </div>
+  );
+}
+
 function ReadsBlock({ calls, cwd }: { calls: ToolCall[]; cwd: string }) {
   const [open, setOpen] = useState(false);
   const lineCount = (call: ToolCall) =>
@@ -592,7 +668,16 @@ function Item({
         />
       );
     case "command":
-      return <CommandBlock name={item.name} output={item.output} />;
+      return isMcpListCommand(item.name) ? (
+        <McpCommandBlock
+          name={item.name}
+          output={item.output}
+          onLoad={actions.onLoadMcpServers}
+          controls={actions.mcp}
+        />
+      ) : (
+        <CommandBlock name={item.name} output={item.output} />
+      );
     case "divider":
       return <SystemDivider>{item.label}</SystemDivider>;
     case "compacted":

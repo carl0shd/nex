@@ -33,6 +33,8 @@ import {
   type McpServer,
 } from "@native/agents/mcp-servers";
 import { toContextUsage, type ContextUsage } from "@native/agents/context-usage";
+import { agentFlagSettings, withAttributionRule } from "@native/agents/attribution";
+import { sharedMcpArgs } from "@native/agents/shared-mcp";
 import { rememberPastClaudeSession } from "@native/agents/agent-history";
 import { carryTranscript, transcriptPath } from "@native/agents/transcript";
 import { requestPermission, dropPermissionsFor } from "@native/agents/permissions";
@@ -108,7 +110,10 @@ export function setAgentEnv(vars: (sessionId: string) => Record<string, string |
   extraEnv = vars;
 }
 
-const systemNoteArgs = (note: string | null) => (note ? ["--append-system-prompt", note] : []);
+const systemNoteArgs = (note: string | null) => [
+  "--append-system-prompt",
+  withAttributionRule(note),
+];
 
 function restartBetweenTurns(sessionId: string, agent: RunningAgent) {
   if (agent.state === "idle") stopAgent(sessionId);
@@ -301,9 +306,10 @@ function start(sessionId: string): RunningAgent {
   const account = session.accountId ? agentAccountRepo.getById(session.accountId) : null;
 
   const env: Record<string, string> = { ...(process.env as Record<string, string>) };
-  if (account && agent.configEnvVar && account.configDir !== agent.defaultConfigDir) {
-    env[agent.configEnvVar] = account.configDir;
-  }
+  const ownConfig = Boolean(
+    account && agent.configEnvVar && account.configDir !== agent.defaultConfigDir,
+  );
+  if (account && ownConfig) env[agent.configEnvVar] = account.configDir;
   for (const [name, value] of Object.entries(extraEnv(sessionId))) {
     if (value === null) delete env[name];
     else env[name] = value;
@@ -318,6 +324,7 @@ function start(sessionId: string): RunningAgent {
       ...cliFlags(settings, modelSupportsEffort(cliModel(settings.model))),
       ...claudeSessionArgs(terminal.id),
       ...systemNoteArgs(note),
+      ...(account && ownConfig ? sharedMcpArgs(account.configDir) : []),
       ...agent.args,
       ...extraAgentArgs(),
     ],
@@ -425,7 +432,7 @@ export function configureAgent(sessionId: string, settings: AgentSettings): void
   }
   if (cliEffort(before.effort) !== cliEffort(settings.effort)) return restart();
   if (ultracodeOn(before) !== ultracodeOn(settings)) {
-    const flags = { ultracode: ultracodeOn(settings) };
+    const flags = agentFlagSettings(ultracodeOn(settings));
     live.push(ask(sessionId, { subtype: "apply_flag_settings", settings: flags }));
   }
   void Promise.all(live).then((answers) => {

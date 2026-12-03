@@ -454,8 +454,12 @@ export function PullRequestCard({
   onOpen?: () => void;
 }) {
   return (
-    <CardShell className="px-3 py-2.5">
-      <div className="flex items-center gap-2.5">
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group/pr interactive press-large flex w-full cursor-pointer flex-col rounded-menu bg-surface-raised px-3 py-2.5 text-left shadow-[0_0_0_1px_var(--line-chip)] select-none hover:bg-elevated"
+    >
+      <div className="flex w-full items-center gap-2.5">
         <span className="flex size-7 shrink-0 items-center justify-center rounded-control bg-green-tint text-accent-ink">
           <GitPullRequest width={14} height={14} strokeWidth={2} />
         </span>
@@ -469,14 +473,12 @@ export function PullRequestCard({
             {diff && <DiffCount {...diff} />}
           </span>
         </span>
-        <span className="ml-auto">
-          <CardButton onClick={onOpen}>
-            <ExternalLink width={11} height={11} strokeWidth={2} />
-            Open
-          </CardButton>
+        <span className="interactive ml-auto flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-elevated px-3 text-xs font-medium whitespace-nowrap text-ink shadow-[0_0_0_1px_rgb(255_255_255/6%)] group-hover/pr:bg-control-off">
+          <ExternalLink width={11} height={11} strokeWidth={2} />
+          Open
         </span>
       </div>
-    </CardShell>
+    </button>
   );
 }
 

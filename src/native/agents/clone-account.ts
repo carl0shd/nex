@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, copyFileSync, cpSync, statSync } from "fs";
 import { join } from "path";
-import { homedir } from "os";
 import * as agentRepo from "@native/db/repositories/agent.repo";
 import * as agentAccountRepo from "@native/db/repositories/agent-account.repo";
 import { getNexDir } from "@native/paths";
@@ -21,7 +20,7 @@ export function copyAgentConfig(src: string, accountDir: string): void {
     }
   }
 
-  const claudeMd = join(homedir(), "CLAUDE.md");
+  const claudeMd = join(src, "CLAUDE.md");
   if (existsSync(claudeMd)) copyFileSync(claudeMd, join(accountDir, "CLAUDE.md"));
 }
 

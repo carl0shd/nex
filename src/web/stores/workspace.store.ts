@@ -11,6 +11,7 @@ import type {
   Terminal,
   Workspace,
 } from "@native/db/types";
+import { placeSubset } from "@/lib/agent-strip";
 import { badgeFields, storedWorkspaceIcon, type WorkspaceIconName } from "@/lib/workspace-icons";
 
 type TerminalState = Pick<Terminal, "id" | "sessionId" | "type" | "status" | "name" | "isPrimary">;
@@ -27,6 +28,9 @@ interface WorkspaceStore {
   homeView: HomeView;
   replyFocus: { sessionId: string; request: number; insert?: string } | null;
   viewRequest: { sessionId: string; request: number; view: TaskView } | null;
+  taskViews: Record<string, TaskView>;
+  setTaskView: (id: string, view: TaskView) => void;
+  consumeReplyFocus: (request: number) => void;
   openTaskView: (id: string, view: TaskView) => void;
   loaded: boolean;
   load: () => Promise<void>;
@@ -42,6 +46,7 @@ interface WorkspaceStore {
   runQuickCommand: (sessionId: string, command: QuickCommand) => Promise<string>;
   openEnvironmentLogs: (sessionId: string, service?: string) => Promise<string | null>;
   renameTask: (id: string, title: string) => Promise<void>;
+  reorderTasks: (orderedIds: readonly string[]) => void;
   setTaskWidth: (id: string, width: number) => void;
   turnEnvironmentOn: (id: string) => void;
   setTaskMinimized: (id: string, minimized: boolean) => void;
@@ -118,6 +123,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     homeView: "overview",
     replyFocus: null,
     viewRequest: null,
+    taskViews: {},
     loaded: false,
 
     load: async () => {
@@ -305,7 +311,24 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       for (const session of get().sessions)
         if (projectIds.has(session.projectId)) void window.api.pauseTaskEnvironment(session.id);
     },
+    reorderTasks: (orderedIds) => {
+      const ids = placeSubset(
+        get().sessions.map((session) => session.id),
+        orderedIds,
+      );
+      const byId = new Map(get().sessions.map((session) => [session.id, session]));
+      set({
+        sessions: ids.flatMap((id, index) => {
+          const session = byId.get(id);
+          return session ? [{ ...session, sortOrder: index }] : [];
+        }),
+      });
+      void window.api.reorderSessions(ids);
+    },
     renameTask: async (id, title) => {
+      set((state) => ({
+        sessions: state.sessions.map((item) => (item.id === id ? { ...item, title } : item)),
+      }));
       const session = await window.api.updateSession(id, { title });
       set((state) => ({
         sessions: state.sessions.map((item) => (item.id === id ? session : item)),
@@ -350,9 +373,16 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       set((state) => ({
         activeTaskId: id,
         homeView: "tasks",
+        taskViews: { ...state.taskViews, [id]: view },
         viewRequest: { sessionId: id, request: (state.viewRequest?.request ?? 0) + 1, view },
       }));
     },
+    setTaskView: (id, view) =>
+      set((state) =>
+        state.taskViews[id] === view ? state : { taskViews: { ...state.taskViews, [id]: view } },
+      ),
+    consumeReplyFocus: (request) =>
+      set((state) => (state.replyFocus?.request === request ? { replyFocus: null } : state)),
     showOverview: () => set({ activeTaskId: null, homeView: "overview" }),
     showTasks: () => set({ homeView: "tasks" }),
   };

@@ -44,6 +44,7 @@ function OverviewHero(props: Omit<ComponentProps<typeof HomeHero>, "prompt" | "r
 function Home(): React.JSX.Element {
   const showNewTask = useNewTaskStore((s) => s.show);
   const openTask = useWorkspaceStore((s) => s.openTask);
+  const reorderTasks = useWorkspaceStore((s) => s.reorderTasks);
   const showTasks = useWorkspaceStore((s) => s.showTasks);
   const showOverview = useWorkspaceStore((s) => s.showOverview);
   const homeView = useWorkspaceStore((s) => s.homeView);
@@ -184,6 +185,7 @@ function Home(): React.JSX.Element {
           }
           initialId={activeTaskId ?? undefined}
           onSelect={openTask}
+          onReorder={reorderTasks}
           summary={
             <>
               <StripSummary {...statusCounts(statusItems)} />

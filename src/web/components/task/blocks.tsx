@@ -3,6 +3,11 @@ import { ChevronRight } from "lucide-react";
 import { LogoTile } from "@/components/atoms/logo-tile";
 import { Shimmer } from "@/components/atoms/shimmer";
 import { Spinner } from "@/components/atoms/spinner";
+import { StatusDot } from "@/components/atoms/status-dot";
+import { Button } from "@/components/atoms/button";
+import { Switch } from "@/components/atoms/switch";
+import type { Connector, ConnectorGroup } from "@/components/composer/add-menu";
+import { connectorTone } from "@/lib/connectors";
 import { cn } from "@/lib/utils";
 
 export type BlockIcon = ComponentType<{ width?: number; height?: number; strokeWidth?: number }>;
@@ -303,6 +308,89 @@ export function FileList({ files }: { files: { path: string; meta: string }[] })
         <div key={file.path} className="flex h-6 items-center gap-2">
           <span className="text-ink-2">{file.path}</span>
           <span className="ml-auto font-sans text-ink-4">{file.meta}</span>
+        </div>
+      ))}
+    </BlockDetail>
+  );
+}
+
+function ConnectorAction({
+  connector,
+  onToggle,
+  onRetry,
+}: {
+  connector: Connector;
+  onToggle: (id: string, enabled: boolean) => void;
+  onRetry: (id: string) => void;
+}) {
+  if (connector.failed || connector.needsSignIn) {
+    return (
+      <Button
+        variant="ghost"
+        size="xs"
+        className="h-[22px] px-2"
+        onClick={() => onRetry(connector.id)}
+      >
+        {connector.needsSignIn ? "Sign in" : "Retry"}
+      </Button>
+    );
+  }
+  return (
+    <Switch
+      size="sm"
+      checked={connector.enabled}
+      label={connector.enabled ? `Turn off ${connector.name}` : `Turn on ${connector.name}`}
+      onChange={(enabled) => onToggle(connector.id, enabled)}
+    />
+  );
+}
+
+export function ConnectorList({
+  groups,
+  onToggle,
+  onRetry,
+}: {
+  groups: readonly ConnectorGroup[];
+  onToggle?: (id: string, enabled: boolean) => void;
+  onRetry?: (id: string) => void;
+}) {
+  return (
+    <BlockDetail prose padding="row" className="flex flex-col gap-1">
+      {groups.map((group) => (
+        <div key={group.id} className="flex flex-col">
+          <span className="flex h-6 items-center text-2xs text-ink-4">{group.label}</span>
+          {group.connectors.map((connector) => {
+            const detail = (
+              <span title={connector.detail} className="min-w-0 truncate text-ink-4">
+                {connector.detail}
+              </span>
+            );
+            return (
+              <div key={connector.id} className="flex h-7 min-w-0 items-center gap-2">
+                <StatusDot tone={connectorTone(connector)} />
+                <span
+                  title={connector.name}
+                  className="max-w-1/2 min-w-0 shrink-0 truncate text-ink-2"
+                >
+                  {connector.name}
+                </span>
+                <span className="ml-auto flex min-w-0">{detail}</span>
+                {onToggle && onRetry && (
+                  <span className="flex w-[64px] shrink-0 justify-end">
+                    {connector.busy ? (
+                      <Spinner />
+                    ) : (
+                      <ConnectorAction
+                        connector={connector}
+                        onToggle={onToggle}
+                        onRetry={onRetry}
+                      />
+                    )}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         </div>
       ))}
     </BlockDetail>

@@ -3,7 +3,6 @@ import {
   AtSign,
   ChevronRight,
   Grid2x2Plus,
-  Grid2x2X,
   Paperclip,
   PowerOff,
   Plus,
@@ -19,7 +18,6 @@ import { Kbd } from "@/components/atoms/kbd";
 import { LogoTile } from "@/components/atoms/logo-tile";
 import { Spinner } from "@/components/atoms/spinner";
 import { Switch } from "@/components/atoms/switch";
-import { ComposerPill } from "@/components/composer/composer-pill";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/primitives/menu";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +28,7 @@ export interface Connector {
   detail?: string;
   enabled: boolean;
   failed?: boolean;
+  pending?: boolean;
   needsSignIn?: boolean;
   removable?: boolean;
   busy?: boolean;
@@ -68,7 +67,7 @@ function ConnectorRow({
   onRetry: (id: string) => void;
   onRemove?: (id: string) => void;
 }) {
-  const live = connector.enabled && !connector.failed;
+  const live = connector.enabled && !connector.failed && !connector.needsSignIn;
   const identity = (
     <>
       <LogoTile color={connector.logo.color} ink={connector.logo.ink}>
@@ -89,14 +88,14 @@ function ConnectorRow({
   const rowClass =
     "relative flex h-[38px] w-full min-w-0 shrink-0 items-center gap-2.5 rounded-control px-2.5 select-none";
 
-  const failedLabel = (
+  const failedLabel = connector.failed && (
     <span className="flex items-center gap-[5px] text-2xs text-red">
       <span className="size-1.5 rounded-full bg-red" />
       Failed
     </span>
   );
 
-  if (connector.failed && !connector.busy) {
+  if ((connector.failed || connector.needsSignIn) && !connector.busy) {
     return (
       <div data-menu-row className={rowClass}>
         {identity}
@@ -207,7 +206,7 @@ export function ConnectorsMenu({
               </MenuItem>
             )}
             {onManage && (
-              <MenuItem icon={Settings} meta="Settings" onSelect={onManage}>
+              <MenuItem icon={Settings} meta="claude.ai" onSelect={onManage}>
                 Manage connectors
               </MenuItem>
             )}
@@ -220,7 +219,7 @@ export function ConnectorsMenu({
           <input
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="Search connectors"
+            placeholder="Search MCP servers"
             className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-4"
           />
         </label>
@@ -250,9 +249,7 @@ export function ConnectorsMenu({
             );
           })}
       {query && matches.length === 0 && (
-        <div className="flex h-[34px] items-center px-2.5 text-xs text-ink-4">
-          No connectors match
-        </div>
+        <div className="flex h-[34px] items-center px-2.5 text-xs text-ink-4">No servers match</div>
       )}
     </Menu>
   );
@@ -302,22 +299,10 @@ export function AddMenu({
             </>
           }
         >
-          Connectors
+          MCP servers
         </MenuItem>
       </Menu>
       {connectorsOpen && <div className="absolute bottom-0 left-full ml-1.5">{children}</div>}
     </div>
-  );
-}
-
-export function ConnectorAlert({ count, onClick }: { count: number; onClick?: () => void }) {
-  return (
-    <ComposerPill
-      onClick={onClick}
-      className="text-red shadow-[0_0_0_1px_color-mix(in_srgb,var(--red)_35%,transparent)] hover:bg-red-tint"
-    >
-      <Grid2x2X width={11} height={11} strokeWidth={2} />
-      {count} connector{count === 1 ? "" : "s"} failed
-    </ComposerPill>
   );
 }
