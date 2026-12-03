@@ -2,17 +2,20 @@ import { useMemo, useRef, type ComponentProps } from "react";
 import { useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { useNavigate } from "react-router";
 import { AddAgentSlot } from "@/components/home/add-agent-slot";
-import { AgentStrip, StripSummary } from "@/components/home/agent-strip";
+import { AgentStrip, StripSummary, type StripItem } from "@/components/home/agent-strip";
 import { AppHomePrompt } from "@/components/home/app-home-prompt";
 import { HomeBackdrop } from "@/components/home/home-backdrop";
 import { HomeHero } from "@/components/home/home-hero";
 import { HomeStats } from "@/components/home/home-stats";
+import { TaskGroupingToggle } from "@/components/home/task-grouping-toggle";
 import { TasksEmpty } from "@/components/home/tasks-empty";
+import { WorkspaceRowHeader } from "@/components/home/workspace-row-header";
 import { AppTaskCard } from "@/components/task/app-task-card";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { useNewTaskLauncher } from "@/hooks/use-new-task-launcher";
 import { useNow } from "@/hooks/use-now";
 import { useUsageSummary } from "@/hooks/use-usage-summary";
+import { groupByWorkspace } from "@/lib/agent-strip";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { greeting, homeScenePhase, scenePhase } from "@/lib/dither-scene";
 import { memoryBudget } from "@/lib/environments";
@@ -55,6 +58,8 @@ function Home(): React.JSX.Element {
   const envMemory = usePreferencesStore((s) => s.prefs.envMemory);
   const showUsage = usePreferencesStore((s) => s.prefs.showUsage);
   const homeScene = usePreferencesStore((s) => s.prefs.homeScene);
+  const taskGrouping = usePreferencesStore((s) => s.prefs.taskGrouping);
+  const setPref = usePreferencesStore((s) => s.setPref);
   const { summary } = useUsageSummary({ watch: false });
   const openUsage = useUsagePanelStore((s) => s.setOpen);
   const navigate = useNavigate();
@@ -64,15 +69,27 @@ function Home(): React.JSX.Element {
   const now = new Date(nowMs);
   const heroRef = useRef<HTMLDivElement>(null);
   const hour = now.getHours() + now.getMinutes() / 60;
-  const open = stripSessions({ workspaces, projects, sessions });
-  const statusItems = useMemo(
-    () =>
-      taskStatusItems(
-        buildSidebar({ workspaces, projects, sessions, terminals }, nowMs),
-        new Set(requests.map((request) => request.sessionId)),
-      ),
-    [workspaces, projects, sessions, terminals, requests, nowMs],
+  const stripped = stripSessions({ workspaces, projects, sessions });
+  const sidebar = useMemo(
+    () => buildSidebar({ workspaces, projects, sessions, terminals }, nowMs),
+    [workspaces, projects, sessions, terminals, nowMs],
   );
+  const statusItems = useMemo(
+    () => taskStatusItems(sidebar, new Set(requests.map((request) => request.sessionId))),
+    [sidebar, requests],
+  );
+  const groups = groupByWorkspace(stripped, sidebar);
+  const grouped = taskGrouping === "workspace" && groups.length > 1;
+  const open = grouped ? groups.flatMap((group) => group.items) : stripped;
+  const waitingIds = new Set(
+    statusItems.filter((item) => item.status === "waiting").map((item) => item.id),
+  );
+  const stripItem = (session: (typeof open)[number]): StripItem => ({
+    id: session.id,
+    name: session.title || session.name,
+    waiting: waitingIds.has(session.id),
+    card: <AppTaskCard sessionId={session.id} />,
+  });
   const step = (offset: 1 | -1) => {
     if (open.length === 0) return;
     const index = open.findIndex((session) => session.id === activeTaskId);
@@ -141,17 +158,43 @@ function Home(): React.JSX.Element {
         <TasksEmpty onNewTask={() => showNewTask()} onOverview={showOverview} />
       ) : (
         <AgentStrip
-          items={open.map((session) => ({
-            id: session.id,
-            name: session.title || session.name,
-            waiting: statusItems.some(
-              (item) => item.id === session.id && item.status === "waiting",
-            ),
-            card: <AppTaskCard sessionId={session.id} />,
-          }))}
+          items={open.map(stripItem)}
+          groups={
+            grouped
+              ? groups.map(({ workspace, items }) => {
+                  const ids = new Set(items.map((item) => item.id));
+                  return {
+                    id: workspace.id,
+                    name: workspace.name,
+                    waiting: items.some((item) => waitingIds.has(item.id)),
+                    header: (
+                      <WorkspaceRowHeader
+                        workspace={workspace}
+                        summary={
+                          <StripSummary
+                            {...statusCounts(statusItems.filter((item) => ids.has(item.id)))}
+                          />
+                        }
+                      />
+                    ),
+                    items: items.map(stripItem),
+                  };
+                })
+              : undefined
+          }
           initialId={activeTaskId ?? undefined}
           onSelect={openTask}
-          summary={<StripSummary {...statusCounts(statusItems)} />}
+          summary={
+            <>
+              <StripSummary {...statusCounts(statusItems)} />
+              {groups.length > 1 && (
+                <TaskGroupingToggle
+                  value={taskGrouping}
+                  onChange={(grouping) => setPref("taskGrouping", grouping)}
+                />
+              )}
+            </>
+          }
           trailing={
             addAgentHint && (
               <AddAgentSlot

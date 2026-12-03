@@ -207,7 +207,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `ContextPopover`, `ConnectorsPopover`), `task-view/` (`ExpandedTaskView` lays out header, strip,
   `TaskChat` and the `TaskDock` side panel, which can expand to full width; `TaskViewHeader`), `home/`
   (the sidebar's Overview and Tasks links switch `homeView` in `workspace.store.ts`; opening a task goes to Tasks; `AgentStrip`, the Tasks view — freely scrolling task cards with the previous one peeking, `StripSummary` in a glass pill and a
-  scroll map, over the same full-window scene (`HomeBackdrop`) — `HomeHero`, the Overview in `routes/home.tsx`: the greeting, `HomePrompt`
+  scroll map; the pill's `TaskGroupingToggle` (the `taskGrouping` preference, shown with two or more workspaces) turns it into one full-height row per workspace (`groupByWorkspace`), snapping vertically with its own vertical scroll map, over the same full-window scene (`HomeBackdrop`) — `HomeHero`, the Overview in `routes/home.tsx`: the greeting, `HomePrompt`
   (a title plus the new task fields — `TaskFieldRows`, which wrap to a second row, over `hooks/use-task-fields.tsx`, shared with
   `NewTaskDialog` — that starts the task directly; `AppHomePrompt` wires it through `hooks/use-new-task-launcher.ts`,
   which `AppNewTask` uses too) and `HomeStats` (`HomeStat` tiles: tasks by state, which opens Tasks, spend today, the usage limit and environments; `lib/home-stats.ts`, counts in `lib/task-status.ts`) over `DitherScene`; the route renders one `HomeBackdrop` for Overview and Tasks (so switching never redraws it, `HomeHero backdrop={false}`), which `fullWindow` portals into the app shell's backdrop layer
@@ -511,7 +511,8 @@ filled from the image and traefik all behave as in compose.
   Settings, `EnvironmentStatus.blockedPorts`), the other ports keep working. Every 15 s poll `lsof`
   finds apps that bound one of Nex's ports later (Nex lets it go) and blocked ports are tried again.
   A port nobody running needs is closed; the entry port stays open while any task has an environment
-  (a paused task answers "paused").
+  (a paused task answers "paused"). Misses and services not answering get a small page in the browser
+  (`proxy-page.ts`; plain text when the request doesn't accept HTML), which reloads itself while paused or starting.
 - **Env files:** a worktree lacks gitignored files like `oberon/.env`. At task creation
   `native/git/env-files.ts` copies from the main checkout every file the environment names in
   `envFiles` plus the `.env*` files `git ls-files --others --ignored --exclude-standard` lists in each
