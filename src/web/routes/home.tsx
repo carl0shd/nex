@@ -114,6 +114,7 @@ function Home(): React.JSX.Element {
     <HomeBackdrop
       phase={phase}
       focusRef={homeView === "overview" ? heroRef : undefined}
+      quiet={homeView === "tasks"}
       fullWindow
     />
   );

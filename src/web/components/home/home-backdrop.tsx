@@ -3,19 +3,37 @@ import { createPortal } from "react-dom";
 import { DitherScene } from "@/components/atoms/dither-scene";
 import { useAppBackdrop } from "@/components/layout/app-backdrop";
 import { ChromeGlass } from "@/components/layout/chrome-glass";
-import type { ScenePhase } from "@/lib/dither-scene";
+import { TASKS_SCENE_QUIET, type ScenePhase } from "@/lib/dither-scene";
+import { cn } from "@/lib/utils";
 
 export function HomeBackdrop({
   phase,
   focusRef,
   fullWindow = false,
+  quiet = false,
 }: {
   phase: ScenePhase;
   focusRef?: RefObject<HTMLElement | null>;
   fullWindow?: boolean;
+  quiet?: boolean;
 }) {
   const backdrop = useAppBackdrop();
-  const scene = <DitherScene phase={phase} focusRef={focusRef} />;
+  const treatment = quiet ? TASKS_SCENE_QUIET[phase] : "none";
+  const scene = (
+    <>
+      <DitherScene
+        phase={phase}
+        focusRef={focusRef}
+        className={cn("scene-dim", treatment === "dim" && "scene-dim-on")}
+      />
+      <div
+        aria-hidden
+        className="scene-veil"
+        data-on={treatment === "veil" || undefined}
+        style={{ background: `var(--scene-${phase}-0)` }}
+      />
+    </>
+  );
   if (!fullWindow || !backdrop) return scene;
   return createPortal(
     <>
