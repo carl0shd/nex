@@ -19,6 +19,15 @@ export function homeScenePhase(scene: HomeScene, hour: number): ScenePhase | nul
   return scene === "time" ? scenePhase(hour) : scene;
 }
 
+export type TasksSceneQuiet = "dim" | "veil" | "none";
+
+export const TASKS_SCENE_QUIET: Record<ScenePhase, TasksSceneQuiet> = {
+  dawn: "veil",
+  day: "dim",
+  dusk: "veil",
+  night: "none",
+};
+
 export const SCENE_PHASE_LABELS: Record<ScenePhase, string> = {
   dawn: "Dawn",
   day: "Day",
