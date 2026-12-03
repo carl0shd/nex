@@ -476,7 +476,8 @@ filled from the image and traefik all behave as in compose.
   starting; the first one always starts. Otherwise `queued` with the oldest unused task as "Pause X now";
   pausing, deleting or finishing a start advances the queue (and every 15 s poll).
 - **Idle pause:** after `envPauseAfter` minutes (`never` turns it off) with no agent activity and not
-  being viewed; opening the task or sending a message resumes it. Idle for 5 min marks it idle in the
+  being viewed; opening the task leaves it paused under its banner's Resume (`startsOnView`), and a
+  message to Claude resumes it. Idle for 5 min marks it idle in the
   machine popover.
 - **Addresses and the proxy** (`proxy.ts`, routing and rewrites pure in `proxy-routing.ts`): Node
   `http` plus raw sockets in main. "You open" services (`serviceRole`) get `http://<short>.<task>.nex`;

@@ -60,6 +60,9 @@ export const startsByItself = (
   (state.status === "none" && !turnedOff) ||
   (state.status === "paused" && state.pausedReason !== "you");
 
+export const startsOnView = (state: Pick<TaskEnvState, "status">, turnedOff: boolean) =>
+  state.status === "none" && !turnedOff;
+
 export const notesEnvironment = (status: TaskEnvStatus, turnedOff: boolean) =>
   !(status === "none" && turnedOff);
 
