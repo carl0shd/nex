@@ -1,5 +1,11 @@
 # nex
 
+## 2.2.1
+
+### Patch Changes
+
+- 60436e8: Hidden workspaces no longer take a row in the sidebar; show them again from Settings.
+
 ## 2.2.0
 
 ### Minor Changes
