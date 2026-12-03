@@ -1,5 +1,15 @@
 # nex
 
+## 2.1.0
+
+### Minor Changes
+
+- d1f5c85: New option in Tasks to group your tasks by workspace, one row per workspace that you scroll through vertically.
+
+### Patch Changes
+
+- d1f5c85: When a task's address can't show its app yet, the browser now gets a clean page that says why, and it reloads by itself once a paused or starting environment is back.
+
 ## 2.0.0
 
 ### Major Changes
