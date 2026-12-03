@@ -10,7 +10,7 @@ import {
   toolResultText,
   type ToastTask,
 } from "@/lib/agent-toasts";
-import { dismissToast, notify, notifyCompact } from "@/lib/notify";
+import { URGENT_TOAST_MS, dismissToast, notify, notifyCompact } from "@/lib/notify";
 import { parseWorktreePatch } from "@/lib/worktree-changes";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { usePermissionStore } from "@/stores/permission.store";
@@ -57,6 +57,7 @@ function announce(sessionId: string, title: string, body: string) {
 }
 
 const LINK_TOAST_MS = 6000;
+const DONE_TOAST_MS = 8000;
 
 const openTask = (sessionId: string) => useWorkspaceStore.getState().openTask(sessionId);
 
@@ -92,7 +93,7 @@ function showNeedsYou(request: PermissionRequest) {
         { label: "Open", kind: "ghost", onClick: () => openTask(request.sessionId) },
       ],
     },
-    { id: needsYouId(request.id) },
+    { id: needsYouId(request.id), duration: URGENT_TOAST_MS },
   );
 }
 
@@ -125,7 +126,7 @@ async function showDone(sessionId: string, event: Record<string, unknown>) {
         { label: "Open", kind: changes ? "ghost" : "neutral", onClick: () => openTask(sessionId) },
       ],
     },
-    { id: doneId(sessionId) },
+    { id: doneId(sessionId), duration: DONE_TOAST_MS },
   );
 }
 
@@ -157,7 +158,7 @@ function showStopped(sessionId: string, body: string) {
         },
       ],
     },
-    { id: stoppedId(sessionId) },
+    { id: stoppedId(sessionId), duration: URGENT_TOAST_MS },
   );
 }
 

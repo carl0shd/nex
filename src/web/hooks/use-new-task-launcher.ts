@@ -11,7 +11,7 @@ import { useAgentModels } from "@/hooks/use-agent-models";
 import type { NewTaskDraft } from "@/hooks/use-task-fields";
 import { agentMessage } from "@/lib/agent-message";
 import { ipcErrorMessage } from "@/lib/ipc-error";
-import { notify, notifyCompact } from "@/lib/notify";
+import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
 import { taskSlug, uniqueSlug, withBranchPrefix } from "@/lib/task-branch";
 import { activeLimit, type AccountLimits } from "@/lib/usage";
 import { workspaceIcon } from "@/lib/workspace-icons";
@@ -215,21 +215,24 @@ export function useNewTaskLauncher(onStarted?: () => void) {
     } catch (error) {
       setStarting(false);
       const message = ipcErrorMessage(error);
-      notify({
-        tone: "red",
-        status: "Failed",
-        meta: project.name,
-        title: "Couldn’t create the task",
-        code: message,
-        actions: [
-          { label: "Try again", kind: "neutral", onClick: () => void start(draft) },
-          {
-            label: "Copy error",
-            kind: "ghost",
-            onClick: () => void navigator.clipboard.writeText(message),
-          },
-        ],
-      });
+      notify(
+        {
+          tone: "red",
+          status: "Failed",
+          meta: project.name,
+          title: "Couldn’t create the task",
+          code: message,
+          actions: [
+            { label: "Try again", kind: "neutral", onClick: () => void start(draft) },
+            {
+              label: "Copy error",
+              kind: "ghost",
+              onClick: () => void navigator.clipboard.writeText(message),
+            },
+          ],
+        },
+        { duration: URGENT_TOAST_MS },
+      );
       return false;
     }
   };

@@ -1,3 +1,4 @@
+import { agentFlagSettings } from "@native/agents/attribution";
 import { cliMode } from "@native/agents/cli-modes";
 import * as settingsRepo from "@native/db/repositories/settings.repo";
 
@@ -39,7 +40,8 @@ export function cliFlags(settings: AgentSettings, supportsEffort = true): string
     ...(supportsEffort ? ["--effort", cliEffort(settings.effort)] : []),
     "--permission-mode",
     cliMode(settings.mode),
-    ...(ultracodeOn(settings) ? ["--settings", JSON.stringify({ ultracode: true })] : []),
+    "--settings",
+    JSON.stringify(agentFlagSettings(ultracodeOn(settings))),
   ];
 }
 

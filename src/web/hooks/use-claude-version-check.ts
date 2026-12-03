@@ -1,16 +1,19 @@
 import { useEffect } from "react";
 import { MIN_CLAUDE_VERSION, claudeCompat } from "@/lib/claude-version";
-import { notify, notifyCompact } from "@/lib/notify";
+import { PROGRESS_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
 
 const CLAUDE_SLUG = "claude-code";
 
 export async function upgradeClaude(agentId: string): Promise<string | null> {
-  const toast = notify({
-    tone: "neutral",
-    status: "Updating",
-    working: true,
-    title: "Updating Claude Code",
-  });
+  const toast = notify(
+    {
+      tone: "neutral",
+      status: "Updating",
+      working: true,
+      title: "Updating Claude Code",
+    },
+    { duration: PROGRESS_TOAST_MS },
+  );
   const version = await window.api.upgradeAgent(agentId);
   notifyCompact(
     version && claudeCompat(version) !== "outdated"

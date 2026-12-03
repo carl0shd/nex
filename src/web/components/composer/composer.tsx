@@ -2,12 +2,7 @@ import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } fro
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { JSONContent } from "@tiptap/react";
 import { ArrowUp, Plus } from "lucide-react";
-import {
-  AddMenu,
-  ConnectorAlert,
-  ConnectorsMenu,
-  type ConnectorGroup,
-} from "@/components/composer/add-menu";
+import { AddMenu, ConnectorsMenu, type ConnectorGroup } from "@/components/composer/add-menu";
 import { AttachmentTray, type Attachment } from "@/components/composer/attachments";
 import type { ContextUsage } from "@native/agents/context-usage";
 import { ContextCard } from "@/components/composer/context-card";
@@ -331,8 +326,9 @@ export function Composer({
   }));
 
   const allConnectors = groups.flatMap((group) => group.connectors);
-  const failed = allConnectors.filter((connector) => connector.failed).length;
-  const enabled = allConnectors.filter((connector) => connector.enabled).length;
+  const enabled = allConnectors.filter(
+    (connector) => connector.enabled && !connector.failed && !connector.needsSignIn,
+  ).length;
   const current = resolveModel(models, model) ?? models[0];
   const modes =
     current?.autoMode === false
@@ -454,7 +450,7 @@ export function Composer({
           {...menuProps("model")}
           trigger={
             <ModelChip
-              model={current.short}
+              model={current.name}
               effort={current.efforts?.length === 0 ? null : effort}
               open={menu === "model"}
               onClick={toggle("model")}
@@ -520,15 +516,6 @@ export function Composer({
             />
           </AddMenu>
         </AnchoredPopover>
-        {failed > 0 && (
-          <ConnectorAlert
-            count={failed}
-            onClick={() => {
-              setMenu("add");
-              setConnectorsOpen(true);
-            }}
-          />
-        )}
         {lengthHint.shown && (
           <MessageLength
             hint={lengthHint}

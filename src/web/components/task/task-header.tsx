@@ -10,9 +10,9 @@ import {
   SquareTerminal,
   X,
 } from "lucide-react";
+import { EditableText } from "@/components/atoms/editable-text";
 import { Monogram } from "@/components/atoms/entity-chip";
 import { IconButton } from "@/components/atoms/icon-button";
-import { InlineRename } from "@/components/atoms/inline-rename";
 import { StatusPill } from "@/components/atoms/status-pill";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { Menu, MenuItem, MenuSeparator } from "@/components/primitives/menu";
@@ -66,26 +66,22 @@ export function TaskHeader({
   };
 
   return (
-    <header className="flex h-[60px] shrink-0 items-center gap-2.5 border-b border-line-soft pr-2 pl-4">
+    <header
+      data-drag-handle
+      className="flex h-[60px] shrink-0 items-center gap-2.5 border-b border-line-soft pr-2 pl-4"
+    >
       <Monogram size="md" color={workspace.color} image={workspace.image} icon={workspace.icon}>
         {workspace.name[0]}
       </Monogram>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        {renaming ? (
-          <InlineRename
-            label="Task name"
-            name={title}
-            className="-ml-1.5 h-5 flex-none rounded-[5px] text-base leading-5 font-medium"
-            onDone={(next) => {
-              setRenaming(false);
-              if (next) actions.onRename?.(next);
-            }}
-          />
-        ) : (
-          <span title={title} className="truncate text-base leading-5 font-medium text-ink">
-            {title}
-          </span>
-        )}
+        <EditableText
+          label="Task name"
+          value={title}
+          editing={renaming}
+          onEditingChange={setRenaming}
+          onSave={(next) => actions.onRename?.(next)}
+          className="-ml-1.5 h-5 flex-none rounded-[5px] text-base leading-5 font-medium"
+        />
         <span className="flex min-w-0 items-center gap-[5px] text-2xs whitespace-nowrap text-ink-4">
           <span className="shrink-0">{project}</span>
           <span className="text-ink-6">/</span>

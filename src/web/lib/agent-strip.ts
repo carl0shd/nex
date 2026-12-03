@@ -16,13 +16,47 @@ export function groupByWorkspace<T extends { id: string }>(
   items: readonly T[],
   workspaces: readonly SidebarWorkspace[],
 ): WorkspaceGroup<T>[] {
-  const byId = new Map(items.map((item) => [item.id, item]));
+  const owner = new Map(
+    workspaces.flatMap((workspace) =>
+      workspace.projects.flatMap((project) => project.tasks.map((task) => [task.id, workspace.id])),
+    ),
+  );
   return workspaces
     .map((workspace) => ({
       workspace,
-      items: workspace.projects
-        .flatMap((project) => project.tasks)
-        .flatMap((task) => byId.get(task.id) ?? []),
+      items: items.filter((item) => owner.get(item.id) === workspace.id),
     }))
     .filter((group) => group.items.length > 0);
+}
+
+export function moveItem<T>(items: readonly T[], from: number, to: number): T[] {
+  const next = [...items];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+export function placeSubset(all: readonly string[], subset: readonly string[]): string[] {
+  const members = new Set(subset);
+  let next = 0;
+  return all.map((id) => (members.has(id) ? subset[next++] : id));
+}
+
+export interface StripSlot {
+  left: number;
+  width: number;
+}
+
+const SWAP_OVERLAP = 0.7;
+
+export function dropIndex(slots: readonly StripSlot[], from: number, dx: number): number {
+  const left = slots[from].left + dx;
+  const right = left + slots[from].width;
+  let to = from;
+  slots.forEach((other, index) => {
+    const reach = other.width * SWAP_OVERLAP;
+    if (index < from && left < other.left + other.width - reach) to = Math.min(to, index);
+    if (index > from && right > other.left + reach) to = Math.max(to, index);
+  });
+  return to;
 }

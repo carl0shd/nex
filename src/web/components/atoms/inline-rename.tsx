@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 
 export function InlineRename({
@@ -13,10 +13,20 @@ export function InlineRename({
   className?: string;
 }) {
   const [draft, setDraft] = useState(name);
-  const finish = () => onDone(draft.trim() && draft.trim() !== name ? draft.trim() : null);
+  const done = useRef(false);
+  const settle = (next: string | null) => {
+    if (done.current) return;
+    done.current = true;
+    onDone(next);
+  };
+  const finish = () => settle(draft.trim() && draft.trim() !== name ? draft.trim() : null);
   const onKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter") finish();
-    if (event.key === "Escape") onDone(null);
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      settle(null);
+    }
   };
   return (
     <input

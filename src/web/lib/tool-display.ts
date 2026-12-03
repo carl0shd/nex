@@ -212,9 +212,27 @@ function shortPaths(command: string, cwd: string): string {
   return cwd ? command.replaceAll(`${cwd}/`, "").replaceAll(cwd, ".") : command;
 }
 
-function commandArgument(command: string, pattern: RegExp): string {
-  const match = command.match(pattern);
-  return (match?.[1] ?? match?.[2] ?? "").replace(/\\"/g, '"');
+const SHELL_VAR = /\$\{?(\w+)\}?/g;
+const COMMAND_SUBSTITUTION = /\$\(|`/;
+
+const assignmentOf = (command: string, name: string) =>
+  command.match(
+    new RegExp(`(?:^|[\\s;&|(])${name}=(?:"((?:[^"\\\\]|\\\\.)*)"|'([^']*)'|([^\\s;&|]+))`),
+  );
+
+export function prTitle(command: string): string {
+  const match = command.match(PR_TITLE);
+  if (!match) return "";
+  if (match[2] !== undefined) return match[2];
+  const raw = (match[1] ?? "").replace(/\\"/g, '"');
+  if (COMMAND_SUBSTITUTION.test(raw)) return "";
+  let unresolved = false;
+  const title = raw.replace(SHELL_VAR, (_, name: string) => {
+    const value = assignmentOf(command, name);
+    if (!value) unresolved = true;
+    return (value?.[1] ?? value?.[2] ?? value?.[3] ?? "").replace(/\\"/g, '"');
+  });
+  return unresolved ? "" : title;
 }
 
 interface PatchHunk {
@@ -559,7 +577,7 @@ function describeCall(call: ToolCall, cwd: string): ToolDisplay {
         display = {
           ...display,
           pullRequest: {
-            title: commandArgument(command, PR_TITLE) || description || "Pull request",
+            title: prTitle(command) || description || "Pull request",
             number: Number(pr[1]),
             url: pr[0],
             branch: command.match(PR_HEAD)?.[1] ?? command.match(NEW_BRANCH)?.[1],

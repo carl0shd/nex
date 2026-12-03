@@ -1,8 +1,9 @@
 import { isRemovable, type McpServer } from "@native/agents/mcp-servers";
-import type { ConnectorGroup } from "@/components/composer/add-menu";
+import type { DotTone } from "@/components/atoms/status-dot";
+import type { Connector, ConnectorGroup } from "@/components/composer/add-menu";
 
 const GROUPS = [
-  { id: "claude-ai", label: "claude.ai" },
+  { id: "claude-ai", label: "claude.ai connectors" },
   { id: "project", label: "This project" },
   { id: "user", label: "Yours" },
   { id: "plugin", label: "Plugins" },
@@ -60,7 +61,8 @@ export function connectorGroups(
           logo: { letter: name.charAt(0) || "?" },
           detail: detailOf(server),
           enabled: server.status !== "disabled",
-          failed: server.status === "failed" || server.status === "needs-auth",
+          failed: server.status === "failed",
+          pending: server.status === "pending",
           needsSignIn: server.status === "needs-auth",
           removable: isRemovable(server),
           busy: busy.has(server.name),
@@ -68,3 +70,12 @@ export function connectorGroups(
       }),
   })).filter((group) => group.connectors.length > 0);
 }
+
+export function connectorTone(connector: Connector): DotTone {
+  if (!connector.enabled) return "idle";
+  if (connector.needsSignIn || connector.pending) return "orange";
+  if (connector.failed) return "red";
+  return "green";
+}
+
+export const isMcpListCommand = (name: string) => name.trim() === "/mcp";
