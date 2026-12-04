@@ -37,6 +37,8 @@ import type { SlashCommand, WorktreeFile } from "@/lib/composer-pickers";
 import { permissionPrompt, planTitle } from "@/lib/tool-display";
 import { useAgentModels } from "@/hooks/use-agent-models";
 import { useAlternativeAccount } from "@/hooks/use-alternative-account";
+import { useTaskAccount } from "@/hooks/use-task-account";
+import { AppAddAccount, type ReauthTarget } from "@/components/onboarding/app-add-account";
 import { remindAtReset } from "@/lib/limit-reminders";
 import { slashSettings } from "@/lib/slash-settings";
 import { buildConversation, recentFiles } from "@/lib/transcript";
@@ -269,6 +271,9 @@ export function AppTaskAgent({
   const openTask = useWorkspaceStore((s) => s.openTask);
   const limited = items.some((item) => item.kind === "limit");
   const alternative = useAlternativeAccount(task?.accountId ?? null, limited);
+  const signedOut = items.at(-1)?.kind === "signedOut";
+  const taskAccount = useTaskAccount(task?.accountId ?? null, signedOut);
+  const [signingIn, setSigningIn] = useState<ReauthTarget | null>(null);
   const contextUsage = useAgentContext(
     sessionId,
     focused,
@@ -524,6 +529,12 @@ export function AppTaskAgent({
                       .then(() => window.api.agentSend(sessionId, "Continue where you left off.")),
                 }
               : undefined,
+            signIn: taskAccount
+              ? {
+                  account: taskAccount.label,
+                  run: () => setSigningIn({ id: taskAccount.id, name: taskAccount.label }),
+                }
+              : undefined,
             onStopTask: stopTask,
             onOpenSubagent: (toolUseId, title) => setSubagent({ toolUseId, title }),
             onLoadMcpServers: focused && !live.exit ? fetchServers : undefined,
@@ -537,6 +548,18 @@ export function AppTaskAgent({
           }}
           searchable={focused}
           footer={footer}
+        />
+      )}
+      {signingIn && (
+        <AppAddAccount
+          key={signingIn.id}
+          reauth={signingIn}
+          onClose={() => setSigningIn(null)}
+          onAdded={() =>
+            void window.api
+              .switchAgentAccount(sessionId, signingIn.id)
+              .then(() => window.api.agentSend(sessionId, "Continue where you left off."))
+          }
         />
       )}
       {subagent && (

@@ -32,7 +32,8 @@ export type ConversationItem =
   | { kind: "compacted"; id: string; before?: number; after?: number; summary?: string }
   | { kind: "thought"; id: string; text: string; seconds: number }
   | { kind: "agents"; id: string; calls: ToolCall[] }
-  | { kind: "limit"; id: string; text: string };
+  | { kind: "limit"; id: string; text: string }
+  | { kind: "signedOut"; id: string };
 
 interface RawBlock {
   type?: string;
@@ -56,9 +57,10 @@ interface RawEntry {
   isMeta?: boolean;
   isCompactSummary?: boolean;
   isApiErrorMessage?: boolean;
+  error?: string;
   compactMetadata?: { preTokens?: number; postTokens?: number };
   toolUseResult?: unknown;
-  message?: { content?: string | RawBlock[] };
+  message?: { content?: string | RawBlock[]; model?: string };
 }
 
 const NOTIFICATION_TOOL = /<tool-use-id>([^<]+)<\/tool-use-id>/;
@@ -66,6 +68,7 @@ const NOTIFICATION_STATUS = /<status>([^<]+)<\/status>/;
 const COMPACTED = /^Compacted/;
 const NOTABLE_THOUGHT_SECONDS = 5;
 const USAGE_LIMIT = /usage limit|hit your limit|limit reached/i;
+const SIGNED_OUT = /not logged in|please run \/login/i;
 const AGENT_TOOLS = new Set(["Task", "Agent"]);
 
 const INTERRUPTED = /^\[Request interrupted by user/;
@@ -254,6 +257,14 @@ export function buildConversation(entries: readonly unknown[]): ConversationItem
       const blockId = `${id}-${blockIndex}`;
       if (block.type === "text" && block.text?.trim()) {
         const text = block.text.trim();
+        if (
+          entry.error === "authentication_failed" ||
+          ((entry.isApiErrorMessage || entry.message?.model === "<synthetic>") &&
+            SIGNED_OUT.test(text))
+        ) {
+          items.push({ kind: "signedOut", id: blockId });
+          return;
+        }
         if (entry.isApiErrorMessage && USAGE_LIMIT.test(text)) {
           items.push({ kind: "limit", id: blockId, text });
           return;
