@@ -288,9 +288,21 @@ export interface WorktreeDiffOptions {
 const MAX_UNTRACKED_BYTES = 2 * 1024 * 1024;
 const UNTRACKED_CONCURRENCY = 8;
 
-// The merge base, so the diff covers commits made in the worktree as well as
-// uncommitted work. HEAD alone would hide the commits.
+async function pushedBase(worktreePath: string): Promise<string> {
+  const branch = await gitSilent(worktreePath, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const remote = branch && branch !== "HEAD" ? [`origin/${branch}`] : [];
+  for (const ref of [...remote, "@{upstream}"]) {
+    const mergeBase = await gitSilent(worktreePath, ["merge-base", ref, "HEAD"]);
+    if (mergeBase) return mergeBase;
+  }
+  return "";
+}
+
+// What isn't pushed yet: from the branch on origin when it was pushed, else from where it left
+// the base branch, so unpushed commits count as well as uncommitted work.
 async function resolveDiffBase(worktreePath: string, baseBranch?: string): Promise<string> {
+  const pushed = await pushedBase(worktreePath);
+  if (pushed) return pushed;
   if (!baseBranch) return "HEAD";
   for (const ref of [`origin/${baseBranch}`, baseBranch]) {
     const mergeBase = await gitSilent(worktreePath, ["merge-base", ref, "HEAD"]);

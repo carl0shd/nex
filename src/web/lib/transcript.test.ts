@@ -166,6 +166,20 @@ describe("buildConversation extras", () => {
     ]);
   });
 
+  it("turns Claude Code's signed out reply into a sign in row", () => {
+    const reply = (extra: Record<string, unknown>) => ({
+      type: "assistant",
+      uuid: "e",
+      message: { content: [{ type: "text", text: "Not logged in · Please run /login" }] },
+      ...extra,
+    });
+    expect(buildConversation([reply({ error: "authentication_failed" })])).toEqual([
+      { kind: "signedOut", id: "e-0" },
+    ]);
+    expect(buildConversation([reply({ isApiErrorMessage: true })])[0]?.kind).toBe("signedOut");
+    expect(buildConversation([reply({})])[0]?.kind).toBe("text");
+  });
+
   it("groups agents started together", () => {
     const items = buildConversation([
       {

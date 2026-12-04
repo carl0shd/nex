@@ -347,7 +347,9 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   answers as unsupported is remembered and skipped; model or mode changes it refuses apply on restart.
 - **Expired account tokens** are renewed by Nex with the refresh token Claude Code stored, through Claude
   Code's own OAuth client (`usage/credentials.ts` `refreshCredentials`), and written back to the same
-  keychain item; "Sign in again" only logs in from scratch when that refresh fails.
+  keychain item; "Sign in again" only logs in from scratch when that refresh fails. A turn Claude Code answers
+  "Not logged in" (`authentication_failed`) becomes a `signedOut` `SystemRow` whose Sign in re-authenticates the
+  task's account, restarts its agent and asks Claude to continue.
 - **Background commands** Claude starts are tracked in main from its task events
   (`agents/background-commands.ts`) and listed read-only under "Started by Claude" in the quick commands menu.
 - **Sent messages** are parsed back into pills and pasted-text cards by `lib/user-message.ts`; attached
@@ -546,13 +548,13 @@ purpose (`DiffList` sets an overscan taller than any diff): measuring files as t
 the list jump; the estimates in `ITEM_METRICS` still have to match the header and line heights. Git data is not wired
 yet; when it is, these rules from the previous version apply:
 
-- **What it shows:** everything the session changed — `merge-base(baseBranch, HEAD)` through the
-  working tree, so commits made inside the worktree count, plus staged, unstaged and untracked
-  files. Built in `native/git/git.ts` (`getWorktreeDiff`). A path staged as deleted and then
+- **What it shows:** what isn't pushed yet — from `merge-base(origin/<branch>, HEAD)` (or the
+  upstream) when the branch is on origin, else from `merge-base(baseBranch, HEAD)`, through the
+  working tree, so unpushed commits count, plus staged, unstaged and untracked files. Built in `native/git/git.ts` (`getWorktreeDiff`). A path staged as deleted and then
   recreated would otherwise appear twice, so untracked files already present in the tracked diff
   are filtered out — the renderer keys files by path and needs them unique.
 - **Refresh:** `native/git/watcher.ts` watches the worktree (recursive, skipping `node_modules` and
-  build dirs) plus its git dir for commits, debounced, and pushes `GIT_WORKTREE_CHANGED`. The
+  build dirs) plus its git dir for commits and the shared `refs/remotes` for pushes, debounced, and pushes `GIT_WORKTREE_CHANGED`. The
   renderer subscribes through `hooks/use-worktree-diff.ts`. There is no polling.
 - **Re-render contract:** `CodeView` only re-reads an item when its `version` changes, and Pierre
   only re-highlights when the `cacheKey` changes. `diff.store.ts` therefore hashes each file's

@@ -65,7 +65,7 @@ export function useTaskFields({
       "",
   );
   const [effort, setEffort] = useState<Effort>(defaults?.effort ?? "high");
-  const [mode, setMode] = useState<PermissionMode>(defaults?.mode ?? "manual");
+  const [mode, setMode] = useState<PermissionMode>(defaults?.mode ?? "auto");
   const [environment, setEnvironment] = useState(true);
   const [open, setOpen] = useState<TaskPicker | null>(null);
   const [resume, setResume] = useState<ClaudeSessionInfo | null>(null);

@@ -1,5 +1,6 @@
 import { watch, type FSWatcher } from "fs";
 import { execFile } from "child_process";
+import { join } from "path";
 
 const DEBOUNCE_MS = 250;
 
@@ -32,9 +33,9 @@ export function isIgnored(relativePath: string | null): boolean {
   return relativePath.split("/").some((segment) => IGNORED_SEGMENTS.has(segment));
 }
 
-function resolveGitDir(worktreePath: string): Promise<string | null> {
+function gitPath(worktreePath: string, args: string[]): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile("git", ["rev-parse", "--absolute-git-dir"], { cwd: worktreePath }, (err, stdout) => {
+    execFile("git", ["rev-parse", ...args], { cwd: worktreePath }, (err, stdout) => {
       resolve(err ? null : stdout.trim() || null);
     });
   });
@@ -48,11 +49,16 @@ function notify(entry: WorktreeWatch): void {
   }, DEBOUNCE_MS);
 }
 
-function addWatcher(entry: WorktreeWatch, path: string, recursive: boolean): void {
+function addWatcher(
+  entry: WorktreeWatch,
+  path: string,
+  recursive: boolean,
+  skipIgnored = recursive,
+): void {
   try {
     const watcher = watch(path, { recursive, persistent: false }, (_event, filename) => {
       const name = typeof filename === "string" ? filename : null;
-      if (recursive && isIgnored(name)) return;
+      if (skipIgnored && isIgnored(name)) return;
       notify(entry);
     });
     watcher.on("error", () => watcher.close());
@@ -67,9 +73,14 @@ async function startWatchers(worktreePath: string, entry: WorktreeWatch): Promis
 
   // Commits and staging land in the worktree's git dir, which lives outside the
   // worktree itself for linked worktrees and so is missed by the tree watcher.
-  const gitDir = await resolveGitDir(worktreePath);
+  const gitDir = await gitPath(worktreePath, ["--absolute-git-dir"]);
   if (!gitDir || watches.get(worktreePath) !== entry) return;
   addWatcher(entry, gitDir, false);
+
+  // A push moves the branch on origin, which the diff starts from; those refs live in the shared git dir.
+  const commonDir = await gitPath(worktreePath, ["--path-format=absolute", "--git-common-dir"]);
+  if (!commonDir || watches.get(worktreePath) !== entry) return;
+  addWatcher(entry, join(commonDir, "refs", "remotes"), true, false);
 }
 
 // Watches are shared per worktree and torn down with the last listener.

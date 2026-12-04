@@ -4,6 +4,7 @@ import {
   Clock4,
   ExternalLink,
   GitPullRequest,
+  KeyRound,
   ListChecks,
   MapIcon,
   PenLine,
@@ -562,12 +563,13 @@ export function SystemDivider({ children }: { children: ReactNode }) {
   );
 }
 
-type SystemKind = "offline" | "crashed" | "ended";
+type SystemKind = "offline" | "crashed" | "ended" | "signedOut";
 
 const SYSTEM: Record<SystemKind, { icon: BlockIcon; tone: string }> = {
   offline: { icon: WifiOff, tone: "text-orange" },
   crashed: { icon: TriangleAlert, tone: "text-red" },
   ended: { icon: Clock4, tone: "text-ink-3" },
+  signedOut: { icon: KeyRound, tone: "text-orange" },
 };
 
 export function SystemRow({

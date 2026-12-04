@@ -140,6 +140,7 @@ export interface ConversationActions {
   onCompact?: () => void;
   onRestart?: () => void;
   continueOn?: { account: string; run: () => void };
+  signIn?: { account: string; run: () => void };
   onNotifyAtReset?: (at: Date) => void;
   onStopTask?: (taskId: string) => void;
   onOpenSubagent?: (toolUseId: string, title: string) => void;
@@ -686,6 +687,21 @@ function Item({
       return <ThoughtBlock text={item.text} seconds={item.seconds} />;
     case "limit":
       return <LimitCard text={item.text} actions={actions} />;
+    case "signedOut":
+      return (
+        <SystemRow
+          kind="signedOut"
+          title="Signed out of Claude"
+          description={
+            actions.signIn
+              ? `Sign in to ${actions.signIn.account} again and Claude picks up where it stopped.`
+              : "This message didn't reach Claude."
+          }
+          actions={
+            actions.signIn ? [{ label: "Sign in", primary: true, onClick: actions.signIn.run }] : []
+          }
+        />
+      );
   }
 }
 

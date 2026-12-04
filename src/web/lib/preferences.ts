@@ -21,7 +21,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   shortcuts: {},
   model: "opus-5-5",
   effort: "high",
-  permissions: "manual",
+  permissions: "auto",
   extraArgs: "",
   shell: "",
   cursor: "block",
