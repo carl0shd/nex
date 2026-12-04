@@ -1,5 +1,13 @@
 # nex
 
+## 2.2.2
+
+### Patch Changes
+
+- 86889c9: The Changes tab now shows only what you haven't pushed yet, instead of everything the branch differs from the default branch.
+- 367b2d4: New tasks now start in Auto mode by default.
+- ec9fa3d: When Claude is signed out, tasks now show a Sign in button right in the conversation and pick up where they stopped once you're back in.
+
 ## 2.2.1
 
 ### Patch Changes
