@@ -184,6 +184,7 @@ const migrations: string[] = [
   `ALTER TABLE sessions ADD COLUMN env_slug TEXT NOT NULL DEFAULT '';`,
   `ALTER TABLE sessions ADD COLUMN env_off INTEGER NOT NULL DEFAULT 0;`,
   `ALTER TABLE sessions ADD COLUMN minimized INTEGER NOT NULL DEFAULT 0;`,
+  `ALTER TABLE agent_accounts DROP COLUMN keychain_service;`,
 ];
 
 export function runMigrations(db: Database.Database): void {
