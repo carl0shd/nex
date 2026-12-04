@@ -396,7 +396,7 @@ export function Composer({
         }
       />
       {dictation ? (
-        <div className="px-3.5 pt-3 pb-1 text-sm leading-6 text-ink">
+        <div className="min-h-16 px-3.5 pt-3 pb-1 text-sm leading-6 text-ink">
           <DictationText
             confirmed={dictation.confirmed}
             pending={listening ? dictation.pending : undefined}

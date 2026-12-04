@@ -52,7 +52,7 @@ export function MdHeading({ level, children }: { level: 2 | 3; children: ReactNo
 
 export function MdList({ items, ordered = false }: { items: ReactNode[]; ordered?: boolean }) {
   return (
-    <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-ink-2">
+    <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm text-ink-2">
       {items.map((item, i) => (
         <li key={i} className="flex gap-2.5">
           <span

@@ -2314,7 +2314,7 @@ body {
 
 /* Composer editor: the app disables text selection globally, the editor brings it back. */
 .composer-editor .tiptap {
-  min-height: 24px;
+  min-height: var(--editor-min-height, 24px);
   outline: none;
   cursor: text;
   user-select: text;
