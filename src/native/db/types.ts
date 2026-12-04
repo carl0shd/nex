@@ -174,7 +174,6 @@ export interface AgentAccount {
   name: string;
   configDir: string;
   isDefault: boolean;
-  keychainService: string | null;
   email: string | null;
   color: string | null;
   createdAt: string;
@@ -194,7 +193,6 @@ export interface UpdateAgentAccountInput {
   email?: string | null;
   configDir?: string;
   isDefault?: boolean;
-  keychainService?: string | null;
 }
 
 export type SessionStatus = "active" | "done" | "pr";

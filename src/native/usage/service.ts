@@ -149,7 +149,7 @@ async function loadLimits(account: AgentAccount): Promise<CachedLimits> {
   const now = Date.now();
   if (cached && (now - cached.fetchedAt < LIMITS_TTL_MS || now < cached.retryAfter)) return cached;
 
-  const service = await resolveKeychainService(account);
+  const service = resolveKeychainService(account);
   let credentials = await readCredentials(service, account.configDir);
   if (credentials && isExpired(credentials)) {
     credentials = (await refreshCredentials(service, account.configDir)) ?? credentials;

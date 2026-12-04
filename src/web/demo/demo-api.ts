@@ -131,7 +131,6 @@ const account: AgentAccount = {
   name: "Work",
   configDir: "~/.claude",
   isDefault: true,
-  keychainService: null,
   email: null,
   color: null,
   createdAt: iso(60 * 24 * 30),

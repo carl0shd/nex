@@ -12,7 +12,6 @@ interface AgentAccountRow {
   name: string;
   config_dir: string;
   is_default: number;
-  keychain_service: string | null;
   email: string | null;
   color: string | null;
   created_at: string;
@@ -25,7 +24,6 @@ function toAgentAccount(row: AgentAccountRow): AgentAccount {
     name: row.name,
     configDir: row.config_dir,
     isDefault: row.is_default === 1,
-    keychainService: row.keychain_service,
     email: row.email,
     color: row.color,
     createdAt: row.created_at,
@@ -115,10 +113,6 @@ export function update(id: string, input: UpdateAgentAccountInput): AgentAccount
   if (input.configDir !== undefined) {
     fields.push("config_dir = ?");
     values.push(input.configDir);
-  }
-  if (input.keychainService !== undefined) {
-    fields.push("keychain_service = ?");
-    values.push(input.keychainService);
   }
 
   if (fields.length === 0) {

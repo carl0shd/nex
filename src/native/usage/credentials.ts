@@ -7,7 +7,6 @@ import { promisify } from "util";
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_KEYCHAIN_SERVICE = "Claude Code-credentials";
-const SERVICE_PATTERN = /"svce"<blob>="(Claude Code-credentials[^"]*)"/g;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export interface OAuthCredentials {
@@ -81,8 +80,6 @@ export function readCredentialsFile(configDir: string): OAuthCredentials | null 
   }
 }
 
-// `claude auth status` reports the identity of a config dir without unlocking
-// the keychain, which is what binds an account to its credential entry.
 export async function emailForConfigDir(
   command: string,
   configDir: string,
@@ -96,18 +93,6 @@ export async function emailForConfigDir(
     return parsed.loggedIn && parsed.email ? parsed.email : null;
   } catch {
     return null;
-  }
-}
-
-export async function listKeychainServices(): Promise<string[]> {
-  if (process.platform !== "darwin") return [];
-  try {
-    const { stdout } = await execFileAsync("security", ["dump-keychain"], {
-      maxBuffer: 64 * 1024 * 1024,
-    });
-    return [...new Set([...stdout.matchAll(SERVICE_PATTERN)].map((match) => match[1]))];
-  } catch {
-    return [];
   }
 }
 
@@ -171,12 +156,20 @@ async function storedCredentials(
   }
 }
 
-// Through stdin so the token never shows up in the process list.
+// `security -i` saves a line past this length truncated, which corrupts the login; Claude Code
+// switches to argv at the same limit.
+const SECURITY_STDIN_LIMIT = 4032;
+
 function writeKeychain(service: string, account: string, secret: string): Promise<void> {
   const hex = Buffer.from(secret, "utf8").toString("hex");
+  const line = `add-generic-password -U -a "${account}" -s "${service}" -X "${hex}"\n`;
+  if (line.length > SECURITY_STDIN_LIMIT) {
+    const args = ["add-generic-password", "-U", "-a", account, "-s", service, "-X", hex];
+    return execFileAsync("security", args).then(() => undefined);
+  }
   return new Promise((resolve, reject) => {
     const child = execFile("security", ["-i"], (error) => (error ? reject(error) : resolve()));
-    child.stdin?.end(`add-generic-password -U -a "${account}" -s "${service}" -X ${hex}\n`);
+    child.stdin?.end(line);
   });
 }
 

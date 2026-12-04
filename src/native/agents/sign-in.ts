@@ -169,7 +169,7 @@ export async function reauthAccount(accountId: string): Promise<ReauthResult> {
   if (!agent.command || !account) return { status: "failed", url: null };
 
   const known = account.email ?? (account.name.includes("@") ? account.name : null);
-  const service = await resolveKeychainService(account);
+  const service = resolveKeychainService(account);
   if (await refreshCredentials(service, account.configDir)) {
     return { status: "signed-in", email: known ?? "", sameAccount: true };
   }
