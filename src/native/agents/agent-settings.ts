@@ -13,7 +13,7 @@ export interface AgentSettings {
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   model: "opus-5-5",
   effort: "high",
-  mode: "manual",
+  mode: "auto",
 };
 
 const CLI_EFFORT: Record<string, string> = {
