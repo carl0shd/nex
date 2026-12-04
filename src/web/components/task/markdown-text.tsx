@@ -169,7 +169,7 @@ export function MarkdownText({ text, streamTail }: { text: string; streamTail?: 
   const source = streamTail === undefined ? text : streamSource(text, streamTail);
   const tokens = useMemo(() => marked.lexer(source), [source]);
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-4">
       {tokens.map((token, index) => (
         <Fragment key={index}>{block(token)}</Fragment>
       ))}

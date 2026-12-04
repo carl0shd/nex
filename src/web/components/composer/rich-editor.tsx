@@ -478,7 +478,10 @@ export function RichEditor({
 
   return (
     <div ref={rootRef} className="relative px-3.5 pt-3 pb-1 text-sm leading-6 text-ink">
-      <EditorContent editor={editor} className="composer-editor max-h-60 overflow-y-auto" />
+      <EditorContent
+        editor={editor}
+        className="composer-editor max-h-60 overflow-y-auto [--editor-min-height:48px]"
+      />
       {picker && (
         <div className="absolute bottom-full z-30 mb-2" style={{ left: picker.left }}>
           {fileView && (
