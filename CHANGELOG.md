@@ -1,5 +1,13 @@
 # nex
 
+## 2.2.3
+
+### Patch Changes
+
+- 926b763: We fixed an issue where Claude accounts, including the one you use in your terminal, were signed out about once a day and had to log in again.
+- 89486a4: Replies in tasks have more room between paragraphs, tables and list items, so long answers are easier to read.
+- 89486a4: The message box in tasks is now a little taller, with room for two lines before it grows.
+
 ## 2.2.2
 
 ### Patch Changes
