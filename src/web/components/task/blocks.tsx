@@ -102,13 +102,13 @@ export function BlockRow({
       className={cn("flex h-[30px] min-w-0 items-center gap-[9px]", onToggle && "cursor-pointer")}
       onClick={onToggle}
     >
-      {running ? (
-        <Spinner />
-      ) : (
-        <span className={cn("flex w-3.5 shrink-0 justify-center", ICON_TONE[tone])}>
-          {lead ?? (Icon && <Icon width={13} height={13} strokeWidth={2} />)}
-        </span>
-      )}
+      <span className={cn("flex w-3.5 shrink-0 justify-center", !running && ICON_TONE[tone])}>
+        {running ? (
+          <Spinner />
+        ) : (
+          (lead ?? (Icon && <Icon width={13} height={13} strokeWidth={2} />))
+        )}
+      </span>
       {running ? (
         <Shimmer className="shrink-0 text-sm font-medium">{verb}</Shimmer>
       ) : (
@@ -130,7 +130,12 @@ export function BlockRow({
       {aside && <span className="truncate text-xs text-ink-4">{aside}</span>}
       {tags}
       {diff && <DiffCount {...diff} />}
-      <span className={cn("ml-auto shrink-0 text-2xs whitespace-nowrap", META_TONE[metaTone])}>
+      <span
+        className={cn(
+          "ml-auto shrink-0 text-2xs whitespace-nowrap tabular-nums",
+          META_TONE[metaTone],
+        )}
+      >
         {meta}
       </span>
       {chevron && (

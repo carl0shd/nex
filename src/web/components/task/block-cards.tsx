@@ -68,7 +68,7 @@ function CardHead({
         <Icon width={13} height={13} strokeWidth={2} />
       </span>
       <span className="text-sm font-medium text-ink">{title}</span>
-      {meta && <span className="ml-auto text-2xs text-ink-4">{meta}</span>}
+      {meta && <span className="ml-auto text-2xs text-ink-4 tabular-nums">{meta}</span>}
     </div>
   );
 }
@@ -199,13 +199,9 @@ export function SubagentCard({
       <div className="ml-[23px]">
         {steps.map(({ icon: Icon, verb, target, running, prose }, index) => (
           <div key={index} className="flex h-[22px] items-center gap-2 text-xs">
-            {running ? (
-              <Spinner />
-            ) : (
-              <span className="flex w-3.5 shrink-0 justify-center text-ink-4">
-                <Icon width={12} height={12} strokeWidth={2} />
-              </span>
-            )}
+            <span className="flex w-3.5 shrink-0 justify-center text-ink-4">
+              {running ? <Spinner /> : <Icon width={12} height={12} strokeWidth={2} />}
+            </span>
             {running ? (
               <Shimmer className="font-medium">{verb}</Shimmer>
             ) : (

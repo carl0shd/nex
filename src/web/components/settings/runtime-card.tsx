@@ -38,7 +38,7 @@ function summary(runtime: RuntimeStatus): string {
   if (runtime.containers > 0) {
     parts.push(`${runtime.containers} ${runtime.containers === 1 ? "container" : "containers"}`);
   }
-  parts.push(`${runtime.usedGb} of ${runtime.budgetGb} GB in use`);
+  parts.push(`${runtime.usedGb.toFixed(1)} of ${runtime.budgetGb} GB in use`);
   return parts.join(" · ");
 }
 

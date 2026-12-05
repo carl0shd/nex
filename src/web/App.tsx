@@ -28,9 +28,12 @@ function App(): React.JSX.Element {
   const startPermissions = usePermissionStore((s) => s.start);
 
   useEffect(() => {
-    void Promise.all([loadSettings(), loadPreferences(), loadWorkspaces()]).finally(() =>
-      window.api.showWindow(),
-    );
+    void Promise.all([
+      loadSettings(),
+      loadPreferences(),
+      loadWorkspaces(),
+      document.fonts.load('13px "Inter Variable"'),
+    ]).finally(() => window.api.showWindow());
     void startPermissions();
   }, [loadSettings, loadPreferences, loadWorkspaces, startPermissions]);
 
