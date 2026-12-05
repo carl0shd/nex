@@ -1,7 +1,40 @@
-import { useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useDismiss } from "@/hooks/use-dismiss";
 import { cn } from "@/lib/utils";
+
+type Layer = RefObject<HTMLElement | null>;
+type RegisterLayer = (layer: Layer) => () => void;
+
+// A popover opened from inside another is portaled apart from it, so it registers its layer
+// with every outer popover; a click or Esc in it then doesn't dismiss them.
+const ParentLayer = createContext<RegisterLayer | null>(null);
+
+function useNestedLayers(open: boolean, layer: Layer) {
+  const registerWithParent = useContext(ParentLayer);
+  const [nested] = useState(() => new Set<Layer>());
+  const [register] = useState<RegisterLayer>(() => (child) => {
+    nested.add(child);
+    const unregister = registerWithParent?.(child);
+    return () => {
+      nested.delete(child);
+      unregister?.();
+    };
+  });
+  useEffect(
+    () => (open ? registerWithParent?.(layer) : undefined),
+    [open, layer, registerWithParent],
+  );
+  return { nested, register };
+}
 
 const ALIGN = { start: "left-0", end: "right-0" } as const;
 const GAP_PX = 8;
@@ -46,7 +79,8 @@ export function AnchoredPopover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
-  useDismiss(ref, open, () => onOpenChange(false), layerRef);
+  const { nested, register } = useNestedLayers(open, layerRef);
+  useDismiss(ref, open, () => onOpenChange(false), layerRef, nested);
   return (
     <div ref={ref} className={cn("relative flex", className)}>
       {trigger}
@@ -60,7 +94,7 @@ export function AnchoredPopover({
               }}
               className="fixed z-50"
             >
-              {children}
+              <ParentLayer.Provider value={register}>{children}</ParentLayer.Provider>
             </div>,
             document.body,
           )
@@ -73,7 +107,7 @@ export function AnchoredPopover({
               side === "right" && "bottom-0 left-full ml-3",
             )}
           >
-            {children}
+            <ParentLayer.Provider value={register}>{children}</ParentLayer.Provider>
           </div>
         ))}
     </div>

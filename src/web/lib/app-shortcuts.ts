@@ -3,6 +3,7 @@ import { usePreferencesStore } from "@/stores/preferences.store";
 
 export type ShortcutId =
   | "new-task"
+  | "minimize-task"
   | "palette"
   | "overview"
   | "next"
@@ -26,6 +27,7 @@ export interface Shortcut {
 
 export const DEFAULT_SHORTCUTS: Shortcut[] = [
   { id: "new-task", label: "New task", hotkey: "Mod+T" },
+  { id: "minimize-task", label: "Minimize task", hotkey: "Mod+W" },
   { id: "palette", label: "Command palette", hotkey: "Mod+K" },
   { id: "overview", label: "Overview", hotkey: "Mod+0" },
   { id: "next", label: "Next task", hotkey: "Mod+ArrowRight", yieldsToText: true },
@@ -59,7 +61,6 @@ export function rangeHotkeys(id: ShortcutId): string[] {
 
 const RESERVED: Record<string, string> = {
   "Mod+Q": "Quit",
-  "Mod+W": "Close window",
   "Mod+H": "Hide",
   "Mod+M": "Minimize",
   "Mod+C": "Copy",

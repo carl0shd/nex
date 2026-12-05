@@ -2,69 +2,49 @@ import type { ReactNode } from "react";
 import { GalleryHorizontalEnd, LayoutGrid, Plus, SquarePen } from "lucide-react";
 import { Kbd } from "@/components/atoms/kbd";
 import GlideMenu from "@/components/primitives/glide-menu";
-import { ProjectGroup } from "@/components/sidebar/project-group";
+import { ProjectsPopover, type ProjectActions } from "@/components/sidebar/projects-popover";
 import { SidebarLink } from "@/components/sidebar/sidebar-link";
-import { WorkspaceHeader, type WorkspaceLookChange } from "@/components/sidebar/workspace-header";
-import type { SidebarWorkspace } from "@/components/sidebar/types";
-import { AddProjectRow } from "@/components/sidebar/add-project-row";
+import { TaskInbox } from "@/components/sidebar/task-inbox";
+import type { InboxGroups, SidebarWorkspace } from "@/components/sidebar/types";
 import { cn } from "@/lib/utils";
 import { shortcutLabel } from "@/lib/app-shortcuts";
 
 export function Sidebar({
   workspaces,
+  groups,
   activeTaskId,
   overviewActive = !activeTaskId,
   tasksActive = false,
-  needsYou = 0,
   creating,
   environments,
+  projectActions,
   onAddWorkspace,
-  onAddProject,
-  onDropProject,
-  onToggleWorkspace,
   onSelectTask,
   onMinimizeTask,
   onCloseTask,
   onOverview,
   onTasks,
   onNewTask,
-  onNewTaskInProject,
-  onOpenProjectInFinder,
-  onRemoveProject,
-  onEditProject,
-  onRenameWorkspace,
-  onWorkspaceLookChange,
-  onHideWorkspace,
-  onRemoveWorkspace,
   className,
 }: {
   workspaces: SidebarWorkspace[];
+  groups: InboxGroups;
   activeTaskId?: string;
   overviewActive?: boolean;
   tasksActive?: boolean;
-  needsYou?: number;
   creating?: ReactNode;
   environments?: ReactNode;
+  projectActions: ProjectActions;
   onAddWorkspace?: () => void;
-  onAddProject?: (workspaceId: string) => void;
-  onDropProject?: (workspaceId: string, file: File) => void;
-  onToggleWorkspace?: (workspaceId: string) => void;
   onSelectTask?: (taskId: string) => void;
   onMinimizeTask?: (taskId: string, minimized: boolean) => void;
   onCloseTask?: (taskId: string) => void;
   onOverview?: () => void;
   onTasks?: () => void;
   onNewTask?: () => void;
-  onNewTaskInProject?: (projectId: string) => void;
-  onOpenProjectInFinder?: (projectId: string) => void;
-  onRemoveProject?: (projectId: string) => void;
-  onEditProject?: (projectId: string) => void;
-  onRenameWorkspace?: (workspaceId: string, name: string) => void;
-  onWorkspaceLookChange?: (workspaceId: string, look: WorkspaceLookChange) => void;
-  onHideWorkspace?: (workspaceId: string) => void;
-  onRemoveWorkspace?: (workspaceId: string) => void;
   className?: string;
 }) {
+  const needsYou = groups.waiting.length;
   return (
     <aside
       aria-label="Navigation"
@@ -95,57 +75,20 @@ export function Sidebar({
         />
       </GlideMenu>
       <span className="mx-2.5 mt-3 h-px shrink-0 bg-line-tree" />
-      <div className="-mx-2 mt-2.5 flex min-h-0 flex-col overflow-y-auto px-2 pb-2">
-        {workspaces.map((workspace) => (
-          <div key={workspace.id} className="flex flex-col">
-            <WorkspaceHeader
-              workspace={workspace}
-              onToggle={() => onToggleWorkspace?.(workspace.id)}
-              onAddProject={onAddProject && (() => onAddProject(workspace.id))}
-              onRename={onRenameWorkspace && ((name) => onRenameWorkspace(workspace.id, name))}
-              onLookChange={
-                onWorkspaceLookChange && ((look) => onWorkspaceLookChange(workspace.id, look))
-              }
-              onHide={onHideWorkspace && (() => onHideWorkspace(workspace.id))}
-              onRemove={onRemoveWorkspace && (() => onRemoveWorkspace(workspace.id))}
-            />
-            {workspace.expanded &&
-              workspace.projects.map((project) => (
-                <ProjectGroup
-                  key={project.id ?? project.name}
-                  project={project}
-                  activeTaskId={activeTaskId}
-                  onSelectTask={onSelectTask}
-                  onMinimizeTask={onMinimizeTask}
-                  onCloseTask={onCloseTask}
-                  onNewTask={() => onNewTaskInProject?.(project.id ?? project.name)}
-                  onOpenInFinder={
-                    onOpenProjectInFinder && project.id
-                      ? () => onOpenProjectInFinder(project.id ?? "")
-                      : undefined
-                  }
-                  onRemove={
-                    onRemoveProject && project.id
-                      ? () => onRemoveProject(project.id ?? "")
-                      : undefined
-                  }
-                  onEdit={
-                    onEditProject && project.id ? () => onEditProject(project.id ?? "") : undefined
-                  }
-                />
-              ))}
-            {workspace.expanded && workspace.projects.length === 0 && (
-              <AddProjectRow
-                onClick={() => onAddProject?.(workspace.id)}
-                onDropFolder={onDropProject && ((file) => onDropProject(workspace.id, file))}
-              />
-            )}
-          </div>
-        ))}
+      <div className="-mx-2 mt-2 flex min-h-0 flex-col overflow-y-auto px-2 pb-2">
+        <TaskInbox
+          groups={groups}
+          activeTaskId={activeTaskId}
+          showWorkspace={workspaces.length > 1}
+          onSelectTask={onSelectTask}
+          onMinimizeTask={onMinimizeTask}
+          onCloseTask={onCloseTask}
+        />
       </div>
       {creating}
       <div className="mt-auto flex flex-col gap-1 border-t border-line pt-2.5 pb-3">
         {environments}
+        <ProjectsPopover workspaces={workspaces} actions={projectActions} />
         <button
           type="button"
           onClick={onAddWorkspace}
@@ -157,7 +100,9 @@ export function Sidebar({
         >
           <Plus width={12} height={12} strokeWidth={2.25} />
           Add workspace
-          <span className="ml-1.5 text-3xs text-ink-4">{shortcutLabel("workspace")}</span>
+          <span className="ml-auto text-3xs font-normal text-ink-4">
+            {shortcutLabel("workspace")}
+          </span>
         </button>
       </div>
     </aside>

@@ -13,14 +13,14 @@ const WORKSPACES: SidebarWorkspace[] = [
         id: "p1",
         name: "nex",
         tasks: [
-          { id: "a", title: "Idle one", status: "idle", meta: "2h" },
-          { id: "b", title: "Working one", status: "running", meta: "now" },
+          { id: "a", title: "Idle one", status: "idle", openedAt: 0 },
+          { id: "b", title: "Working one", status: "running", openedAt: 0 },
         ],
       },
       {
         id: "p2",
         name: "api",
-        tasks: [{ id: "c", title: "Needs you", status: "waiting", meta: "needs you" }],
+        tasks: [{ id: "c", title: "Needs you", status: "waiting", openedAt: 0 }],
       },
     ],
   },
@@ -28,23 +28,27 @@ const WORKSPACES: SidebarWorkspace[] = [
 
 describe("taskStatusItems", () => {
   it("puts the tasks that need you first, then working, then idle", () => {
-    expect(taskStatusItems(WORKSPACES).map((item) => item.id)).toEqual(["c", "b", "a"]);
+    expect(taskStatusItems(WORKSPACES, 0).map((item) => item.id)).toEqual(["c", "b", "a"]);
   });
 
   it("keeps the project name and drops the age of a task that needs you", () => {
-    const [waiting, working] = taskStatusItems(WORKSPACES);
+    const [waiting, working] = taskStatusItems(WORKSPACES, 0);
     expect(waiting).toMatchObject({ project: "api", age: "" });
     expect(working).toMatchObject({ project: "nex", age: "now" });
   });
 });
 
 it("marks a task with a pending permission as needing you", () => {
-  const items = taskStatusItems(WORKSPACES, new Set(["a"]));
+  const items = taskStatusItems(WORKSPACES, 0, new Set(["a"]));
   expect(items.find((item) => item.id === "a")).toMatchObject({ status: "waiting", age: "" });
 });
 
 describe("statusCounts", () => {
   it("counts each status", () => {
-    expect(statusCounts(taskStatusItems(WORKSPACES))).toEqual({ working: 1, waiting: 1, idle: 1 });
+    expect(statusCounts(taskStatusItems(WORKSPACES, 0))).toEqual({
+      working: 1,
+      waiting: 1,
+      idle: 1,
+    });
   });
 });

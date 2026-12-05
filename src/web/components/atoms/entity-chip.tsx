@@ -1,11 +1,12 @@
 import { cn } from "@/lib/utils";
 import { WORKSPACE_ICONS, type WorkspaceIconName } from "@/lib/workspace-icons";
 
-type BadgeSize = "sm" | "md" | "lg";
+type BadgeSize = "xs" | "sm" | "md" | "lg";
 
-const ICON_PX: Record<BadgeSize, number> = { sm: 11, md: 15, lg: 16 };
+const ICON_PX: Record<BadgeSize, number> = { xs: 9, sm: 11, md: 15, lg: 16 };
 
 const SIZE: Record<BadgeSize, string> = {
+  xs: "size-[14px] rounded-[4px] text-[8px]",
   sm: "size-[18px] rounded-[5px] text-[9px]",
   md: "size-7 rounded-control text-xs",
   lg: "size-[30px] rounded-[9px] text-xs",

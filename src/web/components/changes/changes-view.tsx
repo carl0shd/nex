@@ -81,7 +81,7 @@ export function ChangesView({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div className="flex h-[42px] shrink-0 items-center gap-2 pr-2.5 pl-4">
-        <span className="text-xs text-ink-3">{files.length} files</span>
+        <span className="text-xs text-ink-3 tabular-nums">{files.length} files</span>
         <DiffStat {...sum} className="text-2xs" />
         <span className="ml-auto flex items-center gap-0.5">
           <span className="mr-1">

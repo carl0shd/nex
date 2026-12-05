@@ -118,7 +118,10 @@ function GithubList({
           />
         )}
       </div>
-      <div className="quiet-scroll -mx-2.5 overflow-y-auto" style={{ maxHeight: LIST_HEIGHT }}>
+      <div
+        className="quiet-scroll -mx-2.5 overflow-y-auto [scrollbar-gutter:stable]"
+        style={{ maxHeight: LIST_HEIGHT }}
+      >
         {shown.length === 0 ? (
           <span className="block px-2.5 py-4 text-xs text-ink-4">No repos match</span>
         ) : (
@@ -201,7 +204,7 @@ export function CloneRepoPanel({
         <div className="flex flex-col gap-2 rounded-panel bg-inset px-4 py-3.5">
           <span className="flex items-center gap-2 text-sm text-ink">
             Cloning {progress.name}
-            <span className="ml-auto text-2xs text-ink-4">
+            <span className="ml-auto text-2xs text-ink-4 tabular-nums">
               {progress.phase}
               {progress.percent !== null && ` · ${progress.percent}%`}
             </span>

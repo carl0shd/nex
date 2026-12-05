@@ -6,7 +6,7 @@ export type SidebarTask = {
   id: string;
   title: string;
   status: SidebarTaskStatus;
-  meta: string;
+  openedAt: number;
   env?: "starting" | "down";
   minimized?: boolean;
 };
@@ -22,3 +22,10 @@ export type SidebarWorkspace = {
   projects: SidebarProject[];
   expanded: boolean;
 };
+
+export type InboxTask = SidebarTask & {
+  workspace: Pick<SidebarWorkspace, "id" | "name" | "color" | "image" | "icon">;
+  project: string;
+};
+
+export type InboxGroups = Record<SidebarTaskStatus, InboxTask[]>;

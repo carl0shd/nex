@@ -5,6 +5,7 @@ export function useDismiss(
   open: boolean,
   onDismiss: () => void,
   layer?: RefObject<HTMLElement | null>,
+  nested?: ReadonlySet<RefObject<HTMLElement | null>>,
 ) {
   const dismiss = useRef(onDismiss);
   useEffect(() => {
@@ -16,10 +17,11 @@ export function useDismiss(
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
       if (ref.current?.contains(target) || layer?.current?.contains(target)) return;
+      if ([...(nested ?? [])].some((child) => child.current?.contains(target))) return;
       dismiss.current();
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") dismiss.current();
+      if (event.key === "Escape" && !nested?.size) dismiss.current();
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -27,5 +29,5 @@ export function useDismiss(
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
-  }, [ref, layer, open]);
+  }, [ref, layer, nested, open]);
 }

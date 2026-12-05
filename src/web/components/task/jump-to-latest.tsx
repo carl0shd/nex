@@ -24,7 +24,7 @@ export function JumpToLatest({
       aria-label={label}
       onClick={onClick}
       className={cn(
-        "interactive press enter-pop flex h-8 cursor-pointer items-center gap-[7px] rounded-full bg-glass pr-3 pl-2.5 text-xs font-medium text-ink shadow-toast backdrop-blur-[12px] select-none hover:bg-surface-raised",
+        "interactive press enter-pop flex h-8 cursor-pointer items-center gap-[7px] rounded-full bg-glass pr-3 pl-2.5 text-xs font-medium text-ink tabular-nums shadow-toast backdrop-blur-[12px] select-none hover:bg-surface-raised",
         className,
       )}
     >

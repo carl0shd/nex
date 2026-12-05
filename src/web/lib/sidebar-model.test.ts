@@ -2,11 +2,11 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Project, Session, Workspace } from "@native/db/types";
 import {
   buildSidebar,
+  inboxGroups,
   shortAge,
   shownSessions,
   stripSessions,
   taskStatus,
-  workspaceSummary,
 } from "@/lib/sidebar-model";
 
 const NOW = Date.parse("2026-10-28T12:00:00Z");
@@ -88,23 +88,20 @@ describe("taskStatus", () => {
 
 describe("buildSidebar", () => {
   it("nests projects and open tasks in order and hides archived workspaces", () => {
-    const result = buildSidebar(
-      {
-        workspaces: [
-          workspace({ id: "w2", name: "Personal", sortOrder: 1, collapsed: true }),
-          workspace({}),
-          workspace({ id: "w3", archived: true }),
-        ],
-        projects: [project({ id: "p2", name: "api", sortOrder: 1 }), project({})],
-        sessions: [
-          session({ id: "s2", name: "Closed", status: "done" }),
-          session({ id: "s3", projectId: "p2", name: "Rename users" }),
-          session({}),
-        ],
-        terminals: [{ sessionId: "s3", type: "agent", status: "waiting" }],
-      },
-      NOW,
-    );
+    const result = buildSidebar({
+      workspaces: [
+        workspace({ id: "w2", name: "Personal", sortOrder: 1, collapsed: true }),
+        workspace({}),
+        workspace({ id: "w3", archived: true }),
+      ],
+      projects: [project({ id: "p2", name: "api", sortOrder: 1 }), project({})],
+      sessions: [
+        session({ id: "s2", name: "Closed", status: "done" }),
+        session({ id: "s3", projectId: "p2", name: "Rename users" }),
+        session({}),
+      ],
+      terminals: [{ sessionId: "s3", type: "agent", status: "waiting" }],
+    });
 
     expect(result.map((item) => [item.name, item.expanded])).toEqual([
       ["Monoku", true],
@@ -112,21 +109,23 @@ describe("buildSidebar", () => {
     ]);
     expect(result[0].projects.map((item) => item.name)).toEqual(["nex", "api"]);
     expect(result[0].projects[0].tasks).toEqual([
-      { id: "s1", title: "Fix login redirect param", status: "idle", meta: "12m" },
+      {
+        id: "s1",
+        title: "Fix login redirect param",
+        status: "idle",
+        openedAt: Date.parse("2026-10-28T11:48:00Z"),
+      },
     ]);
-    expect(result[0].projects[1].tasks[0]).toMatchObject({ status: "waiting", meta: "needs you" });
+    expect(result[0].projects[1].tasks[0]).toMatchObject({ status: "waiting" });
   });
 
   it("ignores shell terminals when reading the agent state", () => {
-    const result = buildSidebar(
-      {
-        workspaces: [workspace({})],
-        projects: [project({})],
-        sessions: [session({})],
-        terminals: [{ sessionId: "s1", type: "shell", status: "running" }],
-      },
-      NOW,
-    );
+    const result = buildSidebar({
+      workspaces: [workspace({})],
+      projects: [project({})],
+      sessions: [session({})],
+      terminals: [{ sessionId: "s1", type: "shell", status: "running" }],
+    });
     expect(result[0].projects[0].tasks[0].status).toBe("idle");
   });
 });
@@ -152,33 +151,66 @@ describe("shownSessions", () => {
   });
 
   it("marks minimized tasks in the sidebar", () => {
-    const tasks = buildSidebar({ ...source, terminals: [] }, NOW)[0].projects[0].tasks;
+    const tasks = buildSidebar({ ...source, terminals: [] })[0].projects[0].tasks;
     expect(tasks.map((task) => task.minimized)).toEqual([undefined, true]);
   });
 });
 
-describe("workspaceSummary", () => {
-  const task = (status: "running" | "waiting" | "idle") => ({
-    id: status,
-    title: "",
+describe("inboxGroups", () => {
+  const task = (
+    id: string,
+    status: "running" | "waiting" | "idle",
+    openedAt: number,
+    minimized = false,
+  ) => ({
+    id,
+    title: id,
     status,
-    meta: "",
+    openedAt,
+    ...(minimized ? { minimized } : {}),
   });
-  const summary = (statuses: ("running" | "waiting" | "idle")[]) =>
-    workspaceSummary({
-      id: "w",
-      name: "Monoku",
-      color: "#33843F",
-      expanded: true,
-      projects: [{ name: "nex", tasks: statuses.map(task) }],
+
+  it("groups tasks by status with their workspace and project", () => {
+    const groups = inboxGroups([
+      {
+        id: "w1",
+        name: "Monoku",
+        color: "#33843F",
+        expanded: false,
+        projects: [
+          { name: "nex", tasks: [task("a", "waiting", 1), task("b", "idle", 1)] },
+          { name: "api", tasks: [task("c", "running", 1)] },
+        ],
+      },
+    ]);
+    expect(groups.waiting.map((item) => item.id)).toEqual(["a"]);
+    expect(groups.running[0]).toMatchObject({
+      id: "c",
+      project: "api",
+      workspace: { name: "Monoku" },
     });
-
-  it("counts working and waiting tasks", () => {
-    expect(summary(["running", "running", "waiting", "idle"])).toBe("2 working · 1 needs you");
+    expect(groups.idle.map((item) => item.id)).toEqual(["b"]);
   });
 
-  it("falls back to idle tasks, then to no tasks", () => {
-    expect(summary(["idle", "idle"])).toBe("2 idle");
-    expect(summary([])).toBe("No tasks");
+  it("keeps the tasks' own order, minimized ones included", () => {
+    const groups = inboxGroups([
+      {
+        id: "w1",
+        name: "Monoku",
+        color: "#33843F",
+        expanded: true,
+        projects: [
+          {
+            name: "nex",
+            tasks: [
+              task("first", "idle", 1),
+              task("hidden", "idle", 9, true),
+              task("last", "idle", 5),
+            ],
+          },
+        ],
+      },
+    ]);
+    expect(groups.idle.map((item) => item.id)).toEqual(["first", "hidden", "last"]);
   });
 });

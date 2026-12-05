@@ -135,7 +135,7 @@ export function MachinePopover({
               nearlyFull ? "text-orange" : "text-ink-3",
             )}
           >
-            {usage.usedGb} of {usage.totalGb} GB
+            {usage.usedGb.toFixed(1)} of {usage.totalGb} GB
           </span>
         </div>
         <MemoryBar usage={usage} />
@@ -225,7 +225,7 @@ export function EnvironmentsMeter({
                 nearlyFull ? "text-orange" : "text-ink-3",
               )}
             >
-              {usage.usedGb} / {usage.totalGb} GB
+              {usage.usedGb.toFixed(1)} / {usage.totalGb} GB
             </span>
           </span>
         </button>

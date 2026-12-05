@@ -28,7 +28,7 @@ export function StripSummary({
   idle: number;
 }) {
   return (
-    <span className="text-xs whitespace-nowrap text-ink-3">
+    <span className="text-xs whitespace-nowrap text-ink-3 tabular-nums">
       <span className="text-green">{working} working</span>
       {waiting > 0 && (
         <>

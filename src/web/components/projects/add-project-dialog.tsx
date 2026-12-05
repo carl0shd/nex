@@ -169,9 +169,9 @@ export function AddProjectDialog({
         </h2>
       </div>
 
-      <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto pt-3">
+      <div className="quiet-scroll min-h-0 flex-1 overflow-y-auto pt-3 [scrollbar-gutter:stable]">
         {!repo && cloning && clone ? (
-          <div className="px-[22px]">
+          <div className="pr-[14px] pl-[22px]">
             {clone(
               cloning,
               (next) => {
@@ -183,7 +183,7 @@ export function AddProjectDialog({
           </div>
         ) : !repo ? (
           <>
-            <div className="px-[22px]">
+            <div className="pr-[14px] pl-[22px]">
               <RepoDropZone
                 onChooseFolder={onChooseFolder && (() => void chooseFolder())}
                 onClone={clone && (() => setCloning("github"))}
@@ -191,13 +191,13 @@ export function AddProjectDialog({
               />
             </div>
             {found.length > 0 && (
-              <div className="px-[22px] pt-[18px] pb-1">
+              <div className="pr-[14px] pl-[22px] pt-[18px] pb-1">
                 <FoundRepos repos={found} onPick={(next) => void pick(next)} />
               </div>
             )}
           </>
         ) : !config ? (
-          <div className="flex flex-col gap-3 px-[22px] pb-1">
+          <div className="flex flex-col gap-3 pr-[14px] pl-[22px] pb-1">
             <PickedRepo repo={repo} onChange={editing ? undefined : () => setRepo(null)} />
             <span className="flex items-center gap-2 px-0.5 text-xs text-ink-3">
               <Spinner className="size-3" />
@@ -206,10 +206,10 @@ export function AddProjectDialog({
           </div>
         ) : (
           <>
-            <div className="px-[22px]">
+            <div className="pr-[14px] pl-[22px]">
               <PickedRepo repo={repo} onChange={editing ? undefined : () => setRepo(null)} />
             </div>
-            <div className="flex flex-col px-[22px] pt-4 pb-1">
+            <div className="flex flex-col pr-[14px] pl-[22px] pt-4 pb-1">
               <span className="px-0.5 pb-1.5 text-xs text-ink-3">Nex will set it up like this</span>
               <div className="-mx-2.5 flex flex-col gap-0.5">
                 <SetupSection

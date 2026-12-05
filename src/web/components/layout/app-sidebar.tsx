@@ -30,7 +30,6 @@ export function AppSidebar() {
   const terminals = useWorkspaceStore((s) => s.terminals);
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
   const toggleWorkspace = useWorkspaceStore((s) => s.toggleWorkspace);
-  const expandWorkspace = useWorkspaceStore((s) => s.expandWorkspace);
   const openTask = useWorkspaceStore((s) => s.openTask);
   const showOverview = useWorkspaceStore((s) => s.showOverview);
   const showTasks = useWorkspaceStore((s) => s.showTasks);
@@ -60,6 +59,9 @@ export function AppSidebar() {
     showTasks();
   };
   useAppHotkey("overview", openOverview);
+  useAppHotkey("minimize-task", () => {
+    if (onHome && activeTaskId) setTaskMinimized(activeTaskId, true);
+  });
   const now = useNow(AGE_REFRESH_MS);
   useEnvironments();
   useViewedEnvironment(onHome ? activeTaskId : null);
@@ -70,9 +72,8 @@ export function AppSidebar() {
   const envMemory = usePreferencesStore((s) => s.prefs.envMemory);
 
   const workspaces = useMemo(
-    () =>
-      buildSidebar({ workspaces: rawWorkspaces, projects, sessions, terminals, environments }, now),
-    [rawWorkspaces, projects, sessions, terminals, environments, now],
+    () => buildSidebar({ workspaces: rawWorkspaces, projects, sessions, terminals, environments }),
+    [rawWorkspaces, projects, sessions, terminals, environments],
   );
 
   const usage = useMemo(() => {
@@ -115,8 +116,6 @@ export function AppSidebar() {
       activeTaskId={onHome ? (activeTaskId ?? undefined) : undefined}
       overviewActive={onHome && !activeTaskId && homeView === "overview"}
       tasksActive={onHome && !activeTaskId && homeView === "tasks"}
-      onToggleWorkspace={toggleWorkspace}
-      onExpandWorkspace={expandWorkspace}
       onSelectTask={openTask}
       onMinimizeTask={setTaskMinimized}
       onCloseTask={showCloseTask}
@@ -136,21 +135,24 @@ export function AppSidebar() {
       }
       onAddWorkspace={showNewWorkspace}
       onNewTask={() => showNewTask()}
-      onNewTaskInProject={showNewTask}
-      onAddProject={showAddProject}
-      onRemoveProject={showRemoveProject}
-      onEditProject={showEditProject}
-      onHideWorkspace={(id) => setWorkspaceHidden(id, true)}
-      onRemoveWorkspace={showRemoveWorkspace}
-      onRenameWorkspace={(id, name) => void renameWorkspace(id, name)}
-      onWorkspaceLookChange={(id, look) => void setWorkspaceLook(id, look)}
-      onOpenProjectInFinder={(id) => {
-        const path = projects.find((project) => project.id === id)?.path;
-        if (path) void window.api.openInFinder(path);
-      }}
-      onDropProject={async (workspaceId, file) => {
-        const repo = await repoAt(window.api.pathForFile(file));
-        if (repo) showAddProject(workspaceId, repo);
+      projectActions={{
+        onToggleWorkspace: toggleWorkspace,
+        onNewTaskInProject: showNewTask,
+        onAddProject: showAddProject,
+        onRemoveProject: showRemoveProject,
+        onEditProject: showEditProject,
+        onHideWorkspace: (id) => setWorkspaceHidden(id, true),
+        onRemoveWorkspace: showRemoveWorkspace,
+        onRenameWorkspace: (id, name) => void renameWorkspace(id, name),
+        onWorkspaceLookChange: (id, look) => void setWorkspaceLook(id, look),
+        onOpenProjectInFinder: (id) => {
+          const path = projects.find((project) => project.id === id)?.path;
+          if (path) void window.api.openInFinder(path);
+        },
+        onDropProject: async (workspaceId, file) => {
+          const repo = await repoAt(window.api.pathForFile(file));
+          if (repo) showAddProject(workspaceId, repo);
+        },
       }}
     />
   );
