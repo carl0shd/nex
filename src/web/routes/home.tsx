@@ -72,12 +72,12 @@ function Home(): React.JSX.Element {
   const hour = now.getHours() + now.getMinutes() / 60;
   const stripped = stripSessions({ workspaces, projects, sessions });
   const sidebar = useMemo(
-    () => buildSidebar({ workspaces, projects, sessions, terminals }, nowMs),
-    [workspaces, projects, sessions, terminals, nowMs],
+    () => buildSidebar({ workspaces, projects, sessions, terminals }),
+    [workspaces, projects, sessions, terminals],
   );
   const statusItems = useMemo(
-    () => taskStatusItems(sidebar, new Set(requests.map((request) => request.sessionId))),
-    [sidebar, requests],
+    () => taskStatusItems(sidebar, nowMs, new Set(requests.map((request) => request.sessionId))),
+    [sidebar, nowMs, requests],
   );
   const groups = groupByWorkspace(stripped, sidebar);
   const grouped = taskGrouping === "workspace" && groups.length > 1;

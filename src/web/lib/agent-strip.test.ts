@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { SidebarWorkspace } from "@/components/sidebar/types";
 import { dropIndex, groupByWorkspace, moveItem, placeSubset } from "@/lib/agent-strip";
 
-const task = (id: string) => ({ id, title: id, status: "idle" as const, meta: "" });
+const task = (id: string) => ({ id, title: id, status: "idle" as const, openedAt: 0 });
 
 const workspace = (id: string, projects: string[][]): SidebarWorkspace => ({
   id,

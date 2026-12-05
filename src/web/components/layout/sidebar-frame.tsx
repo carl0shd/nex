@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Sidebar } from "@/components/sidebar/sidebar";
 import { SidebarRail } from "@/components/sidebar/sidebar-rail";
+import type { ProjectActions } from "@/components/sidebar/projects-popover";
 import type { SidebarWorkspace } from "@/components/sidebar/types";
-import type { WorkspaceLookChange } from "@/components/sidebar/workspace-header";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { SIDEBAR_WIDTH } from "@/lib/app-chrome";
+import { inboxGroups } from "@/lib/sidebar-model";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings.store";
 
@@ -15,25 +16,14 @@ export function SidebarFrame({
   tasksActive = false,
   creating,
   environments,
-  onToggleWorkspace,
-  onExpandWorkspace,
+  projectActions,
   onSelectTask,
   onMinimizeTask,
   onCloseTask,
   onOverview,
   onTasks,
   onNewTask,
-  onNewTaskInProject,
-  onOpenProjectInFinder,
-  onRemoveProject,
-  onEditProject,
-  onRenameWorkspace,
-  onWorkspaceLookChange,
-  onHideWorkspace,
-  onRemoveWorkspace,
   onAddWorkspace,
-  onAddProject,
-  onDropProject,
 }: {
   workspaces: SidebarWorkspace[];
   activeTaskId?: string;
@@ -41,25 +31,14 @@ export function SidebarFrame({
   tasksActive?: boolean;
   creating?: ReactNode;
   environments?: ReactNode;
-  onToggleWorkspace?: (id: string) => void;
-  onExpandWorkspace?: (id: string) => void;
+  projectActions: ProjectActions;
   onSelectTask?: (id: string) => void;
   onMinimizeTask?: (id: string, minimized: boolean) => void;
   onCloseTask?: (id: string) => void;
   onOverview?: () => void;
   onTasks?: () => void;
   onNewTask?: () => void;
-  onNewTaskInProject?: (projectId: string) => void;
-  onOpenProjectInFinder?: (projectId: string) => void;
-  onRemoveProject?: (projectId: string) => void;
-  onEditProject?: (projectId: string) => void;
-  onRenameWorkspace?: (workspaceId: string, name: string) => void;
-  onWorkspaceLookChange?: (workspaceId: string, look: WorkspaceLookChange) => void;
-  onHideWorkspace?: (workspaceId: string) => void;
-  onRemoveWorkspace?: (workspaceId: string) => void;
   onAddWorkspace?: () => void;
-  onAddProject?: (workspaceId: string) => void;
-  onDropProject?: (workspaceId: string, file: File) => void;
 }) {
   const collapsed = useSettingsStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useSettingsStore((s) => s.toggleSidebar);
@@ -76,10 +55,7 @@ export function SidebarFrame({
   useAppHotkey("sidebar", toggleSidebar);
   useAppHotkey("workspace", addWorkspace);
 
-  const needsYou = workspaces
-    .flatMap((workspace) => workspace.projects)
-    .flatMap((project) => project.tasks)
-    .filter((task) => task.status === "waiting").length;
+  const groups = useMemo(() => inboxGroups(workspaces), [workspaces]);
 
   return (
     <div
@@ -94,9 +70,8 @@ export function SidebarFrame({
     >
       {collapsed ? (
         <SidebarRail
-          workspaces={workspaces}
+          groups={groups}
           activeTaskId={activeTaskId}
-          needsYou={needsYou > 0}
           overviewActive={overviewActive}
           tasksActive={tasksActive}
           onOverview={onOverview}
@@ -104,39 +79,25 @@ export function SidebarFrame({
           onNewTask={onNewTask}
           onAddWorkspace={addWorkspace}
           onSelectTask={onSelectTask}
-          onOpenWorkspace={(id) => {
-            onExpandWorkspace?.(id);
-            toggleSidebar();
-          }}
           className="h-full"
         />
       ) : (
         <Sidebar
           workspaces={workspaces}
+          groups={groups}
           activeTaskId={activeTaskId}
           overviewActive={overviewActive}
           tasksActive={tasksActive}
-          needsYou={needsYou}
           creating={creating}
           environments={environments}
-          onToggleWorkspace={onToggleWorkspace}
+          projectActions={projectActions}
           onSelectTask={onSelectTask}
           onMinimizeTask={onMinimizeTask}
           onCloseTask={onCloseTask}
           onOverview={onOverview}
           onTasks={onTasks}
           onNewTask={onNewTask}
-          onNewTaskInProject={onNewTaskInProject}
-          onOpenProjectInFinder={onOpenProjectInFinder}
-          onRemoveProject={onRemoveProject}
-          onEditProject={onEditProject}
-          onRenameWorkspace={onRenameWorkspace}
-          onWorkspaceLookChange={onWorkspaceLookChange}
-          onHideWorkspace={onHideWorkspace}
-          onRemoveWorkspace={onRemoveWorkspace}
           onAddWorkspace={onAddWorkspace}
-          onAddProject={onAddProject}
-          onDropProject={onDropProject}
           className="h-full"
         />
       )}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { GalleryHorizontalEnd, Globe, Minimize2, X } from "lucide-react";
 import { Orbit } from "@/components/atoms/orbit";
 import { StatusDot } from "@/components/atoms/status-dot";
@@ -12,12 +12,14 @@ const DOT = { running: "green", waiting: "orange", idle: "idle" } as const;
 export function TaskRow({
   task,
   active = false,
+  trailing,
   onClick,
   onMinimize,
   onClose,
 }: {
   task: SidebarTask;
   active?: boolean;
+  trailing?: ReactNode;
   onClick?: () => void;
   onMinimize?: (minimized: boolean) => void;
   onClose?: () => void;
@@ -49,7 +51,7 @@ export function TaskRow({
       <span
         title={task.title}
         className={cn(
-          "truncate text-sm",
+          "flex-1 truncate text-sm",
           active
             ? "text-ink"
             : minimized && !waiting
@@ -61,29 +63,11 @@ export function TaskRow({
       >
         {task.title}
       </span>
-      {minimized && (
-        <span title="Minimized" className="ml-auto flex shrink-0 text-ink-5">
-          <Minimize2 width={11} height={11} strokeWidth={2.25} />
-        </span>
-      )}
-      {task.env === "starting" && <Orbit size="sm" className={cn(!minimized && "ml-auto")} />}
+      {task.env === "starting" && <Orbit size="sm" />}
       {task.env === "down" && (
-        <Globe
-          width={12}
-          height={12}
-          strokeWidth={2}
-          className={cn("shrink-0 text-red", !minimized && "ml-auto")}
-        />
+        <Globe width={12} height={12} strokeWidth={2} className="shrink-0 text-red" />
       )}
-      <span
-        className={cn(
-          "shrink-0 text-2xs",
-          !task.env && !minimized && "ml-auto",
-          waiting ? "text-orange" : "text-ink-4",
-        )}
-      >
-        {task.meta}
-      </span>
+      {trailing}
     </button>
   );
   if (!hasMenu) return row;

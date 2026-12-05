@@ -110,18 +110,31 @@ export function WorkspaceHeader({
                     )
                   }
                   hover={
-                    <button
-                      type="button"
-                      aria-label={`${workspace.name} actions`}
-                      aria-expanded={menuOpen}
-                      onClick={() => setMenuOpen((open) => !open)}
-                      className={cn(
-                        "interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2",
-                        menuOpen && "bg-hover text-ink-2",
+                    <span className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        aria-label={`${workspace.name} actions`}
+                        aria-expanded={menuOpen}
+                        onClick={() => setMenuOpen((open) => !open)}
+                        className={cn(
+                          "interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2",
+                          menuOpen && "bg-hover text-ink-2",
+                        )}
+                      >
+                        <Ellipsis width={12} height={12} strokeWidth={2.25} />
+                      </button>
+                      {onAddProject && (
+                        <button
+                          type="button"
+                          aria-label={`Add a project to ${workspace.name}`}
+                          title="Add a project"
+                          onClick={onAddProject}
+                          className="interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2"
+                        >
+                          <Plus width={12} height={12} strokeWidth={2.25} />
+                        </button>
                       )}
-                    >
-                      <Ellipsis width={12} height={12} strokeWidth={2.25} />
-                    </button>
+                    </span>
                   }
                 />
               }

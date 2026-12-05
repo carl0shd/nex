@@ -1,6 +1,11 @@
 import type { Project, Session, Terminal, TerminalStatus, Workspace } from "@native/db/types";
 import type { TaskEnvState } from "@native/environments/types";
-import type { SidebarTask, SidebarTaskStatus, SidebarWorkspace } from "@/components/sidebar/types";
+import type {
+  InboxGroups,
+  SidebarTask,
+  SidebarTaskStatus,
+  SidebarWorkspace,
+} from "@/components/sidebar/types";
 import { workspaceIcon } from "@/lib/workspace-icons";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 
@@ -38,7 +43,7 @@ export function sidebarEnv(env: TaskEnvState | undefined): SidebarTask["env"] {
   return undefined;
 }
 
-export function buildSidebar(source: SidebarSource, now: number): SidebarWorkspace[] {
+export function buildSidebar(source: SidebarSource): SidebarWorkspace[] {
   const agentStatuses = new Map<string, (TerminalStatus | null)[]>();
   for (const terminal of source.terminals) {
     if (terminal.type !== "agent") continue;
@@ -76,10 +81,7 @@ export function buildSidebar(source: SidebarSource, now: number): SidebarWorkspa
                 status,
                 ...(env ? { env } : {}),
                 ...(session.minimized ? { minimized: true } : {}),
-                meta:
-                  status === "waiting"
-                    ? "needs you"
-                    : shortAge(Date.parse(session.lastOpened), now),
+                openedAt: Date.parse(session.lastOpened) || 0,
               };
             }),
         })),
@@ -106,13 +108,23 @@ export const stripSessions = (
   source: Pick<SidebarSource, "workspaces" | "projects" | "sessions">,
 ) => shownSessions(source).filter((session) => !session.minimized);
 
-export function workspaceSummary(workspace: SidebarWorkspace): string {
-  const tasks = workspace.projects.flatMap((project) => project.tasks);
-  const working = tasks.filter((task) => task.status === "running").length;
-  const waiting = tasks.filter((task) => task.status === "waiting").length;
-  const parts = [working > 0 && `${working} working`, waiting > 0 && `${waiting} needs you`].filter(
-    Boolean,
-  );
-  if (parts.length > 0) return parts.join(" · ");
-  return tasks.length > 0 ? `${tasks.length} idle` : "No tasks";
+export const IDLE_SHOWN = 8;
+
+export function inboxGroups(workspaces: readonly SidebarWorkspace[]): InboxGroups {
+  const tasks = workspaces.flatMap(({ projects, ...workspace }) => {
+    const { id, name, color, image, icon } = workspace;
+    return projects.flatMap((project) =>
+      project.tasks.map((task) => ({
+        ...task,
+        workspace: { id, name, color, image, icon },
+        project: project.name,
+      })),
+    );
+  });
+  const withStatus = (status: SidebarTaskStatus) => tasks.filter((task) => task.status === status);
+  return {
+    waiting: withStatus("waiting"),
+    running: withStatus("running"),
+    idle: withStatus("idle"),
+  };
 }

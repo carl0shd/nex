@@ -1,4 +1,5 @@
 import type { SidebarTaskStatus, SidebarWorkspace } from "@/components/sidebar/types";
+import { shortAge } from "@/lib/sidebar-model";
 
 export interface TaskStatusItem {
   id: string;
@@ -15,6 +16,7 @@ export const byStatus = (a: Pick<TaskStatusItem, "status">, b: Pick<TaskStatusIt
 
 export function taskStatusItems(
   workspaces: readonly SidebarWorkspace[],
+  now: number,
   askingIds: ReadonlySet<string> = new Set(),
 ): TaskStatusItem[] {
   return workspaces
@@ -27,7 +29,7 @@ export function taskStatusItems(
           title: task.title,
           project: project.name,
           status,
-          age: status === "waiting" ? "" : task.meta,
+          age: status === "waiting" ? "" : shortAge(task.openedAt, now),
         };
       }),
     )

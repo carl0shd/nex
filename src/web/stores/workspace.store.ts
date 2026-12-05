@@ -63,7 +63,6 @@ interface WorkspaceStore {
   ) => Promise<void>;
   removeWorkspace: (id: string) => Promise<void>;
   toggleWorkspace: (id: string) => void;
-  expandWorkspace: (id: string) => void;
   selectTask: (id: string) => void;
   openTask: (id: string, insert?: string) => void;
   showOverview: () => void;
@@ -355,7 +354,6 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       const workspace = get().workspaces.find((item) => item.id === id);
       if (workspace) setCollapsed(id, !workspace.collapsed);
     },
-    expandWorkspace: (id) => setCollapsed(id, false),
     selectTask: (id) => {
       setMinimized(id, false);
       set({ activeTaskId: id, homeView: "tasks" });
