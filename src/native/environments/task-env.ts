@@ -3,12 +3,8 @@ import { readFile } from "fs/promises";
 import { totalmem } from "os";
 import { join } from "path";
 import { createTerminalForSession } from "@native/agents/agent-terminal";
-import {
-  onAgentActivity,
-  refreshAgentSystemNote,
-  setAgentEnv,
-  setAgentSystemNote,
-} from "@native/agents/agent-runner";
+import { onAgentActivity, refreshAgentSystemNote } from "@native/agents/agent-runner";
+import { registerSpawnSource } from "@native/agents/spawn-plan";
 import * as projectRepo from "@native/db/repositories/project.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
 import * as settings from "@native/db/repositories/settings.repo";
@@ -273,7 +269,9 @@ function context(sessionId: string): TaskContext | null {
   const session = sessionRepo.getById(sessionId);
   const project = session ? projectRepo.getById(session.projectId) : null;
   const env = project?.environment;
-  if (!session || !project || !env || env.services.length === 0) return null;
+  if (!session || session.kind === "chat" || !project || !env || env.services.length === 0) {
+    return null;
+  }
   return { session, project, env };
 }
 
@@ -880,9 +878,6 @@ export function taskEnvironmentNote(sessionId: string): string | null {
   );
 }
 
-const taskAgentEnv = (sessionId: string) =>
-  taskEnvironmentNote(sessionId) ? agentDockerEnv() : {};
-
 export async function taskEnvironmentSize(_sessionId: string): Promise<number | null> {
   return null;
 }
@@ -1103,8 +1098,10 @@ export async function initTaskEnvironments(): Promise<void> {
   onProxyChange(followProxy);
   onNexAddressesChange(followProxy);
   void startNexDns(log);
-  setAgentSystemNote(taskEnvironmentNote);
-  setAgentEnv(taskAgentEnv);
+  registerSpawnSource("environment", (context) => {
+    const note = taskEnvironmentNote(context.session.id);
+    return note ? { note, env: agentDockerEnv() } : null;
+  });
   onAgentActivity((sessionId, state) => {
     if (state === "running") agentRunning.add(sessionId);
     else agentRunning.delete(sessionId);
