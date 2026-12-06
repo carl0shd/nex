@@ -16,7 +16,7 @@ import {
   type PlaceChoice,
   type PlaceWorkspace,
 } from "@/components/new-task/place-pickers";
-import { SavedAgentTile } from "@/components/sidebar/saved-agent-tile";
+import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import type { WorktreeFile } from "@/lib/composer-pickers";
 import { PERMISSION_LABEL, PERMISSION_MODES } from "@/lib/permission-modes";
 import { taskBranchName } from "@/lib/task-branch";

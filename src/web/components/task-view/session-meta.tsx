@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { Bot, GitBranch } from "lucide-react";
+import { GitBranch } from "lucide-react";
 import type { Workspace } from "@native/db/types";
 import { Monogram } from "@/components/atoms/entity-chip";
+import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { workspaceIcon } from "@/lib/workspace-icons";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 
@@ -18,20 +19,6 @@ function Name({ children }: { children: string }) {
   return (
     <span title={children} className="min-w-0 truncate">
       {children}
-    </span>
-  );
-}
-
-export function AgentMark({ color }: { color: string }) {
-  return (
-    <span className="flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-surface-raised shadow-[inset_0_0_0_1px_var(--line)]">
-      <Bot
-        width={10}
-        height={10}
-        strokeWidth={2}
-        className="text-ink-2"
-        style={color ? { color } : undefined}
-      />
     </span>
   );
 }
@@ -103,14 +90,14 @@ export function ChatMeta({
 }: {
   workspace: Workspace;
   project: string | null;
-  agent: { name: string; color: string } | null;
+  agent: { name: string; icon: string; color: string } | null;
   parent: ParentLink | null;
 }) {
   return (
     <>
       {agent && (
         <>
-          <AgentMark color={agent.color} />
+          <SavedAgentTile icon={agent.icon} color={agent.color} />
           <Name>{agent.name}</Name>
           <Separator>/</Separator>
         </>

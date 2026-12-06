@@ -1,4 +1,10 @@
-import { describeNexTool } from "@/lib/nex-tool-display";
+import {
+  isMemorySkill,
+  MEMORY_SKILL,
+  memoryCommand,
+  type MemoryAction,
+} from "@/lib/memory-tool-display";
+import { describeNexTool, nexPermissionPrompt } from "@/lib/nex-tool-display";
 import type { ToolCall } from "@/lib/transcript";
 
 export type ToolIcon =
@@ -20,7 +26,8 @@ export type ToolIcon =
   | "commit"
   | "plan"
   | "image"
-  | "nex";
+  | "nex"
+  | "memory";
 
 export type ToolTone = "muted" | "red" | "accent";
 
@@ -423,6 +430,19 @@ function planFile(call: ToolCall, display: ToolDisplay): ToolDisplay {
   };
 }
 
+function memoryDisplay(base: ToolDisplay, memory: MemoryAction, failed: boolean): ToolDisplay {
+  return {
+    ...base,
+    icon: "memory",
+    tone: failed ? "red" : "muted",
+    muted: memory.muted && !failed,
+    verb: failed ? memory.failedVerb : memory.verb,
+    runningVerb: memory.runningVerb,
+    target: memory.target,
+    prose: true,
+  };
+}
+
 export function describeTool(call: ToolCall, cwd: string): ToolDisplay {
   return planFile(call, describeCall(call, cwd));
 }
@@ -517,6 +537,15 @@ function describeCall(call: ToolCall, cwd: string): ToolDisplay {
     }
     case "Bash": {
       const command = text(input.command);
+      const memory = memoryCommand(command);
+      if (memory) {
+        display = memoryDisplay(
+          base,
+          memory,
+          failed || /^Exit code [1-9]/.test(result?.text ?? ""),
+        );
+        break;
+      }
       const description = text(input.description);
       const exit = result?.text.match(/^Exit code (\d+)/);
       const stdout = text(data?.stdout);
@@ -731,6 +760,10 @@ function describeCall(call: ToolCall, cwd: string): ToolDisplay {
       break;
     }
     case "Skill":
+      if (isMemorySkill(text(input.skill))) {
+        display = memoryDisplay(base, MEMORY_SKILL, failed);
+        break;
+      }
       display = {
         ...base,
         icon: "skill",
@@ -843,6 +876,8 @@ export function permissionPrompt(
   input: Record<string, unknown>,
   cwd: string,
 ): PermissionPrompt {
+  const nex = nexPermissionPrompt(tool, input, cwd);
+  if (nex) return nex;
   if (tool === "Bash") {
     const command = text(input.command);
     const program = command.trim().split(/\s+/)[0] ?? "";

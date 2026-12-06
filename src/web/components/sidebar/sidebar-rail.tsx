@@ -2,7 +2,7 @@ import { Fragment, type ComponentType, type ReactNode } from "react";
 import { GalleryHorizontalEnd, LayoutGrid, MessageSquarePlus, Plus, SquarePen } from "lucide-react";
 import { StatusDot } from "@/components/atoms/status-dot";
 import GlideMenu from "@/components/primitives/glide-menu";
-import { SavedAgentTile } from "@/components/sidebar/saved-agent-tile";
+import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { cn } from "@/lib/utils";
 import type { SidebarEntry, SidebarSections } from "@/components/sidebar/types";
 import { shortcutLabel } from "@/lib/app-shortcuts";

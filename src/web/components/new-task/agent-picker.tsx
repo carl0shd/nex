@@ -4,7 +4,7 @@ import { AgentLogo, type AgentKind } from "@/components/atoms/agent-logo";
 import { WorkspaceMonogram, type PlaceWorkspace } from "@/components/new-task/place-pickers";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { MenuLabel, MenuSeparator } from "@/components/primitives/menu";
-import { SavedAgentTile } from "@/components/sidebar/saved-agent-tile";
+import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { cn } from "@/lib/utils";
 
 export interface AgentAccount {
@@ -125,7 +125,7 @@ function SavedAgentRow({
         selected && "bg-hover group-hover/glide-menu:bg-transparent",
       )}
     >
-      <SavedAgentTile icon={agent.icon} color={agent.color} />
+      <SavedAgentTile icon={agent.icon} color={agent.color} size={18} />
       <span title={agent.name} className="min-w-0 flex-1 truncate text-ink">
         {agent.name}
       </span>

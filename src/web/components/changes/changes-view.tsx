@@ -68,14 +68,27 @@ function LayoutToggle({
 
 export function ChangesView({
   files,
+  focusPath,
   onAsk,
   onOpenPanel,
 }: {
   files: readonly ChangedFile[];
+  focusPath?: { path: string; request: number } | null;
   onAsk?: (question: string, lines: string, text?: string) => void;
   onOpenPanel?: () => void;
 }) {
   const changes = useChanges(files.slice(0, 1).map((file) => file.path));
+  const [focused, setFocused] = useState<{ path: string; request: number } | null>(null);
+  if (
+    focusPath &&
+    focusPath.request > (focused?.request ?? 0) &&
+    files.some((file) => file.path === focusPath.path)
+  ) {
+    setFocused(focusPath);
+    if (!changes.expanded.includes(focusPath.path)) {
+      changes.setExpanded([...changes.expanded, focusPath.path]);
+    }
+  }
   const sum = totals(files);
   if (files.length === 0) return <NoChanges />;
   return (
@@ -102,6 +115,7 @@ export function ChangesView({
         layout={changes.layout}
         selection={changes.selection}
         onSelectionChange={changes.setSelection}
+        scrollTo={focused?.path ?? null}
         className="min-h-0 flex-1 px-3"
       />
       {changes.label && (

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile } from "fs/promises";
 import { dirname } from "path";
 import type { Session } from "@native/db/types";
+import { sendNexCommand } from "@native/nex-mcp/broadcast";
 import { stringArg } from "@native/nex-mcp/args";
 import type { NexTool, NexToolResult } from "@native/nex-mcp/registry";
 import { appendNote } from "@native/nex-mcp/tool-text";
@@ -13,6 +14,7 @@ const readNotes = (session: Session) => readFile(session.notesPath, "utf8").catc
 async function writeNotes(session: Session, content: string) {
   await mkdir(dirname(session.notesPath), { recursive: true });
   await writeFile(session.notesPath, content, "utf8");
+  sendNexCommand({ type: "notes-changed", sessionId: session.id });
 }
 
 const textInput = {

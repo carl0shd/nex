@@ -230,7 +230,11 @@ function ExpandedSession({
     <ChatMeta
       workspace={place.workspace}
       project={place.project?.name ?? null}
-      agent={savedAgent ? { name: savedAgent.name, color: savedAgent.color } : null}
+      agent={
+        savedAgent
+          ? { name: savedAgent.name, icon: savedAgent.icon, color: savedAgent.color }
+          : null
+      }
       parent={parent}
     />
   ) : (

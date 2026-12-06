@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   Ban,
+  Brain,
   CircleHelp,
   Cpu,
   Eye,
@@ -116,6 +117,7 @@ const ICONS: Record<ToolIcon, BlockIcon> = {
   plan: MapIcon,
   image: ImageIcon,
   nex: NexBlockIcon,
+  memory: Brain,
 };
 
 const TODO_STATE: Record<TodoStatus, TodoState> = {

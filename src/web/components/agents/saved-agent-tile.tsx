@@ -1,10 +1,11 @@
 import { AGENT_ICONS, agentColor, agentIconName } from "@/lib/agent-looks";
 import { cn } from "@/lib/utils";
 
-type TileSize = 16 | 22 | 30;
+type TileSize = 16 | 18 | 22 | 30;
 
 const SIZE: Record<TileSize, { tile: string; glyph: number }> = {
   16: { tile: "size-4 rounded-[4px]", glyph: 10 },
+  18: { tile: "size-[18px] rounded-[5px]", glyph: 11 },
   22: { tile: "size-[22px] rounded-chip", glyph: 13 },
   30: { tile: "size-[30px] rounded-[9px]", glyph: 16 },
 };

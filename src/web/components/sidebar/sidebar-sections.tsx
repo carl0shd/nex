@@ -4,7 +4,7 @@ import { Expand } from "@/components/atoms/expand";
 import { Monogram } from "@/components/atoms/entity-chip";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { AgentRow } from "@/components/sidebar/agent-row";
-import { SavedAgentTile } from "@/components/sidebar/saved-agent-tile";
+import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { SectionLabel } from "@/components/sidebar/section-label";
 import { TaskRow } from "@/components/sidebar/task-row";
 import type {

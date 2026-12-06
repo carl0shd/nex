@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { isViewing, quietPlacement } from "@/components/nex/nex-reaction";
+import { reloadSessionNotes } from "@/lib/session-notes";
 import { URGENT_TOAST_MS, notify } from "@/lib/notify";
 import { sessionPlace } from "@/lib/session-place";
 import { shownSessions } from "@/lib/sidebar-model";
@@ -76,6 +77,9 @@ function react(command: NexCommand) {
       break;
     case "notify":
       alert(command.sessionId, command.message);
+      break;
+    case "notes-changed":
+      reloadSessionNotes(command.sessionId);
       break;
   }
 }

@@ -26,10 +26,12 @@ function sourceOf(command: RawCommand, cwd: string): CommandSource {
   return "skill";
 }
 
+const isMemoryPluginCommand = (name: string) => /^kioku(?::|$)/.test(name);
+
 export function toAgentCommands(raw: unknown, cwd: string): AgentCommand[] {
   if (!Array.isArray(raw)) return [];
   return (raw as RawCommand[])
-    .filter((command) => command.name)
+    .filter((command) => command.name && !isMemoryPluginCommand(String(command.name)))
     .map((command) => ({
       name: String(command.name),
       description: command.description ?? "",

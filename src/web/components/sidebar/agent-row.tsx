@@ -4,7 +4,7 @@ import { HoverSwap } from "@/components/atoms/hover-swap";
 import { StatusDot } from "@/components/atoms/status-dot";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { Menu, MenuItem, MenuSeparator } from "@/components/primitives/menu";
-import { SavedAgentTile } from "@/components/sidebar/saved-agent-tile";
+import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { SidebarAction } from "@/components/sidebar/section-label";
 import type { SidebarAgent } from "@/components/sidebar/types";
 
@@ -48,7 +48,7 @@ export function AgentRow({
             title={`New chat with ${agent.name}`}
             className="interactive press-wide flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2.5 pl-2 text-left select-none"
           >
-            <SavedAgentTile icon={agent.icon} color={agent.color} />
+            <SavedAgentTile icon={agent.icon} color={agent.color} size={18} />
             <span title={agent.name} className="truncate text-sm text-ink-2">
               {agent.name}
             </span>

@@ -36,7 +36,7 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
   { id: "previous", label: "Previous task", hotkey: "Mod+ArrowLeft", yieldsToText: true },
   { id: "focus", label: "Open task in focus", hotkey: "Mod+Enter" },
   { id: "tasks", label: "Jump to task 1–9", hotkey: "Mod+1", through: "9" },
-  { id: "views", label: "Agent · Changes · Notes · Shell", hotkey: "Control+1", through: "4" },
+  { id: "views", label: "Switch tabs", hotkey: "Control+1", through: "4" },
   { id: "dictate", label: "Dictate", hotkey: "Alt+Space" },
   { id: "usage", label: "Usage", hotkey: "Mod+U" },
   { id: "workspace", label: "Add workspace", hotkey: "Mod+Shift+N" },
