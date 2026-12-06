@@ -1,9 +1,26 @@
-import type { Agent, AgentAccount, Project, Session, Terminal, Workspace } from "@native/db/types";
+import type {
+  Agent,
+  AgentAccount,
+  AgentSchedule,
+  Project,
+  SavedAgent,
+  Session,
+  Terminal,
+  Workspace,
+} from "@native/db/types";
 import type { PermissionRequest } from "@native/agents/permissions";
 import type { TaskEnvService, TaskEnvState, EnvironmentStatus } from "@native/environments/types";
 import type { UsageSummary, UsageTotals } from "@native/usage/types";
 import { TESTED_CLAUDE_VERSION } from "@/lib/claude-version";
-import { APPLE_PAY, CART_TOTALS, ONBOARDING_EMAILS, RATE_LIMIT } from "@/demo/demo-transcripts";
+import {
+  API_VERSIONING,
+  APPLE_PAY,
+  CART_TOTALS,
+  LAUNCH_POST,
+  ONBOARDING_EMAILS,
+  RATE_LIMIT,
+  RELEASE_NOTES,
+} from "@/demo/demo-transcripts";
 
 type NexAPI = Window["api"];
 
@@ -24,10 +41,15 @@ const workspace: Workspace = {
   createdAt: iso(60 * 24 * 30),
 };
 
-const project = (id: string, name: string, sortOrder: number): Project => ({
+const project = (
+  id: string,
+  name: string,
+  sortOrder: number,
+  kind: Project["kind"] = "code",
+): Project => ({
   id,
   workspaceId: workspace.id,
-  kind: "code",
+  kind,
   name,
   path: `/demo/${name}`,
   branchPrefix: "",
@@ -41,7 +63,11 @@ const project = (id: string, name: string, sortOrder: number): Project => ({
   createdAt: iso(60 * 24 * 30),
 });
 
-const projects = [project("p-store", "storefront", 0), project("p-api", "api", 1)];
+const projects = [
+  project("p-store", "storefront", 0),
+  project("p-api", "api", 1),
+  project("p-general", "general", 2, "general"),
+];
 
 const session = (
   id: string,
@@ -86,11 +112,36 @@ const session = (
   archivedAt: null,
 });
 
-const sessions = [
+const chat = (
+  id: string,
+  projectId: string,
+  title: string,
+  minutesAgo: number,
+  sortOrder: number,
+  savedAgentId: string | null = null,
+): Session => ({
+  ...session(id, projectId, title, "", minutesAgo, sortOrder),
+  kind: "chat",
+  name: `chat-${id}`,
+  baseBranch: "",
+  worktreePath: `/demo/chats/${id}`,
+  envSlug: "",
+  envOff: true,
+  savedAgentId,
+});
+
+const tasks = [
   session("s-pay", "p-store", "Add Apple Pay to checkout", "apple-pay", 14, 0),
   session("s-cart", "p-store", "Fix the flaky cart totals test", "cart-totals", 26, 1),
   session("s-rate", "p-api", "Rate limit the public API", "rate-limit", 58, 2),
   session("s-mail", "p-api", "Welcome email on sign up", "welcome-email", 95, 3),
+];
+
+const sessions = [
+  ...tasks,
+  chat("c-version", "p-api", "How to version the public API", 38, 4),
+  chat("c-launch", "p-general", "Launch post for the new checkout", 69, 5),
+  chat("c-release", "p-general", "Release notes for v2.3", 178, 6, "ag-release"),
 ];
 
 const terminal = (sessionId: string, status: Terminal["status"]): Terminal => ({
@@ -115,6 +166,9 @@ const terminals = [
   terminal("s-cart", "waiting"),
   terminal("s-rate", "idle"),
   terminal("s-mail", "idle"),
+  terminal("c-version", "idle"),
+  terminal("c-launch", "idle"),
+  terminal("c-release", "idle"),
 ];
 
 const transcripts: Record<string, unknown[]> = {
@@ -122,7 +176,87 @@ const transcripts: Record<string, unknown[]> = {
   "t-s-cart": CART_TOTALS,
   "t-s-rate": RATE_LIMIT,
   "t-s-mail": ONBOARDING_EMAILS,
+  "t-c-version": API_VERSIONING,
+  "t-c-launch": LAUNCH_POST,
+  "t-c-release": RELEASE_NOTES,
 };
+
+const savedAgent = (
+  id: string,
+  name: string,
+  icon: string,
+  color: string,
+  instructions: string,
+  sortOrder: number,
+): SavedAgent => ({
+  id,
+  workspaceId: workspace.id,
+  name,
+  icon,
+  color,
+  instructions,
+  model: "",
+  effort: "",
+  mode: "",
+  mcpServers: null,
+  projectId: null,
+  accountId: null,
+  sortOrder,
+  createdAt: iso(60 * 24 * 7),
+  updatedAt: iso(60 * 24 * 7),
+});
+
+const savedAgents = [
+  savedAgent(
+    "ag-qa",
+    "Daily QA",
+    "flask",
+    "var(--blue)",
+    "Open the storefront, run through checkout and report anything broken.",
+    0,
+  ),
+  savedAgent(
+    "ag-release",
+    "Release notes",
+    "rocket",
+    "var(--violet)",
+    "Write release notes from the commits since the last tag.",
+    1,
+  ),
+  savedAgent(
+    "ag-deps",
+    "Dependency watch",
+    "leaf",
+    "var(--green)",
+    "Check for security updates in our dependencies and open a task when one matters.",
+    2,
+  ),
+];
+
+const nextAt = (hours: number) => new Date(now + hours * 3_600_000).toISOString();
+
+const schedules: AgentSchedule[] = [
+  {
+    id: "sch-qa",
+    agentId: "ag-qa",
+    kind: "schedule",
+    rule: { type: "weekly", weekdays: [1, 2, 3, 4, 5], time: "09:00" },
+    prompt: "Run the morning checkout pass.",
+    nextRunAt: nextAt(15),
+    lastRunAt: iso(60 * 9),
+    enabled: true,
+  },
+  {
+    id: "sch-deps",
+    agentId: "ag-deps",
+    kind: "interval",
+    rule: { type: "every", minutes: 360 },
+    prompt: "Check for security updates.",
+    nextRunAt: nextAt(4),
+    lastRunAt: iso(120),
+    enabled: true,
+  },
+];
 
 const agent: Agent = {
   id: "a-claude",
@@ -244,7 +378,7 @@ const envState = (sessionId: string, projectId: string, slug: string): TaskEnvSt
   readyMs: 18_400,
 });
 
-const taskEnvironments = sessions.map((item) => envState(item.id, item.projectId, item.envSlug));
+const taskEnvironments = tasks.map((item) => envState(item.id, item.projectId, item.envSlug));
 
 const environmentStatus: EnvironmentStatus = {
   supported: true,
@@ -297,7 +431,7 @@ const usageSummary: UsageSummary = {
     projectName: projects.find((entry) => entry.id === item.projectId)?.name ?? "",
     workspaceColor: workspace.color,
     status: item.status,
-    totals: totals([12.6, 8.9, 6.3, 3.6][index] ?? 0),
+    totals: totals([12.6, 8.9, 6.3, 3.6, 1.4, 0.6, 2.1][index] ?? 0),
   })),
   accounts: [
     {
@@ -386,8 +520,8 @@ const overrides: Partial<NexAPI> = {
   getTaskEnvironmentSize: async () => null,
   getEnvironmentCheck: async () => null,
   getProjectEnvironment: async () => null,
-  getSavedAgents: async () => [],
-  getAgentSchedules: async () => [],
+  getSavedAgents: async () => savedAgents,
+  getAgentSchedules: async () => schedules,
   getArchivedSessions: async () => [],
   getMemoryStatus: async () => ({
     state: "off",

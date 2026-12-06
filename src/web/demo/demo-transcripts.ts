@@ -202,3 +202,41 @@ export const ONBOARDING_EMAILS = [
     72,
   ),
 ];
+
+export const API_VERSIONING = [
+  user("How should we version the public API before the mobile app ships?", 40),
+  tool("av-grep", "Grep", { pattern: "app.use\\(", path: "/demo/api/src" }, 39),
+  result("av-grep", "src/server.ts:18\nsrc/server.ts:24", { numFiles: 1 }, 39),
+  say(
+    "Put the version in the path (`/v1/…`) and keep it there for breaking changes only. The mobile app pins a version, so you can change `/v2` later without breaking installs that never update.\n\nFor additive changes, new fields and new endpoints, stay on `/v1`. I'd also return an `API-Version` header so support can see what a client used.",
+    38,
+  ),
+];
+
+export const LAUNCH_POST = [
+  user("Draft a short launch post for the new checkout, friendly, under 120 words.", 70),
+  say(
+    "**Checkout, now one tap faster**\n\nPaying on Acme just got quicker. On iPhone and Mac you can now check out with Apple Pay: no card number, no typing, just a glance or a touch. Your cart totals are also exact to the cent, every time.\n\nThe card form is still there if you prefer it. Try it on your next order and tell us how it feels.",
+    69,
+  ),
+];
+
+export const RELEASE_NOTES = [
+  user("Write the release notes for everything merged since the last tag.", 180),
+  tool(
+    "rn-log",
+    "Bash",
+    { command: "git log v2.2.0..HEAD --oneline", description: "List commits since the last tag" },
+    179,
+  ),
+  result(
+    "rn-log",
+    "a1c9f2e feat: apple pay in checkout\n7d3b0aa fix: cart totals in cents\n4e8c1d9 feat: rate limit the public api",
+    {},
+    179,
+  ),
+  say(
+    "**What's new**\n\n- Apple Pay at checkout, with the card form as a fallback.\n- The public API now limits each key to 100 requests a minute.\n\n**Fixes**\n\n- Cart totals are exact to the cent.",
+    178,
+  ),
+];
