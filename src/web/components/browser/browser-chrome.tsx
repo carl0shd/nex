@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Camera,
   Ellipsis,
+  Globe,
   Hand,
   Lock,
   Maximize2,
@@ -17,6 +18,7 @@ import { IconButton } from "@/components/atoms/icon-button";
 import { Orbit } from "@/components/atoms/orbit";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { BrowserMenu, type BrowserMenuProps } from "@/components/browser/browser-menu";
+import { splitUrl } from "@/components/browser/address";
 import { cn } from "@/lib/utils";
 
 export interface BrowserTab {
@@ -24,19 +26,29 @@ export interface BrowserTab {
   title: string;
 }
 
-function ChromeButton({
+export function ChromeButton({
   label,
   pressed = false,
+  disabled = false,
   onClick,
   children,
 }: {
   label: string;
   pressed?: boolean;
+  disabled?: boolean;
   onClick?: () => void;
   children: ReactNode;
 }) {
   return (
-    <IconButton size="sm" aria-label={label} pressed={pressed} onClick={onClick}>
+    <IconButton
+      size="sm"
+      aria-label={label}
+      title={label}
+      pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+      className="disabled:pointer-events-none disabled:opacity-40"
+    >
       {children}
     </IconButton>
   );
@@ -127,50 +139,85 @@ export function BrowserTabs({
   );
 }
 
-function splitUrl(url: string) {
-  try {
-    const parsed = new URL(url);
-    return { host: parsed.host, rest: `${parsed.pathname}${parsed.search}${parsed.hash}` };
-  } catch {
-    return { host: url, rest: "" };
-  }
-}
-
 export function AddressBar({
   url,
   onNavigate,
   onBack,
   onForward,
   onReload,
-  picking,
+  onStop,
+  canGoBack = true,
+  canGoForward = true,
+  loading = false,
+  picking = false,
   onTogglePicker,
   onScreenshot,
+  trailing,
 }: {
   url: string;
   onNavigate?: (url: string) => void;
   onBack?: () => void;
   onForward?: () => void;
   onReload?: () => void;
-  picking: boolean;
+  onStop?: () => void;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  loading?: boolean;
+  picking?: boolean;
   onTogglePicker?: () => void;
   onScreenshot?: () => void;
+  trailing?: ReactNode;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const { host, rest } = splitUrl(url);
+  const [draft, setDraft] = useState<string | null>(url ? null : "");
+  const [shownUrl, setShownUrl] = useState(url);
+  if (url !== shownUrl) {
+    setShownUrl(url);
+    setDraft(url ? null : "");
+  }
+  const { host, rest, secure } = splitUrl(url);
+  const editing = draft !== null;
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 px-2">
-      <ChromeButton label="Back" onClick={onBack}>
+      <ChromeButton label="Back" disabled={!canGoBack} onClick={onBack}>
         <ArrowLeft width={13} height={13} strokeWidth={2} />
       </ChromeButton>
-      <ChromeButton label="Forward" onClick={onForward}>
+      <ChromeButton label="Forward" disabled={!canGoForward} onClick={onForward}>
         <ArrowRight width={13} height={13} strokeWidth={2} />
       </ChromeButton>
-      <ChromeButton label="Reload" onClick={onReload}>
-        <RotateCw width={13} height={13} strokeWidth={2} />
-      </ChromeButton>
-      <label className="interactive flex h-[30px] min-w-0 flex-1 cursor-text items-center gap-2 rounded-control bg-field px-3 font-mono text-2xs shadow-[inset_0_0_0_1px_var(--line-chip)] focus-within:shadow-focus">
-        <Lock width={11} height={11} strokeWidth={2} className="shrink-0 text-ink-4" />
-        {draft === null ? (
+      {loading && onStop ? (
+        <ChromeButton label="Stop" onClick={onStop}>
+          <X width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      ) : (
+        <ChromeButton label="Reload" disabled={!url} onClick={onReload}>
+          <RotateCw width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      )}
+      <label className="interactive flex h-[30px] min-w-0 flex-1 cursor-text items-center gap-2 rounded-control bg-field px-3 text-2xs shadow-[inset_0_0_0_1px_var(--line-chip)] focus-within:shadow-focus">
+        {secure ? (
+          <Lock width={11} height={11} strokeWidth={2} className="shrink-0 text-ink-4" />
+        ) : (
+          <Globe width={11} height={11} strokeWidth={2} className="shrink-0 text-ink-4" />
+        )}
+        {editing ? (
+          <input
+            autoFocus={Boolean(url)}
+            aria-label="Address"
+            placeholder="Search or type an address"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            onBlur={() => url && setDraft(null)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && draft.trim()) {
+                onNavigate?.(draft);
+                setDraft(null);
+              }
+              if (event.key === "Escape" && url) setDraft(null);
+            }}
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none select-text placeholder:text-ink-4"
+          />
+        ) : (
           <button
             type="button"
             onClick={() => setDraft(url)}
@@ -179,30 +226,19 @@ export function AddressBar({
             <span className="text-ink">{host}</span>
             <span className="text-ink-4">{rest}</span>
           </button>
-        ) : (
-          <input
-            autoFocus
-            aria-label="Address"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={() => setDraft(null)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                onNavigate?.(draft);
-                setDraft(null);
-              }
-              if (event.key === "Escape") setDraft(null);
-            }}
-            className="min-w-0 flex-1 bg-transparent text-ink outline-none"
-          />
         )}
       </label>
-      <ChromeButton label="Pick an element" pressed={picking} onClick={onTogglePicker}>
-        <MousePointer2 width={13} height={13} strokeWidth={2} />
-      </ChromeButton>
-      <ChromeButton label="Screenshot" onClick={onScreenshot}>
-        <Camera width={13} height={13} strokeWidth={2} />
-      </ChromeButton>
+      {onTogglePicker && (
+        <ChromeButton label="Pick an element" pressed={picking} onClick={onTogglePicker}>
+          <MousePointer2 width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      )}
+      {onScreenshot && (
+        <ChromeButton label="Screenshot" onClick={onScreenshot}>
+          <Camera width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      )}
+      {trailing}
     </div>
   );
 }
