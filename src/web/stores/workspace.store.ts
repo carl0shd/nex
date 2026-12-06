@@ -169,12 +169,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     const isNew = !get().sessions.some((session) => session.id === change.session.id);
     addSession(change.session, change.terminals);
     void knowProject(change.session.projectId);
-    if (!isNew) return;
-    void window.api
-      .agentStates()
-      .then((states) =>
-        get().setAgentRunning(change.session.id, states[change.session.id] === "running"),
-      );
+    if (isNew) void syncRunning(change.session.id);
+  };
+
+  const syncRunning = async (sessionId: string) => {
+    const states = await window.api.agentStates();
+    get().setAgentRunning(sessionId, states[sessionId] === "running");
   };
 
   const leaveFocusFor = (id: string) => {
@@ -332,6 +332,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       const session = await window.api.startChat(input);
       addSession(session, await window.api.getTerminalsBySession(session.id));
       await knowProject(session.projectId);
+      void syncRunning(session.id);
       set({
         activeTaskId: session.id,
         homeView: "tasks",
