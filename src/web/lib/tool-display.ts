@@ -1,3 +1,4 @@
+import { describeNexTool } from "@/lib/nex-tool-display";
 import type { ToolCall } from "@/lib/transcript";
 
 export type ToolIcon =
@@ -18,7 +19,8 @@ export type ToolIcon =
   | "denied"
   | "commit"
   | "plan"
-  | "image";
+  | "image"
+  | "nex";
 
 export type ToolTone = "muted" | "red" | "accent";
 
@@ -426,6 +428,10 @@ export function describeTool(call: ToolCall, cwd: string): ToolDisplay {
 }
 
 function describeCall(call: ToolCall, cwd: string): ToolDisplay {
+  if (call.name.startsWith("mcp__nex__")) {
+    const nex = describeNexTool(call, cwd);
+    if (nex) return nex;
+  }
   const { name, input, result } = call;
   const data = result?.data ?? null;
   const failed = Boolean(result?.isError);

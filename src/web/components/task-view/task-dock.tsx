@@ -3,9 +3,10 @@ import { Globe, Maximize2, Minimize2, X } from "lucide-react";
 import { IconButton } from "@/components/atoms/icon-button";
 import { Tabs } from "@/components/atoms/tabs";
 import { DiffStat } from "@/components/task/task-tab-bar";
+import type { DockTab } from "@/lib/dock";
 import { cn } from "@/lib/utils";
 
-export type DockTab = "changes" | "browser" | "shell" | "notes";
+export type { DockTab } from "@/lib/dock";
 
 export function TaskDock({
   tab,

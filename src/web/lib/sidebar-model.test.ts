@@ -161,6 +161,24 @@ describe("shownSessions", () => {
     expect(stripSessions(source).map((item) => item.id)).toEqual(["s1"]);
   });
 
+  it("counts chats of a workspace's hidden general project", () => {
+    const general = [
+      project({ id: "g1", kind: "general" }),
+      project({ id: "g2", workspaceId: "w2", kind: "general" }),
+    ];
+    const chats = [
+      ...source.sessions,
+      session({ id: "c1", projectId: "g1", kind: "chat" }),
+      session({ id: "c2", projectId: "g2", kind: "chat" }),
+    ];
+    const shown = shownSessions({ ...source, generalProjects: general, sessions: chats });
+    expect(shown.map((item) => item.id)).toEqual(["s1", "s2", "c1"]);
+    expect(shownSessions({ ...source, sessions: chats }).map((item) => item.id)).toEqual([
+      "s1",
+      "s2",
+    ]);
+  });
+
   it("marks minimized tasks in the sidebar", () => {
     const tasks = buildSidebar({ ...source, terminals: [] })[0].projects[0].tasks;
     expect(tasks.map((task) => task.minimized)).toEqual([undefined, true]);

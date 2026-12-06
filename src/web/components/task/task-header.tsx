@@ -5,6 +5,7 @@ import {
   Ellipsis,
   FolderOpen,
   GitBranch,
+  Maximize2,
   Minus,
   PenLine,
   SquareTerminal,
@@ -31,6 +32,7 @@ export interface TaskActions {
   openInEditor?: OpenWithAction;
   openInTerminal?: OpenWithAction;
   onCopyBranch?: () => void;
+  onExpand?: () => void;
   onMinimize?: () => void;
   onClose?: () => void;
 }
@@ -99,6 +101,11 @@ export function TaskHeader({
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <StatusPill tone={PILL[status].tone}>{PILL[status].label}</StatusPill>
         <span className="w-1.5" />
+        {actions.onExpand && (
+          <IconButton aria-label="Open in focus" title="Open in focus" onClick={actions.onExpand}>
+            <Maximize2 width={14} height={14} strokeWidth={2} />
+          </IconButton>
+        )}
         {actions.onMinimize && (
           <IconButton aria-label="Minimize" title="Minimize" onClick={actions.onMinimize}>
             <Minus width={15} height={15} strokeWidth={2} />

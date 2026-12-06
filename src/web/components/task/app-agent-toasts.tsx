@@ -15,6 +15,7 @@ import { parseWorktreePatch } from "@/lib/worktree-changes";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
+import { sessionPlace } from "@/lib/session-place";
 import { shownSessions } from "@/lib/sidebar-model";
 
 const needsYouId = (requestId: string) => `needs-you:${requestId}`;
@@ -22,14 +23,15 @@ const doneId = (sessionId: string) => `done:${sessionId}`;
 const stoppedId = (sessionId: string) => `stopped:${sessionId}`;
 
 function taskOf(sessionId: string): (ToastTask & { baseBranch: string }) | null {
-  const { sessions, projects, workspaces } = useWorkspaceStore.getState();
-  const session = shownSessions({ workspaces, projects, sessions }).find(
+  const { sessions, projects, generalProjects, workspaces } = useWorkspaceStore.getState();
+  const session = shownSessions({ workspaces, projects, generalProjects, sessions }).find(
     (item) => item.id === sessionId,
   );
-  if (!session) return null;
+  const place = session && sessionPlace(session, { workspaces, projects, generalProjects });
+  if (!session || !place) return null;
   return {
     title: session.title || session.name,
-    project: projects.find((item) => item.id === session.projectId)?.name ?? "",
+    project: place.project?.name ?? place.workspace.name,
     branch: session.branch,
     worktreePath: session.worktreePath,
     baseBranch: session.baseBranch,

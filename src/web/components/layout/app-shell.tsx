@@ -1,4 +1,7 @@
 import { AppCommandPalette } from "@/components/command/app-command-palette";
+import { AppNexCommands } from "@/components/nex/app-nex-commands";
+import { AppMemory } from "@/components/memory/app-memory";
+import { AppAgents } from "@/components/agents/app-agents";
 import { AppAgentToasts } from "@/components/task/app-agent-toasts";
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
@@ -76,6 +79,9 @@ function AppShell(): React.JSX.Element {
       <AppRemoveWorkspace />
       <AppCloseTask />
       <AppCommandPalette />
+      <AppNexCommands />
+      <AppMemory />
+      <AppAgents />
       <AppAgentToasts />
       <Toaster />
       <AppFirstRunCard />

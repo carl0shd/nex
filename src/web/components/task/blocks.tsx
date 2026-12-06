@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { LogoTile } from "@/components/atoms/logo-tile";
+import { NexLogo } from "@/components/atoms/nex-logo";
 import { Shimmer } from "@/components/atoms/shimmer";
 import { Spinner } from "@/components/atoms/spinner";
 import { StatusDot } from "@/components/atoms/status-dot";
@@ -12,6 +13,10 @@ import { cn } from "@/lib/utils";
 
 export type BlockIcon = ComponentType<{ width?: number; height?: number; strokeWidth?: number }>;
 type Tone = "muted" | "green" | "red" | "orange" | "accent";
+
+export function NexBlockIcon({ height = 13 }: { width?: number; height?: number }) {
+  return <NexLogo height={height} />;
+}
 
 const ICON_TONE: Record<Tone, string> = {
   muted: "text-ink-3",

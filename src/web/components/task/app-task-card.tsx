@@ -30,6 +30,8 @@ import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { appShortName } from "@/components/settings/settings-values";
 import { workspaceIcon } from "@/lib/workspace-icons";
+import { sessionPlace } from "@/lib/session-place";
+import { cn } from "@/lib/utils";
 
 const MIN_CARD_WIDTH = 600;
 
@@ -45,14 +47,21 @@ const STATUS: Record<"idle" | "running" | "waiting", TaskStatus> = {
   waiting: "waiting",
 };
 
-export function AppTaskCard({ sessionId }: { sessionId: string }) {
+export function AppTaskCard({
+  sessionId,
+  layout = "strip",
+}: {
+  sessionId: string;
+  layout?: "strip" | "fill";
+}) {
   const session = useWorkspaceStore((s) => s.sessions.find((item) => item.id === sessionId));
-  const project = useWorkspaceStore((s) =>
-    s.projects.find((item) => item.id === session?.projectId),
+  const place = useWorkspaceStore(
+    useShallow((s) => {
+      const found = session && sessionPlace(session, s);
+      return { project: found?.project ?? null, workspace: found?.workspace ?? null };
+    }),
   );
-  const workspace = useWorkspaceStore((s) =>
-    s.workspaces.find((item) => item.id === project?.workspaceId),
-  );
+  const { project, workspace } = place;
   const agent = useWorkspaceStore((s) =>
     s.terminals.find((item) => item.sessionId === sessionId && item.type === "agent"),
   );
@@ -77,6 +86,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   const editProject = useAddProjectStore((s) => s.edit);
   const showCloseTask = useCloseTaskStore((s) => s.show);
   const setTaskMinimized = useWorkspaceStore((s) => s.setTaskMinimized);
+  const openFocus = useWorkspaceStore((s) => s.openFocus);
   const chosenView = useWorkspaceStore((s) => s.taskViews[sessionId] ?? "agent");
   const setTaskView = useWorkspaceStore((s) => s.setTaskView);
   const consumeReplyFocus = useWorkspaceStore((s) => s.consumeReplyFocus);
@@ -138,7 +148,8 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
     [backgroundCommands, agentTasks],
   );
 
-  if (!session || !project || !workspace) return null;
+  if (!session || !workspace) return null;
+  const quickCommands = project?.quickCommands ?? [];
 
   const openLogs = (service?: string) =>
     void openEnvironmentLogs(sessionId, service).then((id) => {
@@ -155,22 +166,26 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
 
   return (
     <div
-      className="relative flex h-full"
+      className={cn("relative flex h-full", layout === "fill" && "min-w-0 flex-1")}
       onPointerDownCapture={() => selectTask(sessionId)}
       onClick={view === "agent" ? focusReplyOnEmptyClick : undefined}
     >
       <TaskCard
         state={status === "waiting" ? "waiting" : focused ? "focused" : "rest"}
-        className="h-full"
+        className={cn("h-full", layout === "fill" && "w-full")}
         ref={taskRef}
-        style={{
-          width: Math.max(MIN_CARD_WIDTH, session.width),
-          maxWidth: stripCardMaxWidth(MIN_CARD_WIDTH),
-        }}
+        style={
+          layout === "fill"
+            ? undefined
+            : {
+                width: Math.max(MIN_CARD_WIDTH, session.width),
+                maxWidth: stripCardMaxWidth(MIN_CARD_WIDTH),
+              }
+        }
       >
         <TaskHeader
           title={session.title || session.name}
-          project={project.name}
+          project={project?.name ?? workspace.name}
           branch={session.branch || "no branch"}
           workspace={{
             name: workspace.name,
@@ -193,6 +208,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
               void navigator.clipboard.writeText(session.branch);
               notifyCompact({ tone: "green", title: "Branch name copied" });
             },
+            onExpand: () => openFocus(sessionId),
             onMinimize: () => setTaskMinimized(sessionId, true),
             onClose: () => showCloseTask(sessionId),
           }}
@@ -210,7 +226,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             <>
               <AppEnvButton sessionId={sessionId} onLogs={openLogs} />
               <QuickCommandChips
-                commands={project.quickCommands.map((command) => {
+                commands={quickCommands.map((command) => {
                   const shell = shells.find((item) => item.name === command.name);
                   const runtime = shell && runtimes[shell.id];
                   return {
@@ -233,9 +249,9 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
                   const shell = shells.find((item) => item.name === name);
                   if (shell) void closeTerminal(shell.id);
                 }}
-                onEdit={() => editProject(project.id)}
+                onEdit={project ? () => editProject(project.id) : undefined}
                 onRun={(name) => {
-                  const command = project.quickCommands.find((item) => item.name === name);
+                  const command = quickCommands.find((item) => item.name === name);
                   if (!command) return;
                   void runQuickCommand(sessionId, command).then((id) => {
                     setShellFocus(id);
@@ -311,21 +327,23 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
         )}
         {view === "shell" && <AppTaskShell sessionId={sessionId} focusId={shellFocus} />}
       </TaskCard>
-      <ResizeHandle
-        width={Math.max(MIN_CARD_WIDTH, session.width)}
-        min={MIN_CARD_WIDTH}
-        measure={() => {
-          const task = taskRef.current;
-          if (!task) return { width: session.width, max: MIN_CARD_WIDTH };
-          const max = parseFloat(getComputedStyle(task).maxWidth);
-          return { width: task.offsetWidth, max: Number.isFinite(max) ? max : Infinity };
-        }}
-        onResize={(width) => {
-          if (taskRef.current) taskRef.current.style.width = `${width}px`;
-        }}
-        onCommit={(width) => setTaskWidth(sessionId, width)}
-        className="absolute inset-y-6 -right-2.5 w-2.5"
-      />
+      {layout === "strip" && (
+        <ResizeHandle
+          width={Math.max(MIN_CARD_WIDTH, session.width)}
+          min={MIN_CARD_WIDTH}
+          measure={() => {
+            const task = taskRef.current;
+            if (!task) return { width: session.width, max: MIN_CARD_WIDTH };
+            const max = parseFloat(getComputedStyle(task).maxWidth);
+            return { width: task.offsetWidth, max: Number.isFinite(max) ? max : Infinity };
+          }}
+          onResize={(width) => {
+            if (taskRef.current) taskRef.current.style.width = `${width}px`;
+          }}
+          onCommit={(width) => setTaskWidth(sessionId, width)}
+          className="absolute inset-y-6 -right-2.5 w-2.5"
+        />
+      )}
     </div>
   );
 }

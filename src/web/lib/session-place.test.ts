@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vite-plus/test";
+import type { Project, Session, Workspace } from "@native/db/types";
+import { isAutomatic, isChat, sessionPlace } from "@/lib/session-place";
+
+const workspace = { id: "w1", name: "Acme" } as Workspace;
+const code = { id: "p1", workspaceId: "w1", name: "storefront", kind: "code" } as Project;
+const general = { id: "g1", workspaceId: "w1", name: "General", kind: "general" } as Project;
+const source = { workspaces: [workspace], projects: [code], generalProjects: [general] };
+
+describe("sessionPlace", () => {
+  it("finds the workspace and project of a task", () => {
+    expect(sessionPlace({ projectId: "p1" }, source)).toEqual({ workspace, project: code });
+  });
+
+  it("finds the workspace of a loose chat and gives no project", () => {
+    expect(sessionPlace({ projectId: "g1" }, source)).toEqual({ workspace, project: null });
+  });
+
+  it("gives nothing for an unknown project or workspace", () => {
+    expect(sessionPlace({ projectId: "nope" }, source)).toBeNull();
+    expect(sessionPlace({ projectId: "p1" }, { ...source, workspaces: [] })).toBeNull();
+  });
+});
+
+describe("session kinds", () => {
+  it("tells chats and automatic runs apart", () => {
+    expect(isChat({ kind: "chat" } as Session)).toBe(true);
+    expect(isChat({ kind: "folder" } as Session)).toBe(false);
+    expect(isAutomatic({ runTrigger: "interval" })).toBe(true);
+    expect(isAutomatic({ runTrigger: "manual" })).toBe(false);
+    expect(isAutomatic({ runTrigger: null })).toBe(false);
+  });
+});

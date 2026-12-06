@@ -11,6 +11,8 @@ import { useApplyPreferences } from "@/hooks/use-apply-preferences";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
+import { useSavedAgentsStore } from "@/stores/saved-agents.store";
+import { useMemoryStore } from "@/stores/memory.store";
 
 const routes: RouteObject[] = [
   { index: true, element: <Home /> },
@@ -26,6 +28,8 @@ function App(): React.JSX.Element {
   useApplyPreferences();
   const loadWorkspaces = useWorkspaceStore((s) => s.load);
   const startPermissions = usePermissionStore((s) => s.start);
+  const loadSavedAgents = useSavedAgentsStore((s) => s.load);
+  const loadMemory = useMemoryStore((s) => s.load);
 
   useEffect(() => {
     void Promise.all([
@@ -35,7 +39,16 @@ function App(): React.JSX.Element {
       document.fonts.load('13px "Inter Variable"'),
     ]).finally(() => window.api.showWindow());
     void startPermissions();
-  }, [loadSettings, loadPreferences, loadWorkspaces, startPermissions]);
+    void loadSavedAgents();
+    void loadMemory();
+  }, [
+    loadSettings,
+    loadPreferences,
+    loadWorkspaces,
+    startPermissions,
+    loadSavedAgents,
+    loadMemory,
+  ]);
 
   return (
     <ErrorBoundary>

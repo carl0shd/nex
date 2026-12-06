@@ -22,7 +22,7 @@ export interface Todo {
 }
 
 export type ConversationItem =
-  | { kind: "user"; id: string; text: string; images?: string[] }
+  | { kind: "user"; id: string; text: string; images?: string[]; at?: string }
   | { kind: "text"; id: string; text: string; at?: string }
   | { kind: "tool"; id: string; call: ToolCall }
   | { kind: "reads"; id: string; calls: ToolCall[] }
@@ -101,7 +101,7 @@ function userItem(id: string, text: string, entry: RawEntry): ConversationItem |
     return { kind: "command", id, name: `/${command[1].trim()}${args ? ` ${args}` : ""}` };
   }
   if (HIDDEN_USER_TEXT.test(trimmed)) return null;
-  return { kind: "user", id, text: trimmed };
+  return { kind: "user", id, text: trimmed, ...(entry.timestamp && { at: entry.timestamp }) };
 }
 
 function todosFrom(input: Record<string, unknown>): Todo[] {
@@ -245,7 +245,13 @@ export function buildConversation(entries: readonly unknown[]): ConversationItem
         const item = userItem(id, blockText(blocks), entry);
         if (item?.kind === "user" && images.length) item.images = images;
         else if (!item && images.length && !entry.isMeta) {
-          items.push({ kind: "user", id, text: "", images });
+          items.push({
+            kind: "user",
+            id,
+            text: "",
+            images,
+            ...(entry.timestamp && { at: entry.timestamp }),
+          });
         }
         if (item) items.push(item);
       }

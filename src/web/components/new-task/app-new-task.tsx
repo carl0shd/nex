@@ -46,6 +46,7 @@ export function AppNewTask() {
   }, [open, hasProjects, hide]);
 
   useAppHotkey("new-task", () => show());
+  useAppHotkey("new-chat", () => show(undefined, { mode: "chat" }));
 
   return open && hasProjects ? (
     <NewTaskLoader key={projectId ?? "any"} projectId={projectId} onClose={hide} />

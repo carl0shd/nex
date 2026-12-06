@@ -32,6 +32,7 @@ const bySortOrder = <T extends { sortOrder: number }>(a: T, b: T) => a.sortOrder
 export interface SidebarSource {
   workspaces: readonly Workspace[];
   projects: readonly Project[];
+  generalProjects?: readonly Project[];
   sessions: readonly Session[];
   terminals: readonly Pick<Terminal, "sessionId" | "type" | "status">[];
   environments?: Readonly<Record<string, TaskEnvState>>;
@@ -89,13 +90,13 @@ export function buildSidebar(source: SidebarSource): SidebarWorkspace[] {
 }
 
 export function shownSessions(
-  source: Pick<SidebarSource, "workspaces" | "projects" | "sessions">,
+  source: Pick<SidebarSource, "workspaces" | "projects" | "generalProjects" | "sessions">,
 ): Session[] {
   const hidden = new Set(
     source.workspaces.filter((workspace) => workspace.archived).map((workspace) => workspace.id),
   );
   const projectsShown = new Set(
-    source.projects
+    [...source.projects, ...(source.generalProjects ?? [])]
       .filter((project) => !hidden.has(project.workspaceId))
       .map((project) => project.id),
   );
@@ -105,7 +106,7 @@ export function shownSessions(
 }
 
 export const stripSessions = (
-  source: Pick<SidebarSource, "workspaces" | "projects" | "sessions">,
+  source: Pick<SidebarSource, "workspaces" | "projects" | "generalProjects" | "sessions">,
 ) => shownSessions(source).filter((session) => !session.minimized);
 
 export const IDLE_SHOWN = 8;

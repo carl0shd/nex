@@ -26,6 +26,7 @@ const AGE_REFRESH_MS = 60_000;
 export function AppSidebar() {
   const rawWorkspaces = useWorkspaceStore((s) => s.workspaces);
   const projects = useWorkspaceStore((s) => s.projects);
+  const generalProjects = useWorkspaceStore((s) => s.generalProjects);
   const sessions = useWorkspaceStore((s) => s.sessions);
   const terminals = useWorkspaceStore((s) => s.terminals);
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
@@ -72,8 +73,16 @@ export function AppSidebar() {
   const envMemory = usePreferencesStore((s) => s.prefs.envMemory);
 
   const workspaces = useMemo(
-    () => buildSidebar({ workspaces: rawWorkspaces, projects, sessions, terminals, environments }),
-    [rawWorkspaces, projects, sessions, terminals, environments],
+    () =>
+      buildSidebar({
+        workspaces: rawWorkspaces,
+        projects,
+        generalProjects,
+        sessions,
+        terminals,
+        environments,
+      }),
+    [rawWorkspaces, projects, generalProjects, sessions, terminals, environments],
   );
 
   const usage = useMemo(() => {

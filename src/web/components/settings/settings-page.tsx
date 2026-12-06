@@ -161,6 +161,7 @@ const PARTS: { id: Section["part"]; label: string }[] = [
 
 const LISTED_SHORTCUTS: readonly ShortcutId[] = [
   "new-task",
+  "new-chat",
   "palette",
   "overview",
   "next",
@@ -405,12 +406,14 @@ export function SettingsPage({
   data,
   actions,
   initialSection,
+  memorySection,
   className,
 }: {
   values: Preferences;
   data: SettingsData;
   actions: SettingsActions;
   initialSection?: { id: string; request: string };
+  memorySection?: ReactNode;
   className?: string;
 }) {
   const [removing, setRemoving] = useState<ClaudeAccount | null>(null);
@@ -478,6 +481,12 @@ export function SettingsPage({
             "Start Nex when you sign in to your Mac.",
             data.openAtLogin,
             actions.onOpenAtLogin,
+          ),
+          switchRow(
+            "Keep Nex running in the menu bar",
+            "Closing the window leaves Nex and its agents working from the menu bar.",
+            values.keepInMenuBar,
+            set("keepInMenuBar"),
           ),
           row(
             "Open in IDE",
@@ -838,6 +847,25 @@ export function SettingsPage({
         },
       ],
     },
+    ...(memorySection
+      ? [
+          {
+            id: "memory",
+            title: "Memory",
+            description: "What Claude remembers across your tasks and chats.",
+            part: "work" as const,
+            groups: [
+              {
+                key: "memory",
+                card: false,
+                blocks: [
+                  custom("memory", ["memory", "memories", "remember", "personal"], memorySection),
+                ],
+              },
+            ],
+          },
+        ]
+      : []),
     ...(data.environments
       ? [
           {

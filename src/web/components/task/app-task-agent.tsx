@@ -28,6 +28,7 @@ import { useNow } from "@/hooks/use-now";
 import { useOnline } from "@/hooks/use-online";
 import { useTranscript } from "@/hooks/use-transcript";
 import { useAgentTasks } from "@/hooks/use-agent-tasks";
+import { useConversationInserts } from "@/hooks/use-conversation-inserts";
 import { SubagentSheet } from "@/components/task/subagent-sheet";
 import { mergeEntries, turnTokens } from "@/lib/agent-live";
 import { connectorGroups } from "@/lib/connectors";
@@ -140,6 +141,7 @@ export function AppTaskAgent({
 }) {
   const transcript = useTranscript(terminalId);
   const agentTasks = useAgentTasks(sessionId);
+  const inserts = useConversationInserts(sessionId);
   const tasksByCall = useMemo(
     () => Object.fromEntries(agentTasks.map((task) => [task.toolUseId, task])),
     [agentTasks],
@@ -475,6 +477,7 @@ export function AppTaskAgent({
       ) : (
         <AgentConversation
           items={items}
+          inserts={inserts}
           cwd={cwd}
           branch={branch}
           base={base}

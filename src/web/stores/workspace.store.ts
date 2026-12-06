@@ -6,21 +6,43 @@ import type {
   Project,
   QuickCommand,
   Session,
+  StartChatInput,
   StartWorkInput,
   UpdateProjectInput,
   Terminal,
   Workspace,
 } from "@native/db/types";
+import type { SessionChange } from "@native/chats/types";
+import type { NexView } from "@native/nex-mcp/types";
 import { placeSubset } from "@/lib/agent-strip";
+import { DEFAULT_DOCK, type DockState, type DockTab } from "@/lib/dock";
 import { badgeFields, storedWorkspaceIcon, type WorkspaceIconName } from "@/lib/workspace-icons";
 
 type TerminalState = Pick<Terminal, "id" | "sessionId" | "type" | "status" | "name" | "isPrimary">;
 
 export type HomeView = "overview" | "tasks";
 
+export interface FileRequest {
+  sessionId: string;
+  path: string;
+  line?: number;
+  diff?: boolean;
+  request: number;
+}
+
 interface WorkspaceStore {
   workspaces: Workspace[];
   projects: Project[];
+  generalProjects: Project[];
+  focusedTaskId: string | null;
+  openFocus: (id: string) => void;
+  closeFocus: () => void;
+  dock: Record<string, DockState>;
+  setDock: (id: string, patch: Partial<DockState>) => void;
+  fileRequest: FileRequest | null;
+  revealFile: (sessionId: string, file: { path: string; line?: number; diff?: boolean }) => void;
+  showInTask: (sessionId: string, view: NexView) => void;
+  startChat: (input: StartChatInput) => Promise<Session>;
   sessions: Session[];
   terminals: TerminalState[];
   runningSince: Record<string, number>;
@@ -71,6 +93,7 @@ interface WorkspaceStore {
 
 let unsubscribeStatus: (() => void) | null = null;
 let unsubscribeAgents: (() => void) | null = null;
+let unsubscribeSessions: (() => void) | null = null;
 const hookDriven = new Set<string>();
 
 export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
@@ -97,6 +120,68 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       workspaces: state.workspaces.map((item) => (item.id === workspace.id ? workspace : item)),
     }));
 
+  const workspaceProjectIds = (workspaceId: string) =>
+    new Set(
+      [...get().projects, ...get().generalProjects]
+        .filter((project) => project.workspaceId === workspaceId)
+        .map((project) => project.id),
+    );
+
+  const addSession = (session: Session, terminals: readonly TerminalState[]) =>
+    set((state) => {
+      const known = new Map(state.terminals.map((terminal) => [terminal.id, terminal]));
+      const exists = state.sessions.some((item) => item.id === session.id);
+      return {
+        sessions: exists
+          ? state.sessions.map((item) => (item.id === session.id ? session : item))
+          : [...state.sessions, session],
+        terminals: [
+          ...state.terminals.filter((terminal) => terminal.sessionId !== session.id),
+          ...terminals.map((terminal) => {
+            const current = known.get(terminal.id);
+            return current ? { ...terminal, status: current.status } : terminal;
+          }),
+        ],
+      };
+    });
+
+  const knowProject = async (projectId: string) => {
+    const known = (project: Project) => project.id === projectId;
+    if (get().projects.some(known) || get().generalProjects.some(known)) return;
+    const project = (await window.api.getProjects()).find(known);
+    if (!project || project.kind !== "general" || get().generalProjects.some(known)) return;
+    set((state) => ({ generalProjects: [...state.generalProjects, project] }));
+  };
+
+  const dropSession = (id: string) =>
+    set((state) => ({
+      sessions: state.sessions.filter((session) => session.id !== id),
+      terminals: state.terminals.filter((terminal) => terminal.sessionId !== id),
+      activeTaskId: state.activeTaskId === id ? null : state.activeTaskId,
+      focusedTaskId: state.focusedTaskId === id ? null : state.focusedTaskId,
+    }));
+
+  const applyChange = (change: SessionChange) => {
+    if (change.type === "remove") {
+      dropSession(change.id);
+      return;
+    }
+    const isNew = !get().sessions.some((session) => session.id === change.session.id);
+    addSession(change.session, change.terminals);
+    void knowProject(change.session.projectId);
+    if (!isNew) return;
+    void window.api
+      .agentStates()
+      .then((states) =>
+        get().setAgentRunning(change.session.id, states[change.session.id] === "running"),
+      );
+  };
+
+  const leaveFocusFor = (id: string) => {
+    const focused = get().focusedTaskId;
+    return focused && focused !== id ? null : focused;
+  };
+
   const closeTasks = async (belongs: (session: Session) => boolean) => {
     const { sessions, terminals, activeTaskId } = get();
     const sessionIds = new Set(sessions.filter(belongs).map((session) => session.id));
@@ -109,12 +194,18 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       sessions: state.sessions.filter((session) => !sessionIds.has(session.id)),
       terminals: state.terminals.filter((terminal) => !sessionIds.has(terminal.sessionId)),
       activeTaskId: activeTaskId && sessionIds.has(activeTaskId) ? null : activeTaskId,
+      focusedTaskId:
+        state.focusedTaskId && sessionIds.has(state.focusedTaskId) ? null : state.focusedTaskId,
     }));
   };
 
   return {
     workspaces: [],
     projects: [],
+    generalProjects: [],
+    focusedTaskId: null,
+    dock: {},
+    fileRequest: null,
     sessions: [],
     terminals: [],
     runningSince: {},
@@ -126,13 +217,24 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     loaded: false,
 
     load: async () => {
-      const [workspaces, projects, sessions, terminals] = await Promise.all([
+      const [workspaces, allProjects, sessions, allTerminals] = await Promise.all([
         window.api.getWorkspaces(),
         window.api.getProjects(),
         window.api.getSessions(),
         window.api.getTerminals(),
       ]);
-      set({ workspaces, projects, sessions, terminals, loaded: true });
+      const sessionIds = new Set(sessions.map((session) => session.id));
+      set({
+        workspaces,
+        projects: allProjects.filter((project) => project.kind !== "general"),
+        generalProjects: allProjects.filter((project) => project.kind === "general"),
+        sessions,
+        terminals: allTerminals.filter((terminal) => sessionIds.has(terminal.sessionId)),
+        loaded: true,
+      });
+
+      unsubscribeSessions?.();
+      unsubscribeSessions = window.api.onSessionChanged(applyChange);
 
       unsubscribeStatus?.();
       unsubscribeStatus = window.api.onTerminalStatus(({ id, status }) =>
@@ -196,14 +298,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       );
     },
     removeWorkspace: async (id) => {
-      const projectIds = get()
-        .projects.filter((project) => project.workspaceId === id)
-        .map((project) => project.id);
-      await closeTasks((session) => projectIds.includes(session.projectId));
+      const projectIds = workspaceProjectIds(id);
+      await closeTasks((session) => projectIds.has(session.projectId));
       await window.api.deleteWorkspace(id);
       set((state) => ({
         workspaces: state.workspaces.filter((workspace) => workspace.id !== id),
         projects: state.projects.filter((project) => project.workspaceId !== id),
+        generalProjects: state.generalProjects.filter((project) => project.workspaceId !== id),
       }));
     },
     updateProject: async (id, input) => {
@@ -219,13 +320,23 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     },
     startTask: async (input) => {
       const session = await window.api.startWork(input);
-      const terminals = await window.api.getTerminalsBySession(session.id);
-      set((state) => ({
-        sessions: [...state.sessions, session],
-        terminals: [...state.terminals, ...terminals],
+      addSession(session, await window.api.getTerminalsBySession(session.id));
+      set({
         activeTaskId: session.id,
         homeView: "tasks",
-      }));
+        focusedTaskId: leaveFocusFor(session.id),
+      });
+      return session;
+    },
+    startChat: async (input) => {
+      const session = await window.api.startChat(input);
+      addSession(session, await window.api.getTerminalsBySession(session.id));
+      await knowProject(session.projectId);
+      set({
+        activeTaskId: session.id,
+        homeView: "tasks",
+        focusedTaskId: leaveFocusFor(session.id),
+      });
       return session;
     },
     setAgentRunning: (sessionId, running) => {
@@ -288,13 +399,10 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     setTaskMinimized: (id, minimized) => {
       setMinimized(id, minimized);
       if (minimized && get().activeTaskId === id) set({ activeTaskId: null });
+      if (minimized && get().focusedTaskId === id) set({ focusedTaskId: null });
     },
     setWorkspaceHidden: (id, archived) => {
-      const projectIds = new Set(
-        get()
-          .projects.filter((project) => project.workspaceId === id)
-          .map((project) => project.id),
-      );
+      const projectIds = workspaceProjectIds(id);
       set((state) => {
         const active = state.sessions.find((session) => session.id === state.activeTaskId);
         return {
@@ -335,11 +443,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     },
     closeTask: async (id) => {
       await window.api.deleteSession(id, true);
-      set((state) => ({
-        sessions: state.sessions.filter((session) => session.id !== id),
-        terminals: state.terminals.filter((terminal) => terminal.sessionId !== id),
-        activeTaskId: state.activeTaskId === id ? null : state.activeTaskId,
-      }));
+      dropSession(id);
     },
     closeTerminal: async (id) => {
       await window.api.deleteTerminal(id);
@@ -356,13 +460,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     },
     selectTask: (id) => {
       setMinimized(id, false);
-      set({ activeTaskId: id, homeView: "tasks" });
+      set({ activeTaskId: id, homeView: "tasks", focusedTaskId: leaveFocusFor(id) });
     },
     openTask: (id, insert) => {
       setMinimized(id, false);
       set((state) => ({
         activeTaskId: id,
         homeView: "tasks",
+        focusedTaskId: leaveFocusFor(id),
         replyFocus: { sessionId: id, request: (state.replyFocus?.request ?? 0) + 1, insert },
       }));
     },
@@ -371,6 +476,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       set((state) => ({
         activeTaskId: id,
         homeView: "tasks",
+        focusedTaskId: leaveFocusFor(id),
         taskViews: { ...state.taskViews, [id]: view },
         viewRequest: { sessionId: id, request: (state.viewRequest?.request ?? 0) + 1, view },
       }));
@@ -381,7 +487,37 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       ),
     consumeReplyFocus: (request) =>
       set((state) => (state.replyFocus?.request === request ? { replyFocus: null } : state)),
-    showOverview: () => set({ activeTaskId: null, homeView: "overview" }),
+    showOverview: () => set({ activeTaskId: null, homeView: "overview", focusedTaskId: null }),
+    openFocus: (id) => {
+      setMinimized(id, false);
+      set({ activeTaskId: id, homeView: "tasks", focusedTaskId: id });
+    },
+    closeFocus: () => set({ focusedTaskId: null }),
+    setDock: (id, patch) =>
+      set((state) => ({
+        dock: { ...state.dock, [id]: { ...(state.dock[id] ?? DEFAULT_DOCK), ...patch } },
+      })),
+    showInTask: (sessionId, view) => {
+      const { focusedTaskId, setDock, openFocus, openTaskView } = get();
+      if (view === "agent") {
+        if (focusedTaskId !== sessionId) openTaskView(sessionId, "agent");
+        return;
+      }
+      const tab: DockTab = view;
+      if (focusedTaskId === sessionId || tab === "files" || tab === "browser") {
+        if (focusedTaskId !== sessionId) openFocus(sessionId);
+        setDock(sessionId, { open: true, tab });
+        return;
+      }
+      if (tab !== "changes" && tab !== "notes" && tab !== "shell") return;
+      openTaskView(sessionId, tab);
+    },
+    revealFile: (sessionId, file) => {
+      set((state) => ({
+        fileRequest: { sessionId, ...file, request: (state.fileRequest?.request ?? 0) + 1 },
+      }));
+      get().showInTask(sessionId, file.diff ? "changes" : "files");
+    },
     showTasks: () => set({ homeView: "tasks" }),
   };
 });

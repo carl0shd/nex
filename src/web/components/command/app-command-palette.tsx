@@ -17,6 +17,7 @@ import { useSettingsStore } from "@/stores/settings.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { appShortName } from "@/components/settings/settings-values";
+import { sessionPlace } from "@/lib/session-place";
 import { shownSessions } from "@/lib/sidebar-model";
 
 const FILE_RESULTS = 8;
@@ -61,10 +62,12 @@ export function AppCommandPalette() {
   const hide = useCommandPaletteStore((s) => s.hide);
   const sessions = useWorkspaceStore((s) => s.sessions);
   const projects = useWorkspaceStore((s) => s.projects);
+  const generalProjects = useWorkspaceStore((s) => s.generalProjects);
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const terminals = useWorkspaceStore((s) => s.terminals);
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
   const openTask = useWorkspaceStore((s) => s.openTask);
+  const openFocus = useWorkspaceStore((s) => s.openFocus);
   const requests = usePermissionStore((s) => s.requests);
   const showNewTask = useNewTaskStore((s) => s.show);
   const showAddProject = useAddProjectStore((s) => s.show);
@@ -85,10 +88,15 @@ export function AppCommandPalette() {
     );
     return AGENT_STATUS[agent?.status ?? "idle"] ?? "idle";
   };
-  const projectOf = (projectId: string) => projects.find((project) => project.id === projectId);
+  const placeOf = (session: (typeof sessions)[number]) =>
+    sessionPlace(session, { workspaces, projects, generalProjects });
+  const placeName = (session: (typeof sessions)[number]) => {
+    const place = placeOf(session);
+    return place?.project?.name ?? place?.workspace.name ?? "";
+  };
   const taskName = activeTask ? activeTask.title || activeTask.name : "";
   const workspaceForProject =
-    projectOf(activeTask?.projectId ?? "")?.workspaceId ?? workspaces[0]?.id ?? null;
+    (activeTask && placeOf(activeTask)?.workspace.id) ?? workspaces[0]?.id ?? null;
 
   const actions: (CommandItem & { kind: "action" })[] = [
     {
@@ -134,13 +142,13 @@ export function AppCommandPalette() {
     {
       id: "tasks",
       label: "Tasks",
-      items: shownSessions({ workspaces, projects, sessions }).map((session) => ({
+      items: shownSessions({ workspaces, projects, generalProjects, sessions }).map((session) => ({
         kind: "task",
         id: session.id,
         label: session.title || session.name,
-        project: projectOf(session.projectId)?.name ?? "",
+        project: placeName(session),
         status: statusOf(session.id),
-        keywords: [session.branch, projectOf(session.projectId)?.name ?? ""],
+        keywords: [session.branch, placeName(session)],
       })),
     },
     {
@@ -189,9 +197,12 @@ export function AppCommandPalette() {
     <CommandPalette
       groups={groups}
       onClose={hide}
-      onSelect={({ item }) => {
+      onSelect={({ item, split }) => {
         hide();
-        if (item.kind === "task") openTask(item.id);
+        if (item.kind === "task") {
+          if (split) openFocus(item.id);
+          else openTask(item.id);
+        }
         if (item.kind === "project") showNewTask(item.id);
         if (item.kind === "file" && activeTask) openTask(activeTask.id, `@${item.label} `);
         if (item.kind === "action") runAction(item.id as ActionId);

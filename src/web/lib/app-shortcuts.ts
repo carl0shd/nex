@@ -3,6 +3,7 @@ import { usePreferencesStore } from "@/stores/preferences.store";
 
 export type ShortcutId =
   | "new-task"
+  | "new-chat"
   | "minimize-task"
   | "palette"
   | "overview"
@@ -27,6 +28,7 @@ export interface Shortcut {
 
 export const DEFAULT_SHORTCUTS: Shortcut[] = [
   { id: "new-task", label: "New task", hotkey: "Mod+T" },
+  { id: "new-chat", label: "New chat", hotkey: "Mod+N" },
   { id: "minimize-task", label: "Minimize task", hotkey: "Mod+W" },
   { id: "palette", label: "Command palette", hotkey: "Mod+K" },
   { id: "overview", label: "Overview", hotkey: "Mod+0" },

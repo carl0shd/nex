@@ -11,6 +11,8 @@ import { TaskGroupingToggle } from "@/components/home/task-grouping-toggle";
 import { TasksEmpty } from "@/components/home/tasks-empty";
 import { WorkspaceRowHeader } from "@/components/home/workspace-row-header";
 import { AppTaskCard } from "@/components/task/app-task-card";
+import { AppExpandedTask } from "@/components/task-view/app-expanded-task";
+import { useFocusHotkey } from "@/components/task-view/use-focus-hotkey";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { useNewTaskLauncher } from "@/hooks/use-new-task-launcher";
 import { useNow } from "@/hooks/use-now";
@@ -42,7 +44,9 @@ function OverviewHero(props: Omit<ComponentProps<typeof HomeHero>, "prompt" | "r
 }
 
 function Home(): React.JSX.Element {
+  useFocusHotkey();
   const showNewTask = useNewTaskStore((s) => s.show);
+  const focusedTaskId = useWorkspaceStore((s) => s.focusedTaskId);
   const openTask = useWorkspaceStore((s) => s.openTask);
   const reorderTasks = useWorkspaceStore((s) => s.reorderTasks);
   const showTasks = useWorkspaceStore((s) => s.showTasks);
@@ -50,6 +54,7 @@ function Home(): React.JSX.Element {
   const homeView = useWorkspaceStore((s) => s.homeView);
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const projects = useWorkspaceStore((s) => s.projects);
+  const generalProjects = useWorkspaceStore((s) => s.generalProjects);
   const sessions = useWorkspaceStore((s) => s.sessions);
   const terminals = useWorkspaceStore((s) => s.terminals);
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
@@ -70,7 +75,7 @@ function Home(): React.JSX.Element {
   const now = new Date(nowMs);
   const heroRef = useRef<HTMLDivElement>(null);
   const hour = now.getHours() + now.getMinutes() / 60;
-  const stripped = stripSessions({ workspaces, projects, sessions });
+  const stripped = stripSessions({ workspaces, projects, generalProjects, sessions });
   const sidebar = useMemo(
     () => buildSidebar({ workspaces, projects, sessions, terminals }),
     [workspaces, projects, sessions, terminals],
@@ -149,6 +154,15 @@ function Home(): React.JSX.Element {
             />
           }
         />
+      </main>
+    );
+  }
+
+  if (focusedTaskId) {
+    return (
+      <main className="relative flex min-w-0 flex-1">
+        {backdrop}
+        <AppExpandedTask sessionId={focusedTaskId} />
       </main>
     );
   }
