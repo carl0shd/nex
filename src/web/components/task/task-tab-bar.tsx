@@ -30,6 +30,7 @@ export function TaskTabBar({
   onViewChange,
   agentWaiting = false,
   hasAgent = true,
+  hasChanges = true,
   diff,
   trailing,
 }: {
@@ -37,6 +38,7 @@ export function TaskTabBar({
   onViewChange: (view: TaskView) => void;
   agentWaiting?: boolean;
   hasAgent?: boolean;
+  hasChanges?: boolean;
   diff: { added: number; removed: number };
   trailing?: ReactNode;
 }) {
@@ -58,14 +60,18 @@ export function TaskTabBar({
                 ),
               }
             : { value: "shell" as const, label: "Shell" },
-          {
-            value: "changes" as const,
-            label: (
-              <>
-                Changes <DiffStat {...diff} />
-              </>
-            ),
-          },
+          ...(hasChanges
+            ? [
+                {
+                  value: "changes" as const,
+                  label: (
+                    <>
+                      Changes <DiffStat {...diff} />
+                    </>
+                  ),
+                },
+              ]
+            : []),
           { value: "notes" as const, label: "Notes" },
           ...(hasAgent ? [{ value: "shell" as const, label: "Shell" }] : []),
         ]}

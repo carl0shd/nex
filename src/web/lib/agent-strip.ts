@@ -1,4 +1,4 @@
-import type { SidebarWorkspace } from "@/components/sidebar/types";
+import type { SidebarEntry, WorkspaceMark } from "@/components/sidebar/types";
 
 export const STRIP_PEEK_PX = 62;
 export const STRIP_CARD_MAX = "--strip-card-max";
@@ -8,23 +8,20 @@ export function stripCardMaxWidth(min: number): string {
 }
 
 export interface WorkspaceGroup<T> {
-  workspace: SidebarWorkspace;
+  workspace: WorkspaceMark;
   items: T[];
 }
 
 export function groupByWorkspace<T extends { id: string }>(
   items: readonly T[],
-  workspaces: readonly SidebarWorkspace[],
+  entries: readonly Pick<SidebarEntry, "id" | "workspace">[],
 ): WorkspaceGroup<T>[] {
-  const owner = new Map(
-    workspaces.flatMap((workspace) =>
-      workspace.projects.flatMap((project) => project.tasks.map((task) => [task.id, workspace.id])),
-    ),
-  );
+  const owner = new Map(entries.map((entry) => [entry.id, entry.workspace.id]));
+  const workspaces = [...new Map(entries.map((entry) => [entry.workspace.id, entry.workspace]))];
   return workspaces
-    .map((workspace) => ({
+    .map(([id, workspace]) => ({
       workspace,
-      items: items.filter((item) => owner.get(item.id) === workspace.id),
+      items: items.filter((item) => owner.get(item.id) === id),
     }))
     .filter((group) => group.items.length > 0);
 }

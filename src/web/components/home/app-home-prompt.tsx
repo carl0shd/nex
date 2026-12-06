@@ -11,9 +11,12 @@ export function AppHomePrompt({ launcher }: { launcher: NewTaskLauncher }) {
   return (
     <HomePrompt
       projects={launcher.projects}
+      workspaces={launcher.workspaces}
       agents={launcher.agents}
+      savedAgents={launcher.savedAgents}
       models={launcher.models}
       defaults={launcher.defaults}
+      mode="chat"
       starting={launcher.starting}
       autoFocus
       onStart={launcher.start}

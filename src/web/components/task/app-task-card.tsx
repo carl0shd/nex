@@ -30,7 +30,8 @@ import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { appShortName } from "@/components/settings/settings-values";
 import { workspaceIcon } from "@/lib/workspace-icons";
-import { sessionPlace } from "@/lib/session-place";
+import { isAutomatic, isChat, sessionPlace } from "@/lib/session-place";
+import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { cn } from "@/lib/utils";
 
 const MIN_CARD_WIDTH = 600;
@@ -39,6 +40,16 @@ function openWith(app: string, path: string) {
   void window.api.openWith(app, path).then((opened) => {
     if (!opened) notifyCompact({ tone: "red", title: `Couldn’t open ${app}` });
   });
+}
+
+const TASK_VIEWS: TaskView[] = ["agent", "changes", "notes", "shell"];
+const CHAT_VIEWS: TaskView[] = ["agent", "notes", "shell"];
+
+function viewsFor(chat: boolean, hasAgent: boolean): TaskView[] {
+  const views = chat ? CHAT_VIEWS : TASK_VIEWS;
+  return hasAgent
+    ? views
+    : ["shell", ...views.filter((view) => view !== "agent" && view !== "shell")];
 }
 
 const STATUS: Record<"idle" | "running" | "waiting", TaskStatus> = {
@@ -87,14 +98,14 @@ export function AppTaskCard({
   const showCloseTask = useCloseTaskStore((s) => s.show);
   const setTaskMinimized = useWorkspaceStore((s) => s.setTaskMinimized);
   const openFocus = useWorkspaceStore((s) => s.openFocus);
+  const fromChat = useAgentDialogStore((s) => s.fromChat);
   const chosenView = useWorkspaceStore((s) => s.taskViews[sessionId] ?? "agent");
   const setTaskView = useWorkspaceStore((s) => s.setTaskView);
   const consumeReplyFocus = useWorkspaceStore((s) => s.consumeReplyFocus);
   const setView = (next: TaskView) => setTaskView(sessionId, next);
-  const view: TaskView = !agent && chosenView === "agent" ? "shell" : chosenView;
-  const tabOrder: TaskView[] = agent
-    ? ["agent", "changes", "notes", "shell"]
-    : ["shell", "changes", "notes"];
+  const chat = session ? isChat(session) : false;
+  const tabOrder = viewsFor(chat, Boolean(agent));
+  const view: TaskView = tabOrder.includes(chosenView) ? chosenView : tabOrder[0];
   useHotkeys(
     rangeHotkeys("views").map((hotkey, index) => ({
       hotkey: hotkey as Hotkey,
@@ -128,7 +139,10 @@ export function AppTaskCard({
     };
   }, [replyFocus, sessionId, setTaskView, consumeReplyFocus]);
   const focusReplyOnEmptyClick = useEmptyClick(() => agentRef.current?.focusReply());
-  const files = useWorktreeChanges(session?.worktreePath ?? "", session?.baseBranch ?? "");
+  const files = useWorktreeChanges(
+    chat ? "" : (session?.worktreePath ?? ""),
+    session?.baseBranch ?? "",
+  );
   const runtimes = useTerminalRuntimes();
   const backgroundCommands = useBackgroundCommands(sessionId);
   const agentTasks = useAgentTasks(sessionId);
@@ -149,7 +163,7 @@ export function AppTaskCard({
   );
 
   if (!session || !workspace) return null;
-  const quickCommands = project?.quickCommands ?? [];
+  const quickCommands = chat ? [] : (project?.quickCommands ?? []);
 
   const openLogs = (service?: string) =>
     void openEnvironmentLogs(sessionId, service).then((id) => {
@@ -187,6 +201,8 @@ export function AppTaskCard({
           title={session.title || session.name}
           project={project?.name ?? workspace.name}
           branch={session.branch || "no branch"}
+          kind={chat ? "chat" : "task"}
+          automatic={isAutomatic(session) ? (session.runLate ? "late" : "on-time") : undefined}
           workspace={{
             name: workspace.name,
             color: workspace.color,
@@ -198,16 +214,20 @@ export function AppTaskCard({
           actions={{
             onRename: (title) => void renameTask(sessionId, title),
             onOpenInFinder: () => void window.api.openInFinder(session.worktreePath),
-            openInEditor: editor
-              ? { app: appShortName(editor), run: () => openWith(editor, session.worktreePath) }
-              : undefined,
+            openInEditor:
+              editor && !chat
+                ? { app: appShortName(editor), run: () => openWith(editor, session.worktreePath) }
+                : undefined,
             openInTerminal: terminal
               ? { app: appShortName(terminal), run: () => openWith(terminal, session.worktreePath) }
               : undefined,
-            onCopyBranch: () => {
-              void navigator.clipboard.writeText(session.branch);
-              notifyCompact({ tone: "green", title: "Branch name copied" });
-            },
+            onCopyBranch: session.branch
+              ? () => {
+                  void navigator.clipboard.writeText(session.branch);
+                  notifyCompact({ tone: "green", title: "Branch name copied" });
+                }
+              : undefined,
+            onSaveAsAgent: chat ? () => fromChat(sessionId) : undefined,
             onExpand: layout === "strip" ? () => openFocus(sessionId) : undefined,
             onMinimize: () => setTaskMinimized(sessionId, true),
             onClose: () => showCloseTask(sessionId),
@@ -221,10 +241,11 @@ export function AppTaskCard({
             if (next === "agent") requestAnimationFrame(() => agentRef.current?.focusReply());
           }}
           agentWaiting={status === "waiting"}
+          hasChanges={!chat}
           diff={diff}
           trailing={
             <>
-              <AppEnvButton sessionId={sessionId} onLogs={openLogs} />
+              {!chat && <AppEnvButton sessionId={sessionId} onLogs={openLogs} />}
               <QuickCommandChips
                 commands={quickCommands.map((command) => {
                   const shell = shells.find((item) => item.name === command.name);
@@ -249,7 +270,7 @@ export function AppTaskCard({
                   const shell = shells.find((item) => item.name === name);
                   if (shell) void closeTerminal(shell.id);
                 }}
-                onEdit={project ? () => editProject(project.id) : undefined}
+                onEdit={project && !chat ? () => editProject(project.id) : undefined}
                 onRun={(name) => {
                   const command = quickCommands.find((item) => item.name === name);
                   if (!command) return;
@@ -286,7 +307,7 @@ export function AppTaskCard({
             working={status === "working"}
             focused={focused}
             changedFiles={files}
-            onViewChanges={() => setView("changes")}
+            onViewChanges={chat ? undefined : () => setView("changes")}
             onOpenInTerminal={(command) =>
               void addShell(sessionId).then((id) => {
                 prefillTerminal(id, command);

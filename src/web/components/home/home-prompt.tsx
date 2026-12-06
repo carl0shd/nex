@@ -34,15 +34,11 @@ export function HomePrompt({
   const { dragging, dropHandlers } = useFileDrop(attach);
   const ready =
     (text.length > 0 || attachments.length > 0 || Boolean(fields.resume)) &&
-    Boolean(fields.current) &&
+    fields.ready &&
     !starting;
-  const placeholder = fields.current
-    ? `Describe a task for ${fields.current.name}`
-    : "Add a project to start a task";
   const submit = async () => {
     if (!ready) return;
-    const title = text.split("\n")[0]?.trim() || fields.resume?.title || attachments[0]?.name || "";
-    if (!(await onStart?.(fields.draft(title, text, attachments)))) return;
+    if (!(await onStart?.(fields.draft(text, attachments)))) return;
     attachments.forEach(releaseAttachment);
     setAttachments([]);
     setText("");
@@ -74,9 +70,10 @@ export function HomePrompt({
       <DetailsEditor
         key={cleared}
         variant="prompt"
-        label="New task"
-        placeholder={placeholder}
+        label="Message"
+        placeholder={fields.ready ? "Ask anything" : "Add a project to start"}
         autoFocus={autoFocus}
+        files={fields.files}
         disabled={starting}
         onChange={setText}
         onSubmit={() => void submit()}
@@ -88,7 +85,14 @@ export function HomePrompt({
         disabled={starting}
         onAddProject={onAddProject}
         className="mt-4"
-        action={<StartTaskButton type="submit" ready={ready} starting={starting} />}
+        action={
+          <StartTaskButton
+            type="submit"
+            chat={!fields.startsTask}
+            ready={ready}
+            starting={starting}
+          />
+        }
       />
       {dragging && <DropOverlay images={dragging.images} files={dragging.files} />}
     </form>

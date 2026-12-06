@@ -1,9 +1,10 @@
 import { Fragment, type ComponentType, type ReactNode } from "react";
-import { GalleryHorizontalEnd, LayoutGrid, Plus, SquarePen } from "lucide-react";
+import { GalleryHorizontalEnd, LayoutGrid, MessageSquarePlus, Plus, SquarePen } from "lucide-react";
 import { StatusDot } from "@/components/atoms/status-dot";
 import GlideMenu from "@/components/primitives/glide-menu";
+import { SavedAgentTile } from "@/components/sidebar/saved-agent-tile";
 import { cn } from "@/lib/utils";
-import type { InboxGroups, InboxTask } from "@/components/sidebar/types";
+import type { SidebarEntry, SidebarSections } from "@/components/sidebar/types";
 import { shortcutLabel } from "@/lib/app-shortcuts";
 
 type RailIcon = ComponentType<{ width?: number; height?: number; strokeWidth?: number }>;
@@ -44,38 +45,43 @@ function RailGlyph({ icon: Icon, size = 16 }: { icon: RailIcon; size?: number })
 }
 
 const DOT = { running: "green", waiting: "orange", idle: "idle" } as const;
-const RAIL_ORDER = ["waiting", "running", "idle"] as const;
 
-function railLabel(task: InboxTask): string {
-  const state = task.status === "waiting" ? "needs you" : task.status;
-  return `${task.title} · ${state} · ${task.workspace.name}`;
+function railLabel(entry: SidebarEntry): string {
+  const state = entry.status === "waiting" ? "needs you" : entry.status;
+  return `${entry.title} · ${state} · ${entry.project ?? entry.workspace.name}`;
 }
 
 export function SidebarRail({
-  groups,
+  sections,
   activeTaskId,
   overviewActive = true,
   tasksActive = false,
   onSelectTask,
+  onOpenAgent,
   onOverview,
   onTasks,
   onNewTask,
+  onNewChat,
   onAddWorkspace,
   className,
 }: {
-  groups: InboxGroups;
+  sections: SidebarSections;
   activeTaskId?: string;
   overviewActive?: boolean;
   tasksActive?: boolean;
   onSelectTask?: (taskId: string) => void;
+  onOpenAgent?: (agentId: string) => void;
   onOverview?: () => void;
   onTasks?: () => void;
   onNewTask?: () => void;
+  onNewChat?: () => void;
   onAddWorkspace?: () => void;
   className?: string;
 }) {
-  const needsYou = groups.waiting.length > 0;
-  const shownGroups = RAIL_ORDER.map((status) => groups[status]).filter((tasks) => tasks.length);
+  const needsYou = sections.needsYou.length > 0;
+  const shownGroups = (["needsYou", "chats", "tasks"] as const)
+    .map((name) => ({ name, entries: sections[name] }))
+    .filter((group) => group.entries.length > 0);
   return (
     <aside
       aria-label="Navigation"
@@ -92,6 +98,13 @@ export function SidebarRail({
         >
           <RailGlyph icon={SquarePen} />
         </RailButton>
+        <RailButton
+          label={`New chat, ${shortcutLabel("new-chat")}`}
+          onClick={onNewChat}
+          className="text-accent-ink"
+        >
+          <RailGlyph icon={MessageSquarePlus} />
+        </RailButton>
         <RailButton label="Overview" active={overviewActive} onClick={onOverview}>
           <RailGlyph icon={LayoutGrid} />
         </RailButton>
@@ -107,10 +120,22 @@ export function SidebarRail({
         className="flex min-h-0 flex-col items-center gap-px overflow-y-auto pb-2"
         highlightClassName="left-1/2 w-9 -translate-x-1/2 rounded-[9px] bg-hover"
       >
-        {shownGroups.map((tasks, index) => (
-          <Fragment key={tasks[0].status}>
-            {index > 0 && <span className="my-1.5 h-px w-3 shrink-0 bg-line-tree" />}
-            {tasks.map((task) => (
+        {sections.agents.map((agent) => (
+          <RailButton
+            key={agent.id}
+            label={`New chat with ${agent.name}`}
+            onClick={() => onOpenAgent?.(agent.id)}
+            className="h-7"
+          >
+            <SavedAgentTile icon={agent.icon} color={agent.color} size={16} />
+          </RailButton>
+        ))}
+        {shownGroups.map(({ name, entries }, index) => (
+          <Fragment key={name}>
+            {(index > 0 || sections.agents.length > 0) && (
+              <span className="my-1.5 h-px w-3 shrink-0 bg-line-tree" />
+            )}
+            {entries.map((task) => (
               <RailButton
                 key={task.id}
                 label={railLabel(task)}

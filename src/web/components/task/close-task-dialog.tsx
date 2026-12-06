@@ -1,12 +1,50 @@
-import { Database, GitBranch, Globe, Trash2 } from "lucide-react";
+import { Archive, Database, FolderOpen, GitBranch, Globe, Trash2 } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ModalCard, ModalConsequence, StatusIcon } from "@/components/primitives/modal-card";
 
-export interface CloseTaskSummary {
+export type CloseTaskSummary =
+  | {
+      kind: "task";
+      title: string;
+      branch: string;
+      uncommitted: number;
+      environment?: { size?: string; address?: string };
+    }
+  | { kind: "chat"; title: string };
+
+function CloseChatDialog({
+  title,
+  onCancel,
+  onClose,
+}: {
   title: string;
-  branch: string;
-  uncommitted: number;
-  environment?: { size?: string; address?: string };
+  onCancel?: () => void;
+  onClose?: () => void;
+}) {
+  return (
+    <ModalCard
+      title={`Close ${title}?`}
+      description="The chat is archived. Its files and conversation stay on your Mac."
+      icon={<StatusIcon tone="orange" icon={Archive} />}
+      onClose={onCancel}
+      footer={
+        <>
+          <span className="ml-auto" />
+          <Button onClick={onCancel}>Cancel</Button>
+          <Button variant="primary" onClick={onClose}>
+            Close chat
+          </Button>
+        </>
+      }
+    >
+      <ModalConsequence
+        icon={FolderOpen}
+        title="Files"
+        detail="What Claude made in this chat"
+        outcome="Kept"
+      />
+    </ModalCard>
+  );
 }
 
 export function CloseTaskDialog({
@@ -20,6 +58,9 @@ export function CloseTaskDialog({
   onCancel?: () => void;
   onClose?: () => void;
 }) {
+  if (task.kind === "chat") {
+    return <CloseChatDialog title={task.title} onCancel={onCancel} onClose={onClose} />;
+  }
   return (
     <ModalCard
       title={`Close ${task.title}?`}

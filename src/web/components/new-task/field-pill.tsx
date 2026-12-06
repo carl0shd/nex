@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 export interface FieldPillContent {
   icon?: ReactNode;
   label: string;
+  trailing?: ReactNode;
   shrink?: boolean;
 }
 
@@ -44,6 +45,7 @@ function AnimatedLabel({ label, shrink }: { label: string; shrink: boolean }) {
 export function FieldPill({
   icon,
   label,
+  trailing,
   open = false,
   shrink = false,
   animate = true,
@@ -78,6 +80,7 @@ export function FieldPill({
       ) : (
         <span className="truncate">{label}</span>
       )}
+      {trailing && <span className="flex shrink-0 items-center gap-[5px]">{trailing}</span>}
       <ChevronDown width={10} height={10} strokeWidth={2.5} className="shrink-0 text-ink-4" />
     </button>
   );
