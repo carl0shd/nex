@@ -1,5 +1,46 @@
 # nex
 
+## 2.3.0
+
+### Minor Changes
+
+- 05d6ab1: Claude can now use the built-in browser to check its work: open your task's pages, read them, click, type, take screenshots and read the console, even while the task is in the background.
+- 58c3755: Chats show up as cards in Tasks next to your tasks, with their own notes and shell, and closing one keeps its files.
+- 58c3755: New chats let you talk to Claude without a worktree, about one of your projects or about nothing in particular, from the sidebar, the Overview or ⌘N.
+- 171c221: New onboarding step to turn on memory, so Claude remembers what you teach it from your first task.
+- 58c3755: Starting a task or a chat now takes a single message, with @ to mention files and a preview of the branch name as you type.
+- 151f9c4: New personal chats that belong to no workspace, for anything that isn’t about a project.
+- 58c3755: The sidebar now groups your work into Agents, Chats and Tasks, each with its own + button, anything waiting on you moves to Needs you at the top, and your workspaces and projects moved to a Projects menu at the bottom.
+- 8990d63: New built-in browser in the focus view, to open your task's addresses or any page next to the conversation, on a desktop or phone width.
+- 5cfb4d5: New focus view for tasks and chats: the conversation fills the window, with its changes, files, browser, shell and notes in a side panel and its account, context and connectors one click away.
+- 66a5df5: Chats now have a Files tab that lists what Claude makes for them, shows when a file is still being written and previews documents, text and images.
+- e8e6bb6: New in chats: when a chat turns into code work, Claude can offer to hand it off to a new task with its own worktree that picks up the same conversation, once you agree.
+- e8e6bb6: Claude can now work with Nex itself: it can show you a panel or a changed file, rename the task, keep its notes, send you a notification, and check its environment or run your quick commands, with each step shown in the conversation under the Nex logo.
+- 48c03f2: New Memory section in settings: turn memory on or off, open your Personal memory, choose whether Claude keeps its own memory too, and pick which workspaces and projects keep one, which you can also choose when adding a project.
+- 952ed21: New memory: Claude now remembers what it learns across your tasks and chats, in a Personal memory, one for each workspace and one for each project, and each conversation shows which memories it used and what it saved.
+- 8acf633: New in search: look through your memories from ⌘K, open one to read it, see where it was used, forget it or change it in a chat.
+- ed23823: Agents can now run by themselves on a schedule or every few minutes, and runs that find nothing stay out of your way.
+- ed23823: Claude can now hand work to your other agents, follow their progress and get their answers back in the same chat.
+- c3fbb88: New agents: save a reusable Claude setup per workspace with its own instructions, model, connectors, project and account, or turn a chat into one with Save as agent.
+- c3fbb88: New option to create an agent with Claude: it asks you a few questions and fills in the new agent for you to review.
+- deea1f5: New option to keep Nex running in the menu bar, showing what needs you and letting your agents keep working after you close the window.
+
+### Patch Changes
+
+- 05d6ab1: The browser's menu can now save a screenshot, reload without cache, open DevTools and clear browsing data.
+- 151f9c4: New option to delete a closed chat along with its conversation, notes and files.
+- 780d930: We refreshed the pages a task address shows while its environment is paused, starting or not running.
+- 6b9276f: We fixed an issue where the file picker in the message box showed nothing in a task with no changes yet; it now lists the top folder.
+- abc2c7d: We refreshed the light theme: a brighter background, its own sky for home and tasks, and a clear edge around the sidebar and title bar.
+- 3f0ddc1: We added a way to reopen closed chats from the sidebar and the command palette, and to open their folder in Finder.
+- e5b6d08: The side panel of an expanded task can now be resized, and keeps its width.
+- 58c3755: We now give new tasks and chats a short title from your first message, and a clearer branch name while the branch hasn't been pushed yet.
+- b740977: New button in the title bar to switch between the light and dark theme.
+- deea1f5: When Nex opens at login it now starts quietly in the menu bar, so scheduled agents run without a window popping up.
+- c0d2c41: We added Move up and Move down so you can order your agents in the sidebar.
+- 487cc1f: New shortcut: ⌘W minimizes the task you have open, taking it off the Tasks strip while it stays in the sidebar.
+- 99bf01a: We removed several small jumps across the app: dialogs and lists no longer shift sideways when they start to scroll, and counters and times no longer nudge the text around them as they change.
+
 ## 2.2.3
 
 ### Patch Changes
