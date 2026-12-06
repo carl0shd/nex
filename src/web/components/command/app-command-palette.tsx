@@ -1,11 +1,28 @@
 import { useEffect, useState } from "react";
-import { Code, FolderOpen, FolderPlus, PanelLeft, Plus, SunMoon } from "lucide-react";
+import {
+  Brain,
+  Code,
+  FolderOpen,
+  FolderPlus,
+  MessageSquare,
+  MessageSquarePlus,
+  PanelLeft,
+  Plus,
+  SunMoon,
+} from "lucide-react";
+import type { MemoryHit } from "@native/memory/types";
 import {
   CommandPalette,
   type CommandGroup,
+  type CommandHint,
   type CommandItem,
   type CommandTaskStatus,
 } from "@/components/command/command-palette";
+import { useMemorySearch } from "@/components/command/use-memory-search";
+import { useMemoryChat } from "@/components/memory/use-memory-chat";
+import { lookupPrompt } from "@/lib/memory-chat";
+import { memoryDate } from "@/lib/memory-journal";
+import { memoryReady, useMemoryStore } from "@/stores/memory.store";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { shortcutLabel } from "@/lib/app-shortcuts";
 import { notifyCompact } from "@/lib/notify";
@@ -28,7 +45,31 @@ const AGENT_STATUS: Record<string, CommandTaskStatus> = {
   idle: "idle",
 };
 
-type ActionId = "new-task" | "new-project" | "ide" | "finder" | "theme" | "sidebar";
+type ActionId =
+  | "new-task"
+  | "new-chat"
+  | "new-project"
+  | "ide"
+  | "finder"
+  | "theme"
+  | "sidebar"
+  | "search-memory"
+  | "memory-in-chat";
+
+const MEMORY_HINTS: readonly CommandHint[] = [
+  { keys: "↑↓", label: "move" },
+  { keys: "↵", label: "open" },
+  { keys: "⌘↵", label: "open in a chat" },
+];
+
+const memoryItem = (hit: MemoryHit): CommandItem => ({
+  kind: "memory",
+  id: `${hit.brain}\n${hit.path}`,
+  label: hit.title,
+  meta: [hit.source.label, memoryDate(hit.updatedAt)].filter(Boolean).join(" · "),
+});
+
+const lookupTitle = (query: string) => `Memory: ${query.trim()}`;
 
 function openInEditor(app: string, path: string) {
   void window.api.openWith(app, path).then((opened) => {
@@ -58,8 +99,21 @@ function useWorktreeFiles(path: string | null, enabled: boolean): string[] {
 
 export function AppCommandPalette() {
   const open = useCommandPaletteStore((s) => s.open);
+  const mode = useCommandPaletteStore((s) => s.mode);
+  const initialQuery = useCommandPaletteStore((s) => s.query);
   const toggle = useCommandPaletteStore((s) => s.toggle);
   const hide = useCommandPaletteStore((s) => s.hide);
+  const showMemory = useCommandPaletteStore((s) => s.showMemory);
+  const showAll = useCommandPaletteStore((s) => s.showAll);
+  const memoryStatus = useMemoryStore((s) => s.status);
+  const openSheet = useMemoryStore((s) => s.openSheet);
+  const startMemoryChat = useMemoryChat();
+  const [query, setQuery] = useState(initialQuery);
+  const [queryFor, setQueryFor] = useState({ mode, initialQuery, open });
+  if (queryFor.mode !== mode || queryFor.initialQuery !== initialQuery || queryFor.open !== open) {
+    setQueryFor({ mode, initialQuery, open });
+    setQuery(initialQuery);
+  }
   const sessions = useWorkspaceStore((s) => s.sessions);
   const projects = useWorkspaceStore((s) => s.projects);
   const generalProjects = useWorkspaceStore((s) => s.generalProjects);
@@ -79,6 +133,9 @@ export function AppCommandPalette() {
 
   const activeTask = sessions.find((session) => session.id === activeTaskId) ?? null;
   const files = useWorktreeFiles(activeTask?.worktreePath ?? null, open);
+  const canRemember = memoryReady(memoryStatus);
+  const inMemory = mode === "memory";
+  const memory = useMemorySearch(query, open && inMemory && canRemember);
   if (!open) return null;
 
   const statusOf = (sessionId: string): CommandTaskStatus => {
@@ -106,6 +163,24 @@ export function AppCommandPalette() {
       icon: Plus,
       kbd: shortcutLabel("new-task"),
     },
+    {
+      kind: "action",
+      id: "new-chat",
+      label: "New chat",
+      icon: MessageSquarePlus,
+      kbd: shortcutLabel("new-chat"),
+    },
+    ...(canRemember && !query.trim()
+      ? [
+          {
+            kind: "action" as const,
+            id: "search-memory",
+            label: "Search memory",
+            icon: Brain,
+            keywords: ["memory", "memories", "remember"],
+          },
+        ]
+      : []),
     ...(workspaceForProject
       ? [{ kind: "action" as const, id: "new-project", label: "New project", icon: FolderPlus }]
       : []),
@@ -181,11 +256,67 @@ export function AppCommandPalette() {
           },
         ]
       : []),
+    ...(canRemember && query.trim()
+      ? [
+          {
+            id: "memory",
+            label: "Memory",
+            ranked: true,
+            items: [
+              {
+                kind: "action" as const,
+                id: "search-memory",
+                label: `Search memory for “${query.trim()}”`,
+                icon: Brain,
+              },
+            ],
+          },
+        ]
+      : []),
     { id: "actions", label: "Actions", items: actions },
   ];
 
+  const memoryGroups: CommandGroup[] = [
+    ...(memory.hits.length > 0
+      ? [{ id: "memories", label: "Memories", ranked: true, items: memory.hits.map(memoryItem) }]
+      : []),
+    ...(query.trim() || memory.hits.length > 0
+      ? [
+          {
+            id: "memory-actions",
+            label: "Actions",
+            ranked: true,
+            items: [
+              ...(query.trim()
+                ? [
+                    {
+                      kind: "action" as const,
+                      id: "memory-in-chat",
+                      label: "Search memory in a new chat",
+                      icon: MessageSquare,
+                    },
+                  ]
+                : []),
+              {
+                kind: "action" as const,
+                id: "new-chat",
+                label: "New chat",
+                icon: MessageSquarePlus,
+                kbd: shortcutLabel("new-chat"),
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
+
+  const lookUp = () =>
+    startMemoryChat({ title: lookupTitle(query), prompt: lookupPrompt(query), hit: null });
+
   const runAction = (id: ActionId) => {
     if (id === "new-task") showNewTask(activeTask?.projectId);
+    if (id === "new-chat") showNewTask(undefined, { mode: "chat" });
+    if (id === "memory-in-chat" && query.trim()) lookUp();
     if (id === "new-project" && workspaceForProject) showAddProject(workspaceForProject);
     if (id === "ide" && activeTask && editor) openInEditor(editor, activeTask.worktreePath);
     if (id === "finder" && activeTask) void window.api.openInFinder(activeTask.worktreePath);
@@ -193,11 +324,54 @@ export function AppCommandPalette() {
     if (id === "sidebar") toggleSidebar();
   };
 
+  if (inMemory) {
+    return (
+      <CommandPalette
+        key="memory"
+        groups={canRemember ? memoryGroups : []}
+        defaultQuery={initialQuery}
+        placeholder="Search memory…"
+        scope="Memory"
+        hints={MEMORY_HINTS}
+        emptyLabel={
+          !canRemember
+            ? "Memory is off. Turn it on in Settings › Memory."
+            : !query.trim()
+              ? "Type to search your memories"
+              : memory.searching
+                ? "Searching memory…"
+                : undefined
+        }
+        onQueryChange={setQuery}
+        onLeaveScope={() => showAll()}
+        onClose={hide}
+        onSelect={({ item, split }) => {
+          hide();
+          if (item.kind === "memory") {
+            const hit = memory.hits.find((candidate) => memoryItem(candidate).id === item.id);
+            if (!hit) return;
+            if (split && query.trim()) {
+              startMemoryChat({ title: lookupTitle(query), prompt: lookupPrompt(query), hit });
+            } else openSheet(hit);
+          }
+          if (item.kind === "action") runAction(item.id as ActionId);
+        }}
+      />
+    );
+  }
+
   return (
     <CommandPalette
+      key="all"
       groups={groups}
+      defaultQuery={initialQuery}
+      onQueryChange={setQuery}
       onClose={hide}
       onSelect={({ item, split }) => {
+        if (item.kind === "action" && item.id === "search-memory") {
+          showMemory(query);
+          return;
+        }
         hide();
         if (item.kind === "task") {
           if (split) openFocus(item.id);

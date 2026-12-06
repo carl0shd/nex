@@ -6,8 +6,9 @@ import {
   type ComponentType,
   type KeyboardEvent,
 } from "react";
-import { FileIcon, FolderGit2, GitBranch, Search } from "lucide-react";
+import { Brain, FileIcon, FolderGit2, GitBranch, Search } from "lucide-react";
 import { Kbd } from "@/components/atoms/kbd";
+import { ValuePill } from "@/components/atoms/value-pill";
 import { Overlay } from "@/components/primitives/overlay";
 import { searchItems, stepIndex } from "@/lib/command-search";
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ export type CommandItem =
   | (CommandBase & { kind: "task"; project: string; status: CommandTaskStatus })
   | (CommandBase & { kind: "file" })
   | (CommandBase & { kind: "project"; workspace: string })
+  | (CommandBase & { kind: "memory"; meta: string })
   | (CommandBase & { kind: "action"; icon: CommandIcon; kbd?: string });
 
 export interface CommandGroup {
@@ -33,8 +35,19 @@ export interface CommandGroup {
   label: string;
   items: readonly CommandItem[];
   onlyWhenSearching?: boolean;
+  ranked?: boolean;
   limit?: number;
 }
+
+export interface CommandHint {
+  keys: string;
+  label: string;
+}
+
+const DEFAULT_HINTS: readonly CommandHint[] = [
+  { keys: "↑↓", label: "navigate" },
+  { keys: "↵", label: "open" },
+];
 
 export interface CommandChoice {
   item: CommandItem;
@@ -47,7 +60,33 @@ const STATUS: Record<CommandTaskStatus, { label: string; tone: string }> = {
   idle: { label: "Idle", tone: "text-ink-4" },
 };
 
-function CommandRowContent({ item }: { item: CommandItem }) {
+function CommandRowContent({ item, active }: { item: CommandItem; active: boolean }) {
+  if (item.kind === "memory") {
+    return (
+      <>
+        <Brain
+          width={14}
+          height={14}
+          strokeWidth={2}
+          className={cn("shrink-0", active ? "text-ink-3" : "text-ink-4")}
+        />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-sm text-ink" title={item.label}>
+            {item.label}
+          </span>
+          <span className="truncate text-2xs text-ink-4 tabular-nums">{item.meta}</span>
+        </span>
+        <Kbd
+          className={cn(
+            "shrink-0 transition-opacity duration-150",
+            active ? "opacity-100" : "opacity-0",
+          )}
+        >
+          ↵
+        </Kbd>
+      </>
+    );
+  }
   if (item.kind === "task") {
     const status = STATUS[item.status];
     return (
@@ -104,12 +143,22 @@ export function CommandPalette({
   groups,
   defaultQuery = "",
   placeholder = "Jump to a task, project, file or action…",
+  scope,
+  hints = DEFAULT_HINTS,
+  emptyLabel,
+  onQueryChange,
+  onLeaveScope,
   onSelect,
   onClose,
 }: {
   groups: readonly CommandGroup[];
   defaultQuery?: string;
   placeholder?: string;
+  scope?: string;
+  hints?: readonly CommandHint[];
+  emptyLabel?: string;
+  onQueryChange?: (query: string) => void;
+  onLeaveScope?: () => void;
   onSelect: (choice: CommandChoice) => void;
   onClose: () => void;
 }) {
@@ -124,7 +173,10 @@ export function CommandPalette({
         .filter((group) => !group.onlyWhenSearching || query.trim())
         .map((group) => ({
           ...group,
-          items: searchItems(group.items, query).slice(0, group.limit),
+          items: (group.ranked ? [...group.items] : searchItems(group.items, query)).slice(
+            0,
+            group.limit,
+          ),
         }))
         .filter((group) => group.items.length > 0),
     [groups, query],
@@ -161,6 +213,9 @@ export function CommandPalette({
     } else if (event.key === "Escape") {
       event.preventDefault();
       onClose();
+    } else if (event.key === "Backspace" && !query && onLeaveScope) {
+      event.preventDefault();
+      onLeaveScope();
     }
   };
 
@@ -168,12 +223,15 @@ export function CommandPalette({
     <Overlay offset={96} onClose={onClose}>
       <div
         role="dialog"
-        aria-label="Command palette"
+        aria-label={scope ? `Search ${scope.toLowerCase()}` : "Command palette"}
         className="enter-pop relative h-fit w-[640px] overflow-hidden rounded-panel bg-surface-raised shadow-modal"
         style={{ transformOrigin: "top center" }}
       >
         <div className="flex h-[52px] items-center gap-2.5 border-b border-line px-4">
           <Search width={16} height={16} strokeWidth={2} className="shrink-0 text-ink-3" />
+          {scope && (
+            <ValuePill className="h-5 rounded-[6px] px-1.5 text-xs text-ink-2">{scope}</ValuePill>
+          )}
           <input
             autoFocus
             aria-label="Search"
@@ -185,6 +243,7 @@ export function CommandPalette({
             onChange={(event) => {
               setQuery(event.target.value);
               setActive(0);
+              onQueryChange?.(event.target.value);
             }}
             onKeyDown={onKeyDown}
             className="min-w-0 flex-1 bg-transparent text-md text-ink outline-none placeholder:text-ink-5"
@@ -204,8 +263,9 @@ export function CommandPalette({
             className="pointer-events-none absolute inset-x-1.5 rounded-control bg-hover-2 opacity-0 transition-[top,height] duration-150 ease-out"
           />
           {visible.length === 0 && (
-            <div className="flex h-24 items-center justify-center text-sm text-ink-4">
-              No results for “{query.trim()}”
+            <div className="flex h-24 items-center justify-center px-6 text-center text-sm text-ink-4">
+              {emptyLabel ??
+                (query.trim() ? `No results for “${query.trim()}”` : "Nothing here yet")}
             </div>
           )}
           {visible.map((group, groupIndex) => (
@@ -231,11 +291,12 @@ export function CommandPalette({
                     onMouseMove={() => setActive(index)}
                     onClick={(event) => choose(item, event.metaKey)}
                     className={cn(
-                      "interactive press-wide relative flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left select-none",
+                      "interactive press-wide relative flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left select-none",
+                      item.kind === "memory" ? "h-11" : "h-9",
                       index === active ? "text-ink" : "text-ink-3",
                     )}
                   >
-                    <CommandRowContent item={item} />
+                    <CommandRowContent item={item} active={index === active} />
                   </button>
                 );
               })}
@@ -244,8 +305,9 @@ export function CommandPalette({
         </div>
 
         <div className="flex h-9 items-center gap-4 border-t border-line px-4 text-2xs text-ink-4">
-          <FooterHint keys="↑↓" label="navigate" />
-          <FooterHint keys="↵" label="open" />
+          {hints.map((hint) => (
+            <FooterHint key={hint.keys} keys={hint.keys} label={hint.label} />
+          ))}
         </div>
       </div>
     </Overlay>
