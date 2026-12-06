@@ -96,7 +96,9 @@ function useFocusEscape(
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest("input, textarea, select, [role='dialog'], [role='menu']")) return;
       if (isTypingText(event.target) || document.querySelector(OPEN_OVERLAY)) return;
-      onEscape();
+      setTimeout(() => {
+        if (!event.defaultPrevented) onEscape();
+      });
     },
     {
       target: rootRef,

@@ -2,4 +2,4 @@
 "nex": patch
 ---
 
-New Move up and Move down options to order your agents in the sidebar.
+We added Move up and Move down so you can order your agents in the sidebar.

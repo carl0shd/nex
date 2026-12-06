@@ -10,6 +10,8 @@ describe("memoryCommand", () => {
     expect(memoryCommand("rg kioku src")).toBeNull();
     expect(memoryCommand("git clone https://github.com/monoku/kioku tmp")).toBeNull();
     expect(memoryCommand("echo kioku handoff")).toBeNull();
+    expect(memoryCommand('git commit -m "fix: notes\nkioku is where memories live"')).toBeNull();
+    expect(memoryCommand("cat <<'EOF'\nkioku rocks\nEOF")).toBeNull();
   });
 
   it("keeps every other memory call behind a muted row", () => {
@@ -21,6 +23,7 @@ describe("memoryCommand", () => {
       "kioku doctor --json",
       "kioku config get home",
       "kioku --version",
+      "kioku",
     ]) {
       expect(memoryCommand(command)).toMatchObject({ verb: "Checked memory", muted: true });
     }

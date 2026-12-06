@@ -1,5 +1,8 @@
-const KIOKU_CALL =
-  /(?:^|[;&|(\n])\s*(?:\S*\/)?kioku(?=\s|$)(?:\s+([a-z][a-z-]*)\b)?(?:\s+([a-z][a-z-]*)\b)?/;
+const KIOKU_VERBS =
+  "page|brain|namespace|search|handoff|sync|init|setup|doctor|config|update|completion|plugin|hook|help";
+const KIOKU_CALL = new RegExp(
+  `(?:^|[;&|(\\n])\\s*(?:\\S*\\/)?kioku(?:\\s+(${KIOKU_VERBS})\\b(?:\\s+([a-z-]+))?|\\s+-[\\w-]+|(?=\\s*(?:$|[;&|)\\n])))`,
+);
 const TITLE = /--title\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/;
 
 export interface MemoryAction {

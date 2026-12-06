@@ -386,7 +386,9 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   commit, push and open the pull request; ⌘↵ (`useFocusHotkey`, only while no dialog, menu, ⌘K, new
   task or agent dialog is open) toggles focus for the active task, Esc (a `useHotkey` targeted at the
   view's root `<section>`, which takes focus when the view opens) goes back when Claude is idle, you
-  aren't typing and no dialog or menu is open, and ⌃1–4 switch the dock tabs; quick commands stay
+  aren't typing, no dialog or menu is open and no other handler took the key (it checks
+  `defaultPrevented` a tick later, which is how the image viewer keeps its Esc), and ⌃1–4 switch the
+  dock tabs; quick commands stay
   on the strip card), `files/` (`AppSessionFiles` in a chat's Files tab: `FilesView` with the count
   and Open in Finder, `FileList` (`FileIcon` by kind, size and age or "writing…") and `FilePreview` —
   markdown rendered with `MarkdownText`, text and code as a `CodeBlock`, images through

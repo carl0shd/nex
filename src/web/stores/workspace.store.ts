@@ -16,7 +16,7 @@ import type { SessionChange } from "@native/chats/types";
 import type { NexView } from "@native/nex-mcp/types";
 import { placeSubset } from "@/lib/agent-strip";
 import { DEFAULT_DOCK, type DockState, type DockTab } from "@/lib/dock";
-import { runAwaitsUser } from "@/lib/sidebar-model";
+import { isQuietRun, runAwaitsUser } from "@/lib/sidebar-model";
 import { badgeFields, storedWorkspaceIcon, type WorkspaceIconName } from "@/lib/workspace-icons";
 
 type TerminalState = Pick<Terminal, "id" | "sessionId" | "type" | "status" | "name" | "isPrimary">;
@@ -518,7 +518,8 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       set((state) => ({
         archivedChats: state.archivedChats.filter((session) => session.id !== id),
       }));
-      get().openTask(id);
+      if (isQuietRun(restored)) get().openFocus(id);
+      else get().openTask(id);
     },
     openFocus: (id) => {
       seeRun(id);
