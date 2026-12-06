@@ -7,6 +7,20 @@ export interface ToastTask {
   project: string;
   branch: string;
   worktreePath: string;
+  chat?: boolean;
+}
+
+export function placeMeta(task: Pick<ToastTask, "project" | "branch" | "chat">): string {
+  if (task.chat) return `${task.project} · Chat`;
+  return task.branch ? `${task.project} · ${task.branch}` : task.project;
+}
+
+export function exitedBody(code: number | null | undefined, chat = false): string {
+  const how = typeof code === "number" ? ` with code ${code}` : "";
+  const kept = chat
+    ? "Its files are still in its folder."
+    : "Your changes are still in the worktree.";
+  return `The agent exited${how}. ${kept}`;
 }
 
 export interface NeedsYouCopy {
@@ -31,7 +45,7 @@ function firstQuestion(input: Record<string, unknown>): string {
 }
 
 export function needsYouCopy(request: PermissionRequest, task: ToastTask): NeedsYouCopy {
-  const base = { meta: `${task.project} · ${task.branch}`, title: task.title };
+  const base = { meta: placeMeta(task), title: task.title };
   if (request.tool === "AskUserQuestion") {
     const question = firstQuestion(request.input);
     return {

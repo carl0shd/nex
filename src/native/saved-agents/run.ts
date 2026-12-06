@@ -1,10 +1,31 @@
 import * as savedAgentRepo from "@native/db/repositories/saved-agent.repo";
 import type { RunSavedAgentInput, Session } from "@native/db/types";
 import { DEFAULT_AGENT_SETTINGS } from "@native/agents/agent-settings";
+import { mcpStatus, mcpToggle, sendToAgent } from "@native/agents/agent-runner";
 import { startChat } from "@native/chats/start-chat";
 import { readPreferences } from "@native/main/preferences";
+import { NEX_MCP_SERVER } from "@native/nex-mcp/registry";
+import { firstLine } from "@native/saved-agents/relay";
 
-const TITLE_LENGTH = 80;
+async function limitConnectors(sessionId: string, allowed: readonly string[]) {
+  const keep = new Set([...allowed.map((name) => name.toLowerCase()), NEX_MCP_SERVER]);
+  for (const server of await mcpStatus(sessionId)) {
+    if (keep.has(server.name.toLowerCase()) || server.status === "disabled") continue;
+    await mcpToggle(sessionId, server.name, false);
+  }
+}
+
+function sendAfterConnectors(sessionId: string, allowed: readonly string[], message: string) {
+  void limitConnectors(sessionId, allowed)
+    .catch((error) => console.warn("Couldn't limit the agent's connectors:", error))
+    .finally(() => {
+      try {
+        sendToAgent(sessionId, message);
+      } catch (error) {
+        console.warn("Couldn't start the agent:", error);
+      }
+    });
+}
 
 export async function runSavedAgent(input: RunSavedAgentInput): Promise<Session> {
   const agent = savedAgentRepo.getById(input.agentId);
@@ -12,12 +33,14 @@ export async function runSavedAgent(input: RunSavedAgentInput): Promise<Session>
   const prefs = readPreferences();
   const projectId =
     input.projectId === undefined ? (agent.projectId ?? undefined) : (input.projectId ?? undefined);
-  return startChat({
+  const message = input.message.trim();
+  const limited = agent.mcpServers !== null && message.length > 0;
+  const session = await startChat({
     workspaceId: agent.workspaceId,
     projectId,
-    title: input.message.slice(0, TITLE_LENGTH),
+    title: firstLine(message) || agent.name,
     accountId: agent.accountId ?? undefined,
-    prompt: input.message,
+    prompt: limited ? undefined : message,
     agentSettings: {
       model: agent.model || prefs.model || DEFAULT_AGENT_SETTINGS.model,
       effort: agent.effort || prefs.effort || DEFAULT_AGENT_SETTINGS.effort,
@@ -28,4 +51,6 @@ export async function runSavedAgent(input: RunSavedAgentInput): Promise<Session>
     runTrigger: input.trigger ?? "manual",
     runLate: input.late,
   });
+  if (limited) sendAfterConnectors(session.id, agent.mcpServers ?? [], message);
+  return session;
 }
