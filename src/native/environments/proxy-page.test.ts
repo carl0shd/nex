@@ -3,7 +3,6 @@ import { proxyPageHtml, wantsHtml, type ProxyPage } from "./proxy-page";
 
 const page: ProxyPage = {
   tone: "waiting",
-  status: "Paused",
   title: "<b>task</b> is paused",
   detail: "Open the task in Nex.",
   text: "paused",
