@@ -46,6 +46,11 @@ describe("filePickerView", () => {
     ]);
   });
 
+  it("lists the top folder when nothing changed or was opened", () => {
+    const view = filePickerView([{ path: "src/app.ts" }, { path: "README.md" }], "");
+    expect(filePickerEntries(view).map((entry) => entry.name)).toEqual(["README.md", "src"]);
+  });
+
   it("ranks name prefixes first, then what the task touched", () => {
     const view = filePickerView(FILES, "log");
     expect(filePickerEntries(view).map((entry) => entry.name)).toEqual([

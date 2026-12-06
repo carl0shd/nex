@@ -15,7 +15,7 @@ export interface FileEntry {
 }
 
 export type FilePickerView =
-  | { mode: "suggested"; changed: FileEntry[]; recent: FileEntry[] }
+  | { mode: "suggested"; changed: FileEntry[]; recent: FileEntry[]; top: FileEntry[] }
   | { mode: "search"; matches: FileEntry[] }
   | { mode: "folder"; folder: string; entries: FileEntry[] };
 
@@ -82,11 +82,14 @@ export function filePickerView(files: readonly WorktreeFile[], query: string): F
     if (entries.length) return { mode: "folder", folder: query, entries };
   }
   if (!query) {
-    return {
-      mode: "suggested",
-      changed: files.filter((file) => file.status).map((file) => toEntry(file.path, file.status)),
-      recent: files.filter((file) => file.recent && !file.status).map((file) => toEntry(file.path)),
-    };
+    const changed = files
+      .filter((file) => file.status)
+      .map((file) => toEntry(file.path, file.status));
+    const recent = files
+      .filter((file) => file.recent && !file.status)
+      .map((file) => toEntry(file.path));
+    const top = changed.length || recent.length ? [] : folderEntries(files, "");
+    return { mode: "suggested", changed, recent, top };
   }
   const needle = query.toLowerCase();
   const familiarity = (file: WorktreeFile) => (file.status ? 0 : file.recent ? 1 : 2);
@@ -107,7 +110,7 @@ export function filePickerView(files: readonly WorktreeFile[], query: string): F
 }
 
 export function filePickerEntries(view: FilePickerView): FileEntry[] {
-  if (view.mode === "suggested") return [...view.changed, ...view.recent];
+  if (view.mode === "suggested") return [...view.changed, ...view.recent, ...view.top];
   return view.mode === "search" ? view.matches : view.entries;
 }
 

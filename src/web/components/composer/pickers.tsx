@@ -227,6 +227,11 @@ export function FilePicker({
           {rows(view.changed)}
           {view.recent.length > 0 && <MenuLabel className="h-[26px]">Recent</MenuLabel>}
           {rows(view.recent, view.changed.length)}
+          {view.top.length > 0 && <MenuLabel className="h-[26px]">Files</MenuLabel>}
+          {rows(view.top, view.changed.length + view.recent.length, false)}
+          {view.changed.length + view.recent.length + view.top.length === 0 && (
+            <div className="flex h-[30px] items-center px-2.5 text-xs text-ink-4">No files yet</div>
+          )}
         </>
       )}
       {view.mode === "search" && (
