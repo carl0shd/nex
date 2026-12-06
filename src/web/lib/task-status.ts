@@ -1,4 +1,4 @@
-import type { SidebarTaskStatus, SidebarWorkspace } from "@/components/sidebar/types";
+import type { SidebarEntry, SidebarTaskStatus } from "@/components/sidebar/types";
 import { shortAge } from "@/lib/sidebar-model";
 
 export interface TaskStatusItem {
@@ -15,24 +15,25 @@ export const byStatus = (a: Pick<TaskStatusItem, "status">, b: Pick<TaskStatusIt
   STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
 
 export function taskStatusItems(
-  workspaces: readonly SidebarWorkspace[],
+  entries: readonly Pick<
+    SidebarEntry,
+    "id" | "title" | "status" | "openedAt" | "project" | "workspace" | "quiet"
+  >[],
   now: number,
   askingIds: ReadonlySet<string> = new Set(),
 ): TaskStatusItem[] {
-  return workspaces
-    .flatMap((workspace) => workspace.projects)
-    .flatMap((project) =>
-      project.tasks.map((task) => {
-        const status = askingIds.has(task.id) ? "waiting" : task.status;
-        return {
-          id: task.id,
-          title: task.title,
-          project: project.name,
-          status,
-          age: status === "waiting" ? "" : shortAge(task.openedAt, now),
-        };
-      }),
-    )
+  return entries
+    .filter((entry) => !entry.quiet)
+    .map((entry) => {
+      const status = askingIds.has(entry.id) ? "waiting" : entry.status;
+      return {
+        id: entry.id,
+        title: entry.title,
+        project: entry.project ?? entry.workspace.name,
+        status,
+        age: status === "waiting" ? "" : shortAge(entry.openedAt, now),
+      };
+    })
     .toSorted(byStatus);
 }
 

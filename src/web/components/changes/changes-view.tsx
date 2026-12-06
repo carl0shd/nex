@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { ChevronsDownUp, ChevronsUpDown, GitPullRequest } from "lucide-react";
-import { Button } from "@/components/atoms/button";
+import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { IconButton } from "@/components/atoms/icon-button";
 import { SegmentedControl } from "@/components/atoms/segmented-control";
 import { ChangedFileList } from "@/components/changes/changed-file-list";
@@ -68,14 +67,27 @@ function LayoutToggle({
 
 export function ChangesView({
   files,
+  focusPath,
   onAsk,
   onOpenPanel,
 }: {
   files: readonly ChangedFile[];
+  focusPath?: { path: string; request: number } | null;
   onAsk?: (question: string, lines: string, text?: string) => void;
   onOpenPanel?: () => void;
 }) {
   const changes = useChanges(files.slice(0, 1).map((file) => file.path));
+  const [focused, setFocused] = useState<{ path: string; request: number } | null>(null);
+  if (
+    focusPath &&
+    focusPath.request > (focused?.request ?? 0) &&
+    files.some((file) => file.path === focusPath.path)
+  ) {
+    setFocused(focusPath);
+    if (!changes.expanded.includes(focusPath.path)) {
+      changes.setExpanded([...changes.expanded, focusPath.path]);
+    }
+  }
   const sum = totals(files);
   if (files.length === 0) return <NoChanges />;
   return (
@@ -102,6 +114,7 @@ export function ChangesView({
         layout={changes.layout}
         selection={changes.selection}
         onSelectionChange={changes.setSelection}
+        scrollTo={focused?.path ?? null}
         className="min-h-0 flex-1 px-3"
       />
       {changes.label && (
@@ -119,13 +132,7 @@ export function ChangesView({
   );
 }
 
-export function ChangesDock({
-  files,
-  onCreatePullRequest,
-}: {
-  files: readonly ChangedFile[];
-  onCreatePullRequest?: () => void;
-}) {
+export function ChangesDock({ files }: { files: readonly ChangedFile[] }) {
   const [selected, setSelected] = useState(files[0]?.path ?? "");
   const changes = useChanges([]);
   const sum = totals(files);
@@ -135,10 +142,6 @@ export function ChangesDock({
       <div className="flex h-8 shrink-0 items-center gap-2 pl-1">
         <span className="text-xs text-ink-2">{files.length} files</span>
         <DiffStat {...sum} className="text-2xs" />
-        <Button size="xs" className="ml-auto" onClick={onCreatePullRequest}>
-          <GitPullRequest width={12} height={12} strokeWidth={2} />
-          Create PR
-        </Button>
       </div>
       <ChangedFileList
         files={files}
@@ -164,12 +167,10 @@ export function ChangesPanel({
   files,
   base,
   onAsk,
-  onCreatePullRequest,
 }: {
   files: readonly ChangedFile[];
   base: string;
   onAsk?: (question: string, lines: string, text?: string) => void;
-  onCreatePullRequest?: () => void;
 }) {
   const [selected, setSelected] = useState(files[0]?.path ?? "");
   const [scrollTo, setScrollTo] = useState<string | null>(null);
@@ -195,10 +196,6 @@ export function ChangesPanel({
           <DiffStat {...sum} className="text-2xs" />
           <span className="ml-auto flex items-center gap-2">
             <LayoutToggle value={changes.layout} onChange={changes.setLayout} />
-            <Button variant="primary" size="sm" onClick={onCreatePullRequest}>
-              <GitPullRequest width={13} height={13} strokeWidth={2} />
-              Create PR
-            </Button>
           </span>
         </div>
         <DiffList

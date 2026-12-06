@@ -20,6 +20,14 @@ import type {
   CreateSessionInput,
   UpdateSessionInput,
   StartWorkInput,
+  StartChatInput,
+  SavedAgent,
+  CreateSavedAgentInput,
+  UpdateSavedAgentInput,
+  RunSavedAgentInput,
+  AgentDraft,
+  AgentSchedule,
+  AgentScheduleInput,
   Terminal,
   CreateTerminalInput,
   TerminalStatus,
@@ -51,6 +59,17 @@ import type {
   EnvLogSection,
 } from "@native/environments/types";
 import type { UsageGranularity, UsageStats, UsageSummary } from "@native/usage/types";
+import type { SessionChange, SessionFile, SessionFilePreview } from "@native/chats/types";
+import type {
+  MemoryEvent,
+  MemoryHit,
+  MemoryPage,
+  MemoryRef,
+  MemoryScope,
+  MemorySetupState,
+  MemoryStatus,
+} from "@native/memory/types";
+import type { NexCommand } from "@native/nex-mcp/types";
 
 interface NexAPI {
   getOpenAtLogin: () => Promise<boolean>;
@@ -159,7 +178,7 @@ interface NexAPI {
   onAgentModels: (callback: () => void) => () => void;
   onAgentCommands: (callback: (info: { sessionId: string }) => void) => () => void;
   countUncommitted: (worktreePath: string) => Promise<number>;
-  agentInterrupt: (sessionId: string) => Promise<void>;
+  agentInterrupt: (sessionId: string, reason: "interrupt" | "stop") => Promise<void>;
   agentStates: () => Promise<Record<string, AgentRunState>>;
   getBackgroundCommands: () => Promise<Record<string, BackgroundCommand[]>>;
   onBackgroundCommands: (
@@ -289,6 +308,65 @@ interface NexAPI {
   getTaskEnvironmentSize: (sessionId: string) => Promise<number | null>;
   pauseIdleTaskEnvironments: () => Promise<void>;
   onTaskEnvironment: (callback: (state: TaskEnvState) => void) => () => void;
+
+  startChat: (input: StartChatInput) => Promise<Session>;
+  getArchivedSessions: () => Promise<Session[]>;
+  restoreSession: (id: string) => Promise<Session>;
+  deleteChat: (id: string) => Promise<void>;
+  getPersonalWorkspace: () => Promise<Workspace | null>;
+  ensurePersonalWorkspace: () => Promise<Workspace>;
+  seeRun: (id: string) => Promise<void>;
+  onSessionChanged: (callback: (change: SessionChange) => void) => () => void;
+  refineSessionTitle: (
+    sessionId: string,
+    message: string,
+    options: { branch: boolean },
+  ) => Promise<void>;
+  listSessionFiles: (sessionId: string) => Promise<SessionFile[]>;
+  readSessionFile: (sessionId: string, path: string) => Promise<SessionFilePreview>;
+  watchSessionFiles: (sessionId: string, callback: () => void) => () => void;
+
+  getSavedAgents: () => Promise<SavedAgent[]>;
+  createSavedAgent: (input: CreateSavedAgentInput) => Promise<SavedAgent>;
+  updateSavedAgent: (id: string, input: UpdateSavedAgentInput) => Promise<SavedAgent>;
+  deleteSavedAgent: (id: string) => Promise<void>;
+  reorderSavedAgents: (workspaceId: string, orderedIds: string[]) => Promise<void>;
+  onSavedAgentsChanged: (callback: () => void) => () => void;
+  runSavedAgent: (input: RunSavedAgentInput) => Promise<Session>;
+  startAgentInterview: (workspaceId: string) => Promise<Session>;
+  draftAgentFromChat: (sessionId: string) => Promise<AgentDraft>;
+  onAgentDraft: (callback: (draft: AgentDraft) => void) => () => void;
+  getAgentSchedules: () => Promise<AgentSchedule[]>;
+  saveAgentSchedules: (
+    agentId: string,
+    schedules: AgentScheduleInput[],
+  ) => Promise<AgentSchedule[]>;
+  runScheduleNow: (scheduleId: string) => Promise<Session | null>;
+  onSchedulesChanged: (callback: () => void) => () => void;
+
+  getMemoryStatus: () => Promise<MemoryStatus>;
+  setupMemory: () => Promise<MemoryStatus>;
+  onMemorySetup: (callback: (state: MemorySetupState) => void) => () => void;
+  setMemoryEnabled: (enabled: boolean) => Promise<MemoryStatus>;
+  setClaudeOwnMemory: (on: boolean) => Promise<MemoryStatus>;
+  setProjectMemory: (projectId: string, on: boolean) => Promise<Project>;
+  setWorkspaceMemory: (workspaceId: string, on: boolean) => Promise<Workspace>;
+  searchMemory: (query: string, scope?: MemoryScope) => Promise<MemoryHit[]>;
+  getMemory: (ref: MemoryRef) => Promise<MemoryPage | null>;
+  forgetMemory: (ref: MemoryRef) => Promise<void>;
+  openMemoryFolder: (name?: string) => Promise<boolean>;
+  getMemoryEvents: (sessionId: string) => Promise<MemoryEvent[]>;
+  onMemoryEvent: (callback: (event: MemoryEvent) => void) => () => void;
+  onMemoryChanged: (callback: () => void) => () => void;
+
+  onNexCommand: (callback: (command: NexCommand) => void) => () => void;
+  getNexMcpStatus: () => Promise<{ running: boolean; port: number | null }>;
+  browserAttach: (sessionId: string, contentsId: number) => void;
+  browserDetach: (sessionId: string, contentsId: number) => void;
+  browserScreenshot: (sessionId: string) => Promise<string | null>;
+  clearBrowsingData: () => Promise<void>;
+
+  applyBackgroundPreferences: () => Promise<void>;
 
   usage: {
     getSummary: () => Promise<UsageSummary>;

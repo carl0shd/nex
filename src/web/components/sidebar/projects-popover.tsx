@@ -99,9 +99,11 @@ function ProjectsPanel({
 export function ProjectsPopover({
   workspaces,
   actions,
+  compact = false,
 }: {
   workspaces: SidebarWorkspace[];
   actions: ProjectActions;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const projectCount = workspaces.reduce((sum, workspace) => sum + workspace.projects.length, 0);
@@ -110,21 +112,38 @@ export function ProjectsPopover({
       open={open}
       onOpenChange={setOpen}
       strategy="fixed"
-      className="w-full"
+      side={compact ? "right" : "top"}
+      className={compact ? undefined : "w-full"}
       trigger={
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((shown) => !shown)}
-          className={cn(
-            "interactive press-wide flex h-[30px] w-full cursor-pointer items-center gap-2 rounded-control px-2 text-xs font-medium select-none",
-            open ? "bg-hover-2 text-ink" : "text-ink-3 hover:bg-hover",
-          )}
-        >
-          <Folder width={13} height={13} strokeWidth={2} />
-          Projects
-          <span className="ml-auto font-normal text-ink-4 tabular-nums">{projectCount}</span>
-        </button>
+        compact ? (
+          <button
+            type="button"
+            aria-label="Projects"
+            title={`Projects · ${projectCount}`}
+            aria-expanded={open}
+            onClick={() => setOpen((shown) => !shown)}
+            className={cn(
+              "interactive press flex size-9 cursor-pointer items-center justify-center rounded-[9px] select-none",
+              open ? "bg-hover-2 text-ink" : "text-ink-3 hover:bg-hover",
+            )}
+          >
+            <Folder width={15} height={15} strokeWidth={2} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((shown) => !shown)}
+            className={cn(
+              "interactive press-wide flex h-[30px] w-full cursor-pointer items-center gap-2 rounded-control px-2 text-xs font-medium select-none",
+              open ? "bg-hover-2 text-ink" : "text-ink-3 hover:bg-hover",
+            )}
+          >
+            <Folder width={13} height={13} strokeWidth={2} />
+            Projects
+            <span className="ml-auto font-normal text-ink-4 tabular-nums">{projectCount}</span>
+          </button>
+        )
       }
     >
       <ProjectsPanel workspaces={workspaces} actions={actions} onDone={() => setOpen(false)} />

@@ -1,6 +1,7 @@
 import { agentFlagSettings } from "@native/agents/attribution";
 import { cliMode } from "@native/agents/cli-modes";
 import * as settingsRepo from "@native/db/repositories/settings.repo";
+import type { SpawnPlan } from "@native/agents/spawn-plan";
 
 export { cliMode, modeFromCli } from "@native/agents/cli-modes";
 
@@ -33,7 +34,11 @@ export const cliEffort = (effort: string) => CLI_EFFORT[effort] ?? "high";
 
 export const ultracodeOn = (settings: AgentSettings) => settings.effort === "ultracode";
 
-export function cliFlags(settings: AgentSettings, supportsEffort = true): string[] {
+export function cliFlags(
+  settings: AgentSettings,
+  supportsEffort = true,
+  plan?: Pick<SpawnPlan, "allow" | "settings">,
+): string[] {
   return [
     "--model",
     cliModel(settings.model),
@@ -41,7 +46,13 @@ export function cliFlags(settings: AgentSettings, supportsEffort = true): string
     "--permission-mode",
     cliMode(settings.mode),
     "--settings",
-    JSON.stringify(agentFlagSettings(ultracodeOn(settings))),
+    JSON.stringify(
+      agentFlagSettings({
+        ultracode: ultracodeOn(settings),
+        allow: plan?.allow,
+        settings: plan?.settings,
+      }),
+    ),
   ];
 }
 

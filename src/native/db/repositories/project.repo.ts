@@ -1,5 +1,7 @@
 import { randomUUID } from "crypto";
+import { join } from "path";
 import { getDb } from "@native/db/database";
+import { getNexDir } from "@native/paths";
 import type {
   Project,
   CreateProjectInput,
@@ -19,6 +21,8 @@ interface ProjectRow {
   setup: string | null;
   environment: string | null;
   quick_commands: string;
+  kind: string;
+  brain: string | null;
   sort_order: number;
   created_at: string;
 }
@@ -27,6 +31,7 @@ function toProject(row: ProjectRow): Project {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
+    kind: (row.kind ?? "code") as Project["kind"],
     name: row.name,
     path: row.path,
     branchPrefix: row.branch_prefix,
@@ -35,6 +40,7 @@ function toProject(row: ProjectRow): Project {
     setup: row.setup ? (JSON.parse(row.setup) as ProjectSetup) : null,
     environment: row.environment ? (JSON.parse(row.environment) as ProjectEnvironment) : null,
     quickCommands: JSON.parse(row.quick_commands),
+    brain: row.brain ?? null,
     sortOrder: row.sort_order,
     createdAt: row.created_at,
   };
@@ -54,7 +60,7 @@ export function getAll(): Project[] {
 
 export function getByWorkspace(workspaceId: string): Project[] {
   const rows = getDb()
-    .prepare("SELECT * FROM projects WHERE workspace_id = ? ORDER BY sort_order")
+    .prepare("SELECT * FROM projects WHERE workspace_id = ? AND kind = 'code' ORDER BY sort_order")
     .all(workspaceId) as ProjectRow[];
   return rows.map(toProject);
 }
@@ -126,6 +132,10 @@ export function update(id: string, input: UpdateProjectInput): Project {
     fields.push("sort_order = ?");
     values.push(input.sortOrder);
   }
+  if (input.brain !== undefined) {
+    fields.push("brain = ?");
+    values.push(input.brain);
+  }
 
   if (fields.length === 0) {
     const row = getDb().prepare("SELECT * FROM projects WHERE id = ?").get(id) as ProjectRow;
@@ -137,6 +147,26 @@ export function update(id: string, input: UpdateProjectInput): Project {
     .prepare(`UPDATE projects SET ${fields.join(", ")} WHERE id = ? RETURNING *`)
     .get(...values) as ProjectRow;
   return toProject(row);
+}
+
+export function getGeneral(workspaceId: string): Project | null {
+  const row = getDb()
+    .prepare("SELECT * FROM projects WHERE workspace_id = ? AND kind = 'general'")
+    .get(workspaceId) as ProjectRow | undefined;
+  return row ? toProject(row) : null;
+}
+
+export function ensureGeneral(workspaceId: string): Project {
+  const existing = getGeneral(workspaceId);
+  if (existing) return existing;
+  getDb()
+    .prepare(
+      "INSERT OR IGNORE INTO projects (id, workspace_id, name, path, kind) VALUES (?, ?, 'General', ?, 'general')",
+    )
+    .run(randomUUID(), workspaceId, join(getNexDir(), "chats", workspaceId));
+  const created = getGeneral(workspaceId);
+  if (!created) throw new Error(`Workspace not found: ${workspaceId}`);
+  return created;
 }
 
 export function remove(id: string): void {

@@ -1,43 +1,39 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Sidebar } from "@/components/sidebar/sidebar";
 import { SidebarRail } from "@/components/sidebar/sidebar-rail";
-import type { ProjectActions } from "@/components/sidebar/projects-popover";
-import type { SidebarWorkspace } from "@/components/sidebar/types";
+import { ProjectsPopover, type ProjectActions } from "@/components/sidebar/projects-popover";
+import type { SectionActions } from "@/components/sidebar/sidebar-sections";
+import type { SidebarSections, SidebarWorkspace } from "@/components/sidebar/types";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { SIDEBAR_WIDTH } from "@/lib/app-chrome";
-import { inboxGroups } from "@/lib/sidebar-model";
 import { cn } from "@/lib/utils";
 import { useSettingsStore } from "@/stores/settings.store";
 
 export function SidebarFrame({
   workspaces,
+  sections,
   activeTaskId,
   overviewActive = !activeTaskId,
   tasksActive = false,
   creating,
   environments,
   projectActions,
-  onSelectTask,
-  onMinimizeTask,
-  onCloseTask,
+  actions,
   onOverview,
   onTasks,
-  onNewTask,
   onAddWorkspace,
 }: {
   workspaces: SidebarWorkspace[];
+  sections: SidebarSections;
   activeTaskId?: string;
   overviewActive?: boolean;
   tasksActive?: boolean;
   creating?: ReactNode;
-  environments?: ReactNode;
+  environments?: (compact: boolean) => ReactNode;
   projectActions: ProjectActions;
-  onSelectTask?: (id: string) => void;
-  onMinimizeTask?: (id: string, minimized: boolean) => void;
-  onCloseTask?: (id: string) => void;
+  actions: SectionActions;
   onOverview?: () => void;
   onTasks?: () => void;
-  onNewTask?: () => void;
   onAddWorkspace?: () => void;
 }) {
   const collapsed = useSettingsStore((s) => s.sidebarCollapsed);
@@ -55,8 +51,6 @@ export function SidebarFrame({
   useAppHotkey("sidebar", toggleSidebar);
   useAppHotkey("workspace", addWorkspace);
 
-  const groups = useMemo(() => inboxGroups(workspaces), [workspaces]);
-
   return (
     <div
       onTransitionEnd={(event) => {
@@ -70,33 +64,37 @@ export function SidebarFrame({
     >
       {collapsed ? (
         <SidebarRail
-          groups={groups}
+          sections={sections}
           activeTaskId={activeTaskId}
           overviewActive={overviewActive}
           tasksActive={tasksActive}
           onOverview={onOverview}
           onTasks={onTasks}
-          onNewTask={onNewTask}
+          onNewTask={actions.onNewTask}
+          onOpenAgent={actions.onOpenAgent}
           onAddWorkspace={addWorkspace}
-          onSelectTask={onSelectTask}
+          onSelectTask={actions.onSelectTask}
+          footer={
+            <>
+              {environments?.(true)}
+              <ProjectsPopover workspaces={workspaces} actions={projectActions} compact />
+            </>
+          }
           className="h-full"
         />
       ) : (
         <Sidebar
           workspaces={workspaces}
-          groups={groups}
+          sections={sections}
           activeTaskId={activeTaskId}
           overviewActive={overviewActive}
           tasksActive={tasksActive}
           creating={creating}
-          environments={environments}
+          environments={environments?.(false)}
           projectActions={projectActions}
-          onSelectTask={onSelectTask}
-          onMinimizeTask={onMinimizeTask}
-          onCloseTask={onCloseTask}
+          actions={actions}
           onOverview={onOverview}
           onTasks={onTasks}
-          onNewTask={onNewTask}
           onAddWorkspace={onAddWorkspace}
           className="h-full"
         />

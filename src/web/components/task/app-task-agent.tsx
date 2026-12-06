@@ -28,6 +28,7 @@ import { useNow } from "@/hooks/use-now";
 import { useOnline } from "@/hooks/use-online";
 import { useTranscript } from "@/hooks/use-transcript";
 import { useAgentTasks } from "@/hooks/use-agent-tasks";
+import { useConversationInserts } from "@/hooks/use-conversation-inserts";
 import { SubagentSheet } from "@/components/task/subagent-sheet";
 import { mergeEntries, turnTokens } from "@/lib/agent-live";
 import { connectorGroups } from "@/lib/connectors";
@@ -140,6 +141,7 @@ export function AppTaskAgent({
 }) {
   const transcript = useTranscript(terminalId);
   const agentTasks = useAgentTasks(sessionId);
+  const inserts = useConversationInserts(sessionId);
   const tasksByCall = useMemo(
     () => Object.fromEntries(agentTasks.map((task) => [task.toolUseId, task])),
     [agentTasks],
@@ -344,9 +346,9 @@ export function AppTaskAgent({
     !items
       .slice(interruptedAt)
       .some((item) => item.kind === "divider" && INTERRUPTED_LABEL === item.label);
-  const interrupt = () => {
+  const interrupt = (reason: "interrupt" | "stop" = "stop") => {
     if (working) setInterruptedAt(items.length);
-    void window.api.agentInterrupt(sessionId);
+    void window.api.agentInterrupt(sessionId, reason);
     setAgentRunning(sessionId, false);
   };
   const busyCompacting = Boolean(live.compacting);
@@ -475,6 +477,7 @@ export function AppTaskAgent({
       ) : (
         <AgentConversation
           items={items}
+          inserts={inserts}
           cwd={cwd}
           branch={branch}
           base={base}
@@ -493,7 +496,7 @@ export function AppTaskAgent({
           context={context}
           sending={sending}
           queued={queued}
-          onQueuedSend={interrupt}
+          onQueuedSend={() => interrupt("interrupt")}
           onQueuedEdit={(id) => {
             const message = queued.find((item) => item.id === id);
             setQueued((current) => current.filter((item) => item.id !== id));
@@ -665,7 +668,7 @@ export function AppTaskAgent({
             }
             void content.then((message) => window.api.agentSend(sessionId, message));
           }}
-          onStop={interrupt}
+          onStop={() => interrupt()}
         />
       )}
     </div>

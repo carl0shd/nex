@@ -11,6 +11,8 @@ interface WorkspaceRow {
   sort_order: number;
   archived: number;
   collapsed: number;
+  brain: string | null;
+  kind: "team" | "personal";
   created_at: string;
 }
 
@@ -24,15 +26,42 @@ function toWorkspace(row: WorkspaceRow): Workspace {
     sortOrder: row.sort_order,
     archived: row.archived === 1,
     collapsed: row.collapsed === 1,
+    brain: row.brain ?? null,
+    kind: row.kind ?? "team",
     createdAt: row.created_at,
   };
 }
 
 export function getAll(): Workspace[] {
   const rows = getDb()
+    .prepare("SELECT * FROM workspaces WHERE kind = 'team' ORDER BY sort_order")
+    .all() as WorkspaceRow[];
+  return rows.map(toWorkspace);
+}
+
+export function getAllWithPersonal(): Workspace[] {
+  const rows = getDb()
     .prepare("SELECT * FROM workspaces ORDER BY sort_order")
     .all() as WorkspaceRow[];
   return rows.map(toWorkspace);
+}
+
+export function getPersonal(): Workspace | null {
+  const row = getDb().prepare("SELECT * FROM workspaces WHERE kind = 'personal' LIMIT 1").get() as
+    | WorkspaceRow
+    | undefined;
+  return row ? toWorkspace(row) : null;
+}
+
+export function ensurePersonal(): Workspace {
+  const existing = getPersonal();
+  if (existing) return existing;
+  const row = getDb()
+    .prepare(
+      "INSERT INTO workspaces (id, name, color, icon, sort_order, kind) VALUES (?, 'Personal', '#6e6e73', 'house', -1, 'personal') RETURNING *",
+    )
+    .get(randomUUID()) as WorkspaceRow;
+  return toWorkspace(row);
 }
 
 export function getById(id: string): Workspace | null {
@@ -93,6 +122,10 @@ export function update(id: string, input: UpdateWorkspaceInput): Workspace {
   if (input.collapsed !== undefined) {
     fields.push("collapsed = ?");
     values.push(input.collapsed ? 1 : 0);
+  }
+  if (input.brain !== undefined) {
+    fields.push("brain = ?");
+    values.push(input.brain);
   }
 
   if (fields.length === 0) return getById(id)!;

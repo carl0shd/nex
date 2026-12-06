@@ -1,7 +1,8 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "child_process";
 import { extraAgentArgs } from "@native/main/preferences";
 import { randomUUID } from "crypto";
-import { existsSync } from "fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
+import { join } from "path";
 import { BrowserWindow, shell } from "electron";
 import * as agentRepo from "@native/db/repositories/agent.repo";
 import * as agentAccountRepo from "@native/db/repositories/agent-account.repo";
@@ -33,7 +34,16 @@ import {
   type McpServer,
 } from "@native/agents/mcp-servers";
 import { toContextUsage, type ContextUsage } from "@native/agents/context-usage";
-import { agentFlagSettings, withAttributionRule } from "@native/agents/attribution";
+import { agentFlagSettings } from "@native/agents/attribution";
+import {
+  allowedByPlan,
+  collectSpawn,
+  spawnArgs,
+  spawnEnv,
+  type SpawnContext,
+  type SpawnPlan,
+} from "@native/agents/spawn-plan";
+import { sessionPlace } from "@native/chats/session-place";
 import { sharedMcpArgs } from "@native/agents/shared-mcp";
 import { rememberPastClaudeSession } from "@native/agents/agent-history";
 import { carryTranscript, transcriptPath } from "@native/agents/transcript";
@@ -56,7 +66,8 @@ interface RunningAgent {
   buffer: string;
   settings: AgentSettings;
   restartWhenIdle: boolean;
-  note: string | null;
+  plan: SpawnPlan;
+  signature: string;
   claudeSessionId: string | null;
   initRequestId: string;
   cwd: string;
@@ -75,6 +86,25 @@ const UNSUPPORTED = /unsupported|unknown|not supported/i;
 const CONTROL_TIMEOUT_MS = 15_000;
 const STDERR_LINES = 40;
 let latestCommands: AgentCommand[] = [];
+
+const runDir = () => join(getNexDir(), "run");
+const mcpConfigFile = (sessionId: string) => join(runDir(), `mcp-${sessionId}.json`);
+
+function dropMcpConfig(sessionId: string) {
+  rmSync(mcpConfigFile(sessionId), { force: true });
+}
+
+export function clearAgentRunFiles(): void {
+  rmSync(runDir(), { recursive: true, force: true });
+}
+
+function planMcpConfig(sessionId: string, plan: SpawnPlan): string[] {
+  if (Object.keys(plan.mcpServers).length === 0) return [];
+  const file = mcpConfigFile(sessionId);
+  mkdirSync(runDir(), { recursive: true });
+  writeFileSync(file, JSON.stringify({ mcpServers: plan.mcpServers }), { mode: 0o600 });
+  return [file];
+}
 
 const STREAM_ARGS = [
   "--print",
@@ -98,31 +128,68 @@ function broadcast(channel: string, payload: unknown) {
 }
 
 const activityListeners = new Set<(sessionId: string, state: AgentRunState) => void>();
-let systemNote: (sessionId: string) => string | null = () => null;
 
-let extraEnv: (sessionId: string) => Record<string, string | null> = () => ({});
-
-export function setAgentSystemNote(note: (sessionId: string) => string | null): void {
-  systemNote = note;
+export interface AgentTurnEnd {
+  answer: string;
+  isError: boolean;
 }
 
-export function setAgentEnv(vars: (sessionId: string) => Record<string, string | null>): void {
-  extraEnv = vars;
+export type AgentStopReason = "interrupt" | "stop" | "closed";
+
+const turnEndListeners = new Set<(sessionId: string, turn: AgentTurnEnd) => void>();
+const stoppedListeners = new Set<(sessionId: string, reason: AgentStopReason) => void>();
+
+export function onAgentTurnEnd(
+  listener: (sessionId: string, turn: AgentTurnEnd) => void,
+): () => void {
+  turnEndListeners.add(listener);
+  return () => turnEndListeners.delete(listener);
 }
 
-const systemNoteArgs = (note: string | null) => [
-  "--append-system-prompt",
-  withAttributionRule(note),
-];
+export function onAgentStopped(
+  listener: (sessionId: string, reason: AgentStopReason) => void,
+): () => void {
+  stoppedListeners.add(listener);
+  return () => stoppedListeners.delete(listener);
+}
+
+function notifyAll<A extends unknown[]>(listeners: Set<(...args: A) => void>, ...args: A) {
+  for (const listener of listeners) {
+    try {
+      listener(...args);
+    } catch (error) {
+      console.warn("An agent listener failed:", error);
+    }
+  }
+}
 
 function restartBetweenTurns(sessionId: string, agent: RunningAgent) {
   if (agent.state === "idle") stopAgent(sessionId);
   else agent.restartWhenIdle = true;
 }
 
+function spawnContext(sessionId: string): SpawnContext | null {
+  const place = sessionPlace(sessionId);
+  if (!place) return null;
+  const { session } = place;
+  const account = session.accountId ? agentAccountRepo.getById(session.accountId) : null;
+  return { ...place, account, agentSessionId: agentTerminal(sessionId)?.agentSessionId ?? "" };
+}
+
 export function refreshAgentSystemNote(sessionId: string): void {
   const agent = agents.get(sessionId);
-  if (agent && systemNote(sessionId) !== agent.note) restartBetweenTurns(sessionId, agent);
+  const context = agent && spawnContext(sessionId);
+  if (agent && context && collectSpawn(context).signature !== agent.signature) {
+    restartBetweenTurns(sessionId, agent);
+  }
+}
+
+export function refreshAllAgentSpawns(): void {
+  for (const sessionId of [...agents.keys()]) refreshAgentSystemNote(sessionId);
+}
+
+export function agentState(sessionId: string): AgentRunState | null {
+  return agents.get(sessionId)?.state ?? null;
 }
 
 export function onAgentActivity(
@@ -184,9 +251,21 @@ async function handleControl(sessionId: string, message: Record<string, unknown>
     return;
   }
   const input = (request.input as Record<string, unknown>) ?? {};
+  const toolName = String(request.tool_name ?? "");
+  if (allowedByPlan(agents.get(sessionId)?.plan.allow ?? [], toolName)) {
+    write(sessionId, {
+      type: "control_response",
+      response: {
+        subtype: "success",
+        request_id: requestId,
+        response: { behavior: "allow", updatedInput: input },
+      },
+    });
+    return;
+  }
   const answer = await requestPermission({
     sessionId,
-    tool: String(request.tool_name ?? ""),
+    tool: toolName,
     input,
     suggestions: (request.permission_suggestions as unknown[]) ?? [],
   });
@@ -273,6 +352,10 @@ function handleLine(sessionId: string, line: string) {
   }
   if (message.type === "result") {
     setState(sessionId, "idle");
+    notifyAll(turnEndListeners, sessionId, {
+      answer: typeof message.result === "string" ? message.result : "",
+      isError: message.is_error === true,
+    });
     if (agents.get(sessionId)?.restartWhenIdle) stopAgent(sessionId);
   }
   trackBackground(sessionId, message);
@@ -304,30 +387,34 @@ function start(sessionId: string): RunningAgent {
     throw new Error("This task's worktree no longer exists");
   }
   const account = session.accountId ? agentAccountRepo.getById(session.accountId) : null;
-
-  const env: Record<string, string> = { ...(process.env as Record<string, string>) };
   const ownConfig = Boolean(
     account && agent.configEnvVar && account.configDir !== agent.defaultConfigDir,
   );
-  if (account && ownConfig) env[agent.configEnvVar] = account.configDir;
-  for (const [name, value] of Object.entries(extraEnv(sessionId))) {
-    if (value === null) delete env[name];
-    else env[name] = value;
-  }
 
+  const sessionArgs = claudeSessionArgs(terminal.id);
+  const context = spawnContext(sessionId);
+  if (!context) throw new Error("This task has no project");
+  const plan = collectSpawn(context);
+  const env = spawnEnv(
+    process.env,
+    plan,
+    account && ownConfig ? { [agent.configEnvVar]: account.configDir } : {},
+  );
   const settings = readAgentSettings(sessionId);
-  const note = systemNote(sessionId);
+  const mcpConfigs = [
+    ...(account && ownConfig ? sharedMcpArgs(account.configDir).slice(1) : []),
+    ...planMcpConfig(sessionId, plan),
+  ];
   const child = spawn(
     agent.command,
-    [
-      ...STREAM_ARGS,
-      ...cliFlags(settings, modelSupportsEffort(cliModel(settings.model))),
-      ...claudeSessionArgs(terminal.id),
-      ...systemNoteArgs(note),
-      ...(account && ownConfig ? sharedMcpArgs(account.configDir) : []),
-      ...agent.args,
-      ...extraAgentArgs(),
-    ],
+    spawnArgs(plan, {
+      stream: STREAM_ARGS,
+      flags: cliFlags(settings, modelSupportsEffort(cliModel(settings.model)), plan),
+      session: sessionArgs,
+      mcpConfigs,
+      agent: agent.args,
+      extra: extraAgentArgs(),
+    }),
     { cwd: session.worktreePath, env },
   );
   const entry: RunningAgent = {
@@ -336,7 +423,8 @@ function start(sessionId: string): RunningAgent {
     buffer: "",
     settings,
     restartWhenIdle: false,
-    note,
+    plan,
+    signature: plan.signature,
     claudeSessionId: null,
     initRequestId: randomUUID(),
     cwd: session.worktreePath,
@@ -365,6 +453,7 @@ function start(sessionId: string): RunningAgent {
   const ended = (code: number | null) => {
     if (agents.get(sessionId) !== entry) return;
     agents.delete(sessionId);
+    dropMcpConfig(sessionId);
     dropPermissionsFor(sessionId);
     clearBackground(sessionId);
     endTrackedAgentTasks(sessionId);
@@ -405,10 +494,11 @@ export function agentCommands(sessionId: string): AgentCommand[] {
   return commandsBySession.get(sessionId) ?? latestCommands;
 }
 
-export function interruptAgent(sessionId: string): void {
+export function interruptAgent(sessionId: string, reason: "interrupt" | "stop" = "stop"): void {
   if (!agents.has(sessionId)) return;
   control(sessionId, { subtype: "interrupt" });
   setState(sessionId, "idle");
+  notifyAll(stoppedListeners, sessionId, reason);
 }
 
 export async function stopAgentTask(sessionId: string, taskId: string): Promise<boolean> {
@@ -432,7 +522,11 @@ export function configureAgent(sessionId: string, settings: AgentSettings): void
   }
   if (cliEffort(before.effort) !== cliEffort(settings.effort)) return restart();
   if (ultracodeOn(before) !== ultracodeOn(settings)) {
-    const flags = agentFlagSettings(ultracodeOn(settings));
+    const flags = agentFlagSettings({
+      ultracode: ultracodeOn(settings),
+      allow: agent.plan.allow,
+      settings: agent.plan.settings,
+    });
     live.push(ask(sessionId, { subtype: "apply_flag_settings", settings: flags }));
   }
   void Promise.all(live).then((answers) => {
@@ -544,8 +638,15 @@ export function stopAgent(sessionId: string): void {
   if (!agent) return;
   agents.delete(sessionId);
   agent.child.kill();
+  dropMcpConfig(sessionId);
   dropPermissionsFor(sessionId);
   clearBackground(sessionId);
+}
+
+export function closeAgent(sessionId: string): void {
+  stopAgent(sessionId);
+  dropMcpConfig(sessionId);
+  notifyAll(stoppedListeners, sessionId, "closed");
 }
 
 export function stopAllAgents(): void {

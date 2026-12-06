@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { PanelLeft, Settings2 } from "lucide-react";
+import { Moon, PanelLeft, Settings2, Sun } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSettingsStore } from "@/stores/settings.store";
@@ -15,6 +15,7 @@ import { useUsageSummary } from "@/hooks/use-usage-summary";
 import { formatUsd, activeLimit } from "@/lib/usage";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { cn } from "@/lib/utils";
+import type { ThemeName } from "@/lib/theme";
 
 const DRAG = { WebkitAppRegion: "drag" } as React.CSSProperties;
 const NO_DRAG = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
@@ -29,9 +30,11 @@ export function TitlebarView({
   usageOpen: controlledUsageOpen,
   onUsageOpenChange,
   settingsOpen = false,
+  theme = "dark",
   onToggleSidebar,
   onSearch,
   onSettings,
+  onToggleTheme,
 }: {
   collapsed?: boolean;
   usage?: Usage;
@@ -40,9 +43,11 @@ export function TitlebarView({
   usageOpen?: boolean;
   onUsageOpenChange?: (open: boolean) => void;
   settingsOpen?: boolean;
+  theme?: ThemeName;
   onToggleSidebar?: () => void;
   onSearch?: () => void;
   onSettings?: () => void;
+  onToggleTheme?: () => void;
 }) {
   const [ownUsageOpen, setOwnUsageOpen] = useState(defaultUsageOpen);
   const usageOpen = controlledUsageOpen ?? ownUsageOpen;
@@ -90,6 +95,18 @@ export function TitlebarView({
           </AnchoredPopover>
         )}
         <IconButton
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          onClick={onToggleTheme}
+          className="size-8"
+        >
+          {theme === "dark" ? (
+            <Sun width={15} height={15} strokeWidth={2} />
+          ) : (
+            <Moon width={15} height={15} strokeWidth={2} />
+          )}
+        </IconButton>
+        <IconButton
           aria-label="Settings"
           pressed={settingsOpen}
           onClick={onSettings}
@@ -107,6 +124,8 @@ function Titlebar(): React.JSX.Element {
   const { pathname } = useLocation();
   const collapsed = useSettingsStore((s) => s.sidebarCollapsed);
   const toggleSidebar = useSettingsStore((s) => s.toggleSidebar);
+  const theme = useSettingsStore((s) => s.resolvedTheme);
+  const setTheme = useSettingsStore((s) => s.setTheme);
   const showPalette = useCommandPaletteStore((s) => s.show);
   const { summary, reload, refresh } = useUsageSummary();
   useLimitWarnings(summary, reload);
@@ -125,6 +144,8 @@ function Titlebar(): React.JSX.Element {
       onSearch={showPalette}
       onToggleSidebar={toggleSidebar}
       settingsOpen={onSettings}
+      theme={theme}
+      onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
       onSettings={() => navigate(onSettings ? "/" : "/settings")}
       usageOpen={usageOpen}
       onUsageOpenChange={setUsageOpen}

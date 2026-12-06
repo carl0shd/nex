@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   Camera,
   Ellipsis,
+  Globe,
   Hand,
   Lock,
   Maximize2,
@@ -14,29 +15,46 @@ import {
   X,
 } from "lucide-react";
 import { IconButton } from "@/components/atoms/icon-button";
-import { Orbit } from "@/components/atoms/orbit";
+import { Button } from "@/components/atoms/button";
+import { ClaudeTile } from "@/components/atoms/agent-tile";
+import { DitherField } from "@/components/atoms/dither-field";
+import { Shimmer } from "@/components/atoms/shimmer";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { BrowserMenu, type BrowserMenuProps } from "@/components/browser/browser-menu";
+import { splitUrl } from "@/components/browser/address";
+import { DITHER_COLUMN_START_PX, DITHER_COLUMN_STEP_PX, DITHER_OFFSETS } from "@/lib/dither";
 import { cn } from "@/lib/utils";
+
+const DITHER_FIELD_END_PX = DITHER_COLUMN_START_PX + DITHER_OFFSETS.length * DITHER_COLUMN_STEP_PX;
 
 export interface BrowserTab {
   id: string;
   title: string;
 }
 
-function ChromeButton({
+export function ChromeButton({
   label,
   pressed = false,
+  disabled = false,
   onClick,
   children,
 }: {
   label: string;
   pressed?: boolean;
+  disabled?: boolean;
   onClick?: () => void;
   children: ReactNode;
 }) {
   return (
-    <IconButton size="sm" aria-label={label} pressed={pressed} onClick={onClick}>
+    <IconButton
+      size="sm"
+      aria-label={label}
+      title={label}
+      pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+      className="disabled:pointer-events-none disabled:opacity-40"
+    >
       {children}
     </IconButton>
   );
@@ -127,50 +145,85 @@ export function BrowserTabs({
   );
 }
 
-function splitUrl(url: string) {
-  try {
-    const parsed = new URL(url);
-    return { host: parsed.host, rest: `${parsed.pathname}${parsed.search}${parsed.hash}` };
-  } catch {
-    return { host: url, rest: "" };
-  }
-}
-
 export function AddressBar({
   url,
   onNavigate,
   onBack,
   onForward,
   onReload,
-  picking,
+  onStop,
+  canGoBack = true,
+  canGoForward = true,
+  loading = false,
+  picking = false,
   onTogglePicker,
   onScreenshot,
+  trailing,
 }: {
   url: string;
   onNavigate?: (url: string) => void;
   onBack?: () => void;
   onForward?: () => void;
   onReload?: () => void;
-  picking: boolean;
+  onStop?: () => void;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  loading?: boolean;
+  picking?: boolean;
   onTogglePicker?: () => void;
   onScreenshot?: () => void;
+  trailing?: ReactNode;
 }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const { host, rest } = splitUrl(url);
+  const [draft, setDraft] = useState<string | null>(url ? null : "");
+  const [shownUrl, setShownUrl] = useState(url);
+  if (url !== shownUrl) {
+    setShownUrl(url);
+    setDraft(url ? null : "");
+  }
+  const { host, rest, secure } = splitUrl(url);
+  const editing = draft !== null;
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 px-2">
-      <ChromeButton label="Back" onClick={onBack}>
+      <ChromeButton label="Back" disabled={!canGoBack} onClick={onBack}>
         <ArrowLeft width={13} height={13} strokeWidth={2} />
       </ChromeButton>
-      <ChromeButton label="Forward" onClick={onForward}>
+      <ChromeButton label="Forward" disabled={!canGoForward} onClick={onForward}>
         <ArrowRight width={13} height={13} strokeWidth={2} />
       </ChromeButton>
-      <ChromeButton label="Reload" onClick={onReload}>
-        <RotateCw width={13} height={13} strokeWidth={2} />
-      </ChromeButton>
-      <label className="interactive flex h-[30px] min-w-0 flex-1 cursor-text items-center gap-2 rounded-control bg-field px-3 font-mono text-2xs shadow-[inset_0_0_0_1px_var(--line-chip)] focus-within:shadow-focus">
-        <Lock width={11} height={11} strokeWidth={2} className="shrink-0 text-ink-4" />
-        {draft === null ? (
+      {loading && onStop ? (
+        <ChromeButton label="Stop" onClick={onStop}>
+          <X width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      ) : (
+        <ChromeButton label="Reload" disabled={!url} onClick={onReload}>
+          <RotateCw width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      )}
+      <label className="interactive flex h-[30px] min-w-0 flex-1 cursor-text items-center gap-2 rounded-control bg-field px-3 text-2xs shadow-[inset_0_0_0_1px_var(--line-chip)] focus-within:shadow-focus">
+        {secure ? (
+          <Lock width={11} height={11} strokeWidth={2} className="shrink-0 text-ink-4" />
+        ) : (
+          <Globe width={11} height={11} strokeWidth={2} className="shrink-0 text-ink-4" />
+        )}
+        {editing ? (
+          <input
+            autoFocus={Boolean(url)}
+            aria-label="Address"
+            placeholder="Search or type an address"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onFocus={(event) => event.target.select()}
+            onBlur={() => url && setDraft(null)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && draft.trim()) {
+                onNavigate?.(draft);
+                if (url) setDraft(null);
+              }
+              if (event.key === "Escape" && url) setDraft(null);
+            }}
+            className="min-w-0 flex-1 bg-transparent text-ink outline-none select-text placeholder:text-ink-4"
+          />
+        ) : (
           <button
             type="button"
             onClick={() => setDraft(url)}
@@ -179,32 +232,35 @@ export function AddressBar({
             <span className="text-ink">{host}</span>
             <span className="text-ink-4">{rest}</span>
           </button>
-        ) : (
-          <input
-            autoFocus
-            aria-label="Address"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={() => setDraft(null)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                onNavigate?.(draft);
-                setDraft(null);
-              }
-              if (event.key === "Escape") setDraft(null);
-            }}
-            className="min-w-0 flex-1 bg-transparent text-ink outline-none"
-          />
         )}
       </label>
-      <ChromeButton label="Pick an element" pressed={picking} onClick={onTogglePicker}>
-        <MousePointer2 width={13} height={13} strokeWidth={2} />
-      </ChromeButton>
-      <ChromeButton label="Screenshot" onClick={onScreenshot}>
-        <Camera width={13} height={13} strokeWidth={2} />
-      </ChromeButton>
+      {onTogglePicker && (
+        <ChromeButton label="Pick an element" pressed={picking} onClick={onTogglePicker}>
+          <MousePointer2 width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      )}
+      {onScreenshot && (
+        <ChromeButton label="Screenshot" onClick={onScreenshot}>
+          <Camera width={13} height={13} strokeWidth={2} />
+        </ChromeButton>
+      )}
+      {trailing}
     </div>
   );
+}
+
+const BANNER_DITHER_SHARE = 0.5;
+
+function useWidth() {
+  const [width, setWidth] = useState(0);
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return [width, setNode] as const;
 }
 
 export function ClaudeBrowsingBanner({
@@ -214,24 +270,27 @@ export function ClaudeBrowsingBanner({
   status: string;
   onTakeOver?: () => void;
 }) {
+  const [width, measure] = useWidth();
+  const fieldWidth = Math.max(DITHER_FIELD_END_PX, width * BANNER_DITHER_SHARE);
+  const step = (fieldWidth - DITHER_COLUMN_START_PX) / DITHER_OFFSETS.length;
   return (
     <div
+      ref={measure}
       role="status"
-      className="enter-toast mx-2 mb-1.5 flex h-9 shrink-0 items-center gap-2.5 rounded-field bg-green/10 pr-1.5 pl-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--green)_22%,transparent)]"
+      className="enter-toast relative isolate mx-2 mb-1.5 flex h-8 shrink-0 items-center gap-2 overflow-hidden rounded-field bg-surface-raised pr-1 pl-1.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--green)_30%,transparent)]"
     >
-      <Orbit size="sm" />
-      <span className="text-xs font-medium whitespace-nowrap text-accent-ink">
-        Claude is using the browser
+      <div aria-hidden className="absolute inset-y-0 left-0" style={{ width: fieldWidth }}>
+        <DitherField column={0} family="green" step={step} className="-scale-x-100" />
+      </div>
+      <ClaudeTile size={18} className="relative" />
+      <span className="relative flex min-w-0 items-center gap-2 rounded-[5px] bg-surface-raised/88 px-1">
+        <span className="text-xs font-medium whitespace-nowrap text-ink">Claude is driving</span>
+        <Shimmer className="truncate text-xs">{status}</Shimmer>
       </span>
-      <span className="truncate text-xs text-ink-3">{status}</span>
-      <button
-        type="button"
-        onClick={onTakeOver}
-        className="interactive press ml-auto flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-2xs font-medium whitespace-nowrap text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] select-none hover:bg-hover hover:text-ink"
-      >
+      <Button variant="quiet" size="xs" onClick={onTakeOver} className="relative ml-auto shrink-0">
         <Hand width={12} height={12} strokeWidth={2} />
         Take over
-      </button>
+      </Button>
     </div>
   );
 }

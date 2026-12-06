@@ -1,27 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { ChangesView } from "@/components/changes/changes-view";
+import { relativeTo } from "@/components/files/file-kind";
 import { AppEnvBanner, AppEnvButton } from "@/components/environment/app-task-environment";
 import { ResizeHandle } from "@/components/primitives/resize-handle";
 import { AppTaskAgent, type AgentHandle } from "@/components/task/app-task-agent";
 import { useEmptyClick } from "@/hooks/use-empty-click";
 import { AppTaskNotes } from "@/components/task/app-task-notes";
+import { AppQuickCommands } from "@/components/task/app-quick-commands";
 import { AppTaskShell } from "@/components/task/app-task-shell";
-import { QuickCommandChips } from "@/components/task/quick-command-chips";
 import { TaskCard } from "@/components/task/task-card";
 import { TaskHeader, type TaskStatus } from "@/components/task/task-header";
 import { TaskTabBar, type TaskView } from "@/components/task/task-tab-bar";
 import { stripCardMaxWidth } from "@/lib/agent-strip";
 import { prefillTerminal } from "@/lib/terminal-prefill";
-import { useAddProjectStore } from "@/stores/add-project.store";
+import { rememberCard } from "@/lib/view-morph";
 import { useWorktreeChanges } from "@/hooks/use-worktree-changes";
 import { useTaskCost } from "@/hooks/use-usage-summary";
 import { formatUsd } from "@/lib/usage";
-import { useBackgroundCommands } from "@/hooks/use-background-commands";
-import { useAgentTasks } from "@/hooks/use-agent-tasks";
-import { useTerminalRuntimes } from "@/hooks/use-terminal-runtimes";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 import { notifyCompact } from "@/lib/notify";
 import { useCloseTaskStore } from "@/stores/close-task.store";
@@ -30,6 +28,8 @@ import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { appShortName } from "@/components/settings/settings-values";
 import { workspaceIcon } from "@/lib/workspace-icons";
+import { isAutomatic, isChat, sessionPlace } from "@/lib/session-place";
+import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 
 const MIN_CARD_WIDTH = 600;
 
@@ -37,6 +37,16 @@ function openWith(app: string, path: string) {
   void window.api.openWith(app, path).then((opened) => {
     if (!opened) notifyCompact({ tone: "red", title: `Couldn’t open ${app}` });
   });
+}
+
+const TASK_VIEWS: TaskView[] = ["agent", "changes", "notes", "shell"];
+const CHAT_VIEWS: TaskView[] = ["agent", "notes", "shell"];
+
+function viewsFor(chat: boolean, hasAgent: boolean): TaskView[] {
+  const views = chat ? CHAT_VIEWS : TASK_VIEWS;
+  return hasAgent
+    ? views
+    : ["shell", ...views.filter((view) => view !== "agent" && view !== "shell")];
 }
 
 const STATUS: Record<"idle" | "running" | "waiting", TaskStatus> = {
@@ -47,12 +57,13 @@ const STATUS: Record<"idle" | "running" | "waiting", TaskStatus> = {
 
 export function AppTaskCard({ sessionId }: { sessionId: string }) {
   const session = useWorkspaceStore((s) => s.sessions.find((item) => item.id === sessionId));
-  const project = useWorkspaceStore((s) =>
-    s.projects.find((item) => item.id === session?.projectId),
+  const place = useWorkspaceStore(
+    useShallow((s) => {
+      const found = session && sessionPlace(session, s);
+      return { project: found?.project ?? null, workspace: found?.workspace ?? null };
+    }),
   );
-  const workspace = useWorkspaceStore((s) =>
-    s.workspaces.find((item) => item.id === project?.workspaceId),
-  );
+  const { project, workspace } = place;
   const agent = useWorkspaceStore((s) =>
     s.terminals.find((item) => item.sessionId === sessionId && item.type === "agent"),
   );
@@ -64,27 +75,23 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   const setTaskWidth = useWorkspaceStore((s) => s.setTaskWidth);
   const { editor, terminal } = useOpenWithApps();
   const taskRef = useRef<HTMLElement>(null);
-  const runQuickCommand = useWorkspaceStore((s) => s.runQuickCommand);
   const addShell = useWorkspaceStore((s) => s.addShell);
   const setAgentRunning = useWorkspaceStore((s) => s.setAgentRunning);
-  const shells = useWorkspaceStore(
-    useShallow((s) =>
-      s.terminals.filter((item) => item.sessionId === sessionId && item.type === "shell"),
-    ),
-  );
-  const closeTerminal = useWorkspaceStore((s) => s.closeTerminal);
   const openEnvironmentLogs = useWorkspaceStore((s) => s.openEnvironmentLogs);
-  const editProject = useAddProjectStore((s) => s.edit);
   const showCloseTask = useCloseTaskStore((s) => s.show);
   const setTaskMinimized = useWorkspaceStore((s) => s.setTaskMinimized);
+  const openFocus = useWorkspaceStore((s) => s.openFocus);
+  const fromChat = useAgentDialogStore((s) => s.fromChat);
+  const fileRequest = useWorkspaceStore((s) =>
+    s.fileRequest?.sessionId === sessionId && s.fileRequest.diff ? s.fileRequest : null,
+  );
   const chosenView = useWorkspaceStore((s) => s.taskViews[sessionId] ?? "agent");
   const setTaskView = useWorkspaceStore((s) => s.setTaskView);
   const consumeReplyFocus = useWorkspaceStore((s) => s.consumeReplyFocus);
   const setView = (next: TaskView) => setTaskView(sessionId, next);
-  const view: TaskView = !agent && chosenView === "agent" ? "shell" : chosenView;
-  const tabOrder: TaskView[] = agent
-    ? ["agent", "changes", "notes", "shell"]
-    : ["shell", "changes", "notes"];
+  const chat = session ? isChat(session) : false;
+  const tabOrder = viewsFor(chat, Boolean(agent));
+  const view: TaskView = tabOrder.includes(chosenView) ? chosenView : tabOrder[0];
   useHotkeys(
     rangeHotkeys("views").map((hotkey, index) => ({
       hotkey: hotkey as Hotkey,
@@ -118,27 +125,11 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
     };
   }, [replyFocus, sessionId, setTaskView, consumeReplyFocus]);
   const focusReplyOnEmptyClick = useEmptyClick(() => agentRef.current?.focusReply());
-  const files = useWorktreeChanges(session?.worktreePath ?? "", session?.baseBranch ?? "");
-  const runtimes = useTerminalRuntimes();
-  const backgroundCommands = useBackgroundCommands(sessionId);
-  const agentTasks = useAgentTasks(sessionId);
-  const claudeCommands = useMemo(
-    () => [
-      ...backgroundCommands,
-      ...agentTasks
-        .filter((task) => task.background && task.status === "running")
-        .map((task) => ({
-          id: task.id,
-          command: "",
-          description: task.description || task.name,
-          startedAt: task.startedAt,
-          kind: task.kind,
-        })),
-    ],
-    [backgroundCommands, agentTasks],
+  const files = useWorktreeChanges(
+    chat ? "" : (session?.worktreePath ?? ""),
+    session?.baseBranch ?? "",
   );
-
-  if (!session || !project || !workspace) return null;
+  if (!session || !workspace) return null;
 
   const openLogs = (service?: string) =>
     void openEnvironmentLogs(sessionId, service).then((id) => {
@@ -156,7 +147,11 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   return (
     <div
       className="relative flex h-full"
-      onPointerDownCapture={() => selectTask(sessionId)}
+      onPointerDownCapture={(event) => {
+        // Selecting re-centers the strip, which would slide a button away before its click lands.
+        if (event.target instanceof Element && event.target.closest("header button")) return;
+        selectTask(sessionId);
+      }}
       onClick={view === "agent" ? focusReplyOnEmptyClick : undefined}
     >
       <TaskCard
@@ -170,8 +165,10 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
       >
         <TaskHeader
           title={session.title || session.name}
-          project={project.name}
+          project={project?.name ?? workspace.name}
           branch={session.branch || "no branch"}
+          kind={chat ? "chat" : "task"}
+          automatic={isAutomatic(session) ? (session.runLate ? "late" : "on-time") : undefined}
           workspace={{
             name: workspace.name,
             color: workspace.color,
@@ -183,15 +180,23 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
           actions={{
             onRename: (title) => void renameTask(sessionId, title),
             onOpenInFinder: () => void window.api.openInFinder(session.worktreePath),
-            openInEditor: editor
-              ? { app: appShortName(editor), run: () => openWith(editor, session.worktreePath) }
-              : undefined,
+            openInEditor:
+              editor && !chat
+                ? { app: appShortName(editor), run: () => openWith(editor, session.worktreePath) }
+                : undefined,
             openInTerminal: terminal
               ? { app: appShortName(terminal), run: () => openWith(terminal, session.worktreePath) }
               : undefined,
-            onCopyBranch: () => {
-              void navigator.clipboard.writeText(session.branch);
-              notifyCompact({ tone: "green", title: "Branch name copied" });
+            onCopyBranch: session.branch
+              ? () => {
+                  void navigator.clipboard.writeText(session.branch);
+                  notifyCompact({ tone: "green", title: "Branch name copied" });
+                }
+              : undefined,
+            onSaveAsAgent: chat ? () => fromChat(sessionId) : undefined,
+            onExpand: () => {
+              rememberCard(sessionId, taskRef.current);
+              openFocus(sessionId);
             },
             onMinimize: () => setTaskMinimized(sessionId, true),
             onClose: () => showCloseTask(sessionId),
@@ -205,42 +210,16 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             if (next === "agent") requestAnimationFrame(() => agentRef.current?.focusReply());
           }}
           agentWaiting={status === "waiting"}
+          hasChanges={!chat}
           diff={diff}
           trailing={
             <>
-              <AppEnvButton sessionId={sessionId} onLogs={openLogs} />
-              <QuickCommandChips
-                commands={project.quickCommands.map((command) => {
-                  const shell = shells.find((item) => item.name === command.name);
-                  const runtime = shell && runtimes[shell.id];
-                  return {
-                    name: command.name,
-                    command: command.command,
-                    running: Boolean(shell),
-                    port: runtime?.port,
-                    startedAt: runtime?.startedAt,
-                  };
-                })}
-                claudeCommands={claudeCommands}
-                onStopClaude={(id) => void window.api.stopAgentTask(sessionId, id)}
-                onOpenTerminal={(name) => {
-                  const shell = shells.find((item) => item.name === name);
-                  if (!shell) return;
-                  setShellFocus(shell.id);
+              {!chat && <AppEnvButton sessionId={sessionId} onLogs={openLogs} />}
+              <AppQuickCommands
+                sessionId={sessionId}
+                onShowShell={(id) => {
+                  setShellFocus(id);
                   setView("shell");
-                }}
-                onStop={(name) => {
-                  const shell = shells.find((item) => item.name === name);
-                  if (shell) void closeTerminal(shell.id);
-                }}
-                onEdit={() => editProject(project.id)}
-                onRun={(name) => {
-                  const command = project.quickCommands.find((item) => item.name === name);
-                  if (!command) return;
-                  void runQuickCommand(sessionId, command).then((id) => {
-                    setShellFocus(id);
-                    setView("shell");
-                  });
                 }}
               />
             </>
@@ -270,7 +249,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             working={status === "working"}
             focused={focused}
             changedFiles={files}
-            onViewChanges={() => setView("changes")}
+            onViewChanges={chat ? undefined : () => setView("changes")}
             onOpenInTerminal={(command) =>
               void addShell(sessionId).then((id) => {
                 prefillTerminal(id, command);
@@ -283,6 +262,12 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
         {view === "changes" && (
           <ChangesView
             files={files}
+            focusPath={
+              fileRequest && {
+                path: relativeTo(session.worktreePath, fileRequest.path),
+                request: fileRequest.request,
+              }
+            }
             onAsk={(question, lines, text) => {
               const quoted = text?.trim() ? `\n\n\`\`\`\n${text.trim()}\n\`\`\`` : "";
               setAgentRunning(sessionId, true);

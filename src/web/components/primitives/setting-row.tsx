@@ -44,7 +44,7 @@ export function SettingRow({
   leading,
   control,
 }: {
-  label: string;
+  label: ReactNode;
   description?: string;
   leading?: ReactNode;
   control: ReactNode;

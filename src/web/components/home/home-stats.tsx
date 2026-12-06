@@ -24,7 +24,7 @@ export function HomeStats({
   onEnvironments?: () => void;
   className?: string;
 }) {
-  const { tasks, spend, limit, environments } = stats;
+  const { tasks, chats, agents, spend, limit, environments } = stats;
   const tiles: Tile[] = [
     {
       id: "tasks",
@@ -34,6 +34,23 @@ export function HomeStats({
       onClick: onTasks,
     },
   ];
+  if (chats) {
+    tiles.push({
+      id: "chats",
+      label: "Chats",
+      value: String(chats.working + chats.waiting + chats.idle),
+      detail: <StripSummary {...chats} />,
+      onClick: onTasks,
+    });
+  }
+  if (agents) {
+    tiles.push({
+      id: "agents",
+      label: "Agents",
+      value: String(agents.count),
+      detail: agents.next ?? "No runs scheduled",
+    });
+  }
   if (spend) {
     tiles.push({
       id: "spend",

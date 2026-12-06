@@ -26,9 +26,17 @@ src/
 ├── native/                    # Electron / Node.js (main process)
 │   ├── main/
 │   │   ├── index.ts           # App lifecycle, menu, IPC, DB init
-│   │   ├── app-window.ts      # Window creation and management
+│   │   ├── app-window.ts      # Window creation, hidden launch, open from tray or Dock
+│   │   ├── background.ts      # Menu bar icon and Dock hiding, from preferences
+│   │   ├── tray.ts            # The menu bar icon and its menu (state in tray-state.ts, bytes in tray-icons.ts)
+│   │   ├── login-item.ts      # Open at login, and whether this launch came from it
 │   │   ├── fix-env.ts         # Restores the login shell PATH in packaged builds
+│   │   ├── services.ts        # Spawn sources and the init of MCP, memory, agents, background
 │   │   └── menu.ts            # Native app menu
+│   ├── chats/                 # Chats: start, archive, folders, files, titles, handoff, session push
+│   ├── saved-agents/          # Saved agents: run, scheduler, agent-to-agent tools, drafts, spawn note
+│   ├── memory/                # Memory: install, the one kioku queue, memories, pointers, journal tail, spawn source
+│   ├── nex-mcp/               # Nex MCP server: HTTP server, per-session tokens, tool registry, tools/
 │   ├── preload/
 │   │   ├── index.ts           # Context bridge (typed API surface)
 │   │   └── index.d.ts         # Preload types (NexAPI interface)
@@ -44,6 +52,8 @@ src/
 │           ├── project.repo.ts
 │           ├── worktree.repo.ts
 │           ├── task.repo.ts
+│           ├── saved-agent.repo.ts
+│           ├── agent-schedule.repo.ts
 │           └── settings.repo.ts  # Key-value settings (window state, preferences)
 │
 ├── web/                       # React / UI (renderer process)
@@ -75,6 +85,7 @@ src/
 ├── build/                     # Build & packaging config
 │   ├── electron-builder.yml   # Electron builder config
 │   ├── entitlements.mac.plist # macOS entitlements
+│   ├── tray/                  # Menu bar template icons, source of main/tray-icons.ts (build/ isn't packaged)
 │   └── icon.icns
 │
 ├── scripts/
@@ -119,7 +130,112 @@ pnpm changeset        # add a changeset (Claude writes them by hand, see Release
 - **Settings** use a key-value table (`settings.repo.ts`) for app preferences, window state, etc.
 - **Migrations** are incremental in `native/db/migrations.ts` using `PRAGMA user_version`. Each entry in the `migrations` array is a new version. Never modify existing migrations — always append a new one.
 - **Zustand stores** in `web/stores/` cache DB data in the renderer. Hydrated on app mount via `useAppData` hook.
+- **Sessions have a kind:** `worktree` (a task with its branch), `folder` (a task in a plain folder) or
+  `chat`. A chat's `projectId` is the project it is about, or the workspace's hidden `general` project
+  for "No project"; `workspace.store.ts` `load()` splits that one into `generalProjects`, so every list
+  reads `projects` and never sees it. Session → workspace and project goes through `lib/session-place.ts`.
+- **Main pushes sessions:** anything main creates or changes calls `publishSession` (`chats/session-events.ts`,
+  `SESSION_CHANGED`), and the store upserts it by id.
 - Data flow: `Component → window.api.* → IPC → Repository → SQLite → response → Zustand set()`
+
+### Chats
+
+A chat is a session with `kind = "chat"` and no worktree (`native/chats/`). `startChat` makes its folder
+`<nexDir>/chats/<project or workspace id>/<session id>/` and its notes `<nexDir>/notes/<session id>.md`,
+then starts the agent there like a task, with no environment, setup or quick commands. A chat about a
+project gets the project with `--add-dir` (and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`).
+A personal chat belongs to no workspace: it lives in one hidden workspace (`workspaces.kind =
+'personal'`, `ensurePersonal`, left out of `getAll()` and of every workspace list; `personalWorkspace`
+in the store, which `sessionPlace` and the sidebar model read), is picked as "Personal" above "No
+project" (`PERSONAL_PLACE`), gets only the Personal memory and is listed first.
+Closing a chat archives it (`sessions.archived`): the folder and transcript stay, and `getAll()` leaves
+it out. `workspace.store.ts` keeps them as `archivedChats` (`getArchivedSessions`, reread on every
+removal); the sidebar folds them under "Archived · N" at the end of Chats (`ArchivedChatRow`, the newest
+ten, `archivedChats` in `lib/sidebar-model.ts`), ⌘K lists them as "Archived chats" while searching, and
+a child's "from `<parent>` · closed" link reopens the parent; `reopenChat` restores and opens one, Open
+in Finder shows its folder, and Delete chat (`DeleteChatDialog`, `deleteChat` in `chats/close.ts`) removes the
+row, transcript, notes and its own folder under `chats/`. ⌘N opens the new dialog for a chat. Saved agents (`saved_agents`, `agent_schedules`) start
+chats through `saved-agents/run.ts` (see Saved agents).
+
+- **Names** come from the first message: `lib/task-branch.ts` (`taskSlug`, `taskBranchName`, `taskTitle`)
+  uses the pure rule in `native/chats/refine-title-parse.ts` — the first sentence (a dot inside a word
+  like `tax.ts` or `39.2` doesn't end it), lowercased, accents and symbols stripped, English and
+  Spanish stopwords dropped, a mentioned file read as its name, links skipped, the first four words,
+  then the project's prefix. Right after the first message `refineSessionTitle`
+  (`native/chats/refine-title.ts`) asks Haiku once: `claude -p --model haiku --output-format json
+  --tools '' --no-session-persistence --setting-sources '' --strict-mcp-config
+  --disable-slash-commands --system-prompt …` with the message on stdin, the session's account
+  config dir, cwd `getNexDir()`, 30 s at most. It sets the title only while it is still the one set at
+  start, and for a worktree task renames the branch with `git branch -m` (`git.ts` `renameBranch`)
+  only when it isn't on origin and its upstream isn't a branch of the same name (`isBranchPushed`;
+  a new worktree tracks `origin/<base>`, which doesn't count) and the new name is free; the
+  worktree folder, `session.name` and the environment slug never change. Any failure leaves things as
+  they are, and it always ends with `publishSession`.
+- **Files:** `chats/chat-files.ts` lists a chat's own folder (`worktreePath`; tasks get nothing)
+  up to 6 levels and 500 files, skipping dotfiles and `node_modules`, newest first; `writing` is a
+  change in the last 2 s, and the watcher (debounced recursive `fs.watch`, at most a second late)
+  fires again 2 s after the last change so "writing…" clears. `readSessionFile` resolves real paths
+  and refuses anything outside the folder, reads text up to 256 KB (binary sniffed) and returns
+  images as `nex-file://` URLs, each path segment encoded. Pure parts in `chats/chat-files-scan.ts`.
+- **Handoff** (`chats/handoff.ts` `chatToTask`, through the `handoff` Nex tool): after the card,
+  `startWork` makes a task in the chat's project (a loose chat names one), named from the title
+  (`handoffSlug`, numbered until free), with the chat's model settings, and resumes the chat's Claude
+  conversation in the worktree as "Continue a Claude Code session" does; the task opens and the chat stays.
+
+### Saved agents
+
+An agent (`saved_agents`, UI word "agent") is a reusable Claude setup per workspace: name, icon and
+color, instructions, model, effort, mode, connectors (`mcpServers`, `null` = every one), default
+project and account. Empty model, effort or mode mean the user's default preference. Every use opens a
+new chat with `savedAgentId` (`saved-agents/run.ts`); its instructions reach Claude through the
+`agent` spawn source. When the agent limits its connectors, the run starts without its first message,
+turns the other servers off with `mcp_toggle` (never `nex`), saves their names (`connectorsOff:<id>`)
+and only then sends it; later starts of that chat get them as `permissions.deny` rules
+(`mcp__<server>`, `connector-limit.ts`) from the `agent` spawn source. A message with attachments goes
+in as `content` and the dialog's model, effort and mode as `agentSettings`, so the first turn already
+uses both. Agents of a workspace are ordered with Move up / Move down (`reorderSavedAgents`).
+
+- **Look:** `icon` is one of `AGENT_ICON_NAMES` (the workspace icon names) and `color` a CSS value
+  `var(--<token>)` from `AGENT_COLORS` (`saved-agents/agent-looks.ts`), so it themes and works as an
+  inline style. Every agent mark in the app is `agents/saved-agent-tile.tsx` (`SavedAgentTile`: the
+  colored glyph on a neutral tile, sizes 16, 18, 22 and 30).
+- **Dialog** (`agents/app-agents.tsx` → `AgentDialog`, driven by `useAgentDialogStore`): the name and
+  look in the header, the workspace pill when creating, instructions, then `SetupSection` lines for
+  model, project, connectors, account (with more than one) and triggers; ⌘↵ saves, Delete asks once.
+  It opens empty (`show()`), from a draft (`show(draft)`, also what `SAVED_AGENT_DRAFT` does), on an
+  agent (`edit(id)`) or from a chat (`fromChat(id)` → `draftAgentFromChat`: title, the chat's model
+  settings, project, account and its first message as instructions). Form logic and its phrases are
+  in `lib/agent-form.ts`.
+- **Create with Claude** (`startAgentInterview`): a chat whose first message asks Claude to interview
+  the user and then call `agent_draft`, which opens the dialog with the draft for review.
+- **Agent chip** (`agents/agent-chip.tsx`, first in the session strip of an agent's chat): the tile
+  and name, opening the instructions, model, connectors, project, schedules and "Edit agent".
+- **Agent-to-agent** (`saved-agents/tools.ts`, the `agents` group of Nex tools): `agents`,
+  `agent_run(agent, message, project?)` (a visible child chat with `parentId`; asks with a permission
+  card first; at most 3 working children per chat and 3 levels deep, same workspace; a launch counts
+  from before its card until it settles, and a child counts as working until its first turn ends),
+  `agent_message(run, message)` (asks first), `agent_status(run)` and `agent_draft(fields)` (sanitized
+  in `draft-input.ts`). When a child ends a turn (`onAgentTurnEnd`), `children.ts` sends the parent
+  "`<Agent>` finished: …" with the answer. Nothing is ever written to a working agent's stdin (Claude
+  Code would fold it into the running turn): `inbox.ts` holds messages and sends them, joined, 300 ms
+  after that session goes idle. `onAgentStopped` has three reasons: `interrupt` ("Send now") touches
+  nothing, `stop` (Stop, Esc) interrupts the working children, and `closed` also drops what was held
+  for that chat and its per-session state; after a stop, answers already held are still delivered.
+- **Schedules** (`agent_schedules`, `saved-agents/scheduler.ts`, rules pure in `schedule-rule.ts`):
+  weekly (`weekdays` 0–6 from Sunday, local `HH:MM`) or every N minutes, each with the message it
+  starts with. A 30 s tick plus `powerMonitor` `resume` run what is due through `planDueRuns`: one run
+  per agent, the latest missed one, marked late (`runLate`) past 2 minutes; the rest only advance.
+  `next_run_at` moves before the run starts and `last_run_at` only once it started; an agent whose
+  automatic run is still working is skipped, and so is an interval agent whose last run still needs
+  the user; agents of hidden workspaces don't run. Saving recomputes `next_run_at` only for schedules
+  that are new, changed or never planned (`keepsNextRun`), so a rename keeps a pending late run.
+- **Automatic runs** (`runTrigger` `schedule` / `interval`): the `notify` Nex tool marks one
+  `attention`; when the first turn ends with an error it becomes `attention` too, otherwise `quiet`,
+  and either way its process stops (a reply resumes it). `sessions.run_seen` ends that: an `attention`
+  run is seen when the user opens it (`seeRun` from `openTask`, `openFocus`, `selectTask`), any
+  automatic run when the user sends it a message (`AGENT_SEND`). A seen run leaves Needs you and the
+  menu bar, a seen quiet run becomes a normal chat in Chats and the strip, and seen runs are never
+  judged again (`quiet-runs.ts`). Every automatic run's first turn fires an "Automatic run" toast.
 
 ### Window
 
@@ -128,6 +244,17 @@ pnpm changeset        # add a changeset (Claude writes them by hand, see Release
 - Window state (position, size, maximized) persisted via `settings.repo.ts`
 - Shell skeleton in `index.html` renders before React for instant visual load
 - `user-select: none`, `cursor: default`, `-webkit-user-drag: none` on body for native feel
+- **Menu bar** (`main/background.ts`, `tray.ts`): "Keep Nex running in the menu bar" shows a template
+  icon (with a dot and a count while something needs you: a permission waiting or an unseen automatic
+  run with `attention`, outside hidden workspaces; polled every 3 s). Its menu opens Nex, lists what needs
+  you (opening one sends the `open-task` Nex command) and quits. With it on, closing the window also
+  hides the Dock icon until the window shows again.
+- **Open at login**: the Settings row sets the system login item (and the `openAtLogin` preference). A
+  launch at login (`wasOpenedAtLogin`, or `--hidden`) starts hidden: the window loads but the
+  renderer's first show is skipped, macOS's launch `activate` is ignored, the Dock icon hides and the
+  menu bar icon shows for that launch. Unverified: whether macOS 13+ reports `wasOpenedAtLogin` for
+  this ad-hoc signed app (nothing passes `--hidden` yet); if it doesn't, the fallback is a LaunchAgent
+  that runs the app with `--hidden`.
 
 ### Design system (beautiful-ui)
 
@@ -155,8 +282,8 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `status-pill`, `value-pill` (badges), `chip` (quick commands, `CountChip`), `tabs` (task views),
   `segmented-control` (text or icons), `switch`, `select-button`, `text-field`, `selection-mark`
   (clickable when it gets `onClick`), `option-card`,
-  `agent-tile` (`ClaudeTile`), `agent-logo` (Claude or shell), `entity-chip` (`Monogram` workspace badge), `meter`, `orbit`,
-  `shimmer`, `stream-text` (block caret), `spinner` (`Spinner`, `SpinnerArc` icon), `color-swatches`, `dither-progress`, `dither-field` (the effort slider's dot field), `dither-scene` (`DitherScene`: a dithered sea and sky at dawn, day, dusk or night — `scenePhase` from the hour — with drifting cumulus (clusters of puffs lit from above, clear of the sun or moon at the start), waves, the light's reflection, stars and meteors at night; opaque, drawn at half resolution with a 4×4 screen in three tones (`--scene-<phase>-0..2`), the only colored backdrop in the app, and `HomeHero` sits on it in the dark theme; in Tasks it steps back by phase (`TASKS_SCENE_QUIET`: day dimmed with a filter, dawn and dusk under a 60% veil of their darkest tone, night as is); `focusRef` centers the quiet area behind that element; the Home background preference (`homeScene`: time of day, a fixed phase or off) goes through `homeScenePhase`; math in `lib/dither-scene.ts`), `dither-stars` (a canvas starfield in the dither palette — three parallax layers drifting left, stars that twinkle, pulse or bob, sparkles and meteors; pauses off screen; math in `lib/dither.ts`), `slider` (`Slider`: a range input with a thin track and a round thumb), `checkbox` (square), `search-field` (search input with an optional key hint), `hover-swap` (`HoverSwap`: a row's detail cross-fades into its hover action), `expand` (`Expand`: a detail opens and closes by height and fade; its content mounts on first open), `side-scroll` (`SideScroll`: a row that scrolls sideways — wheel too — with a dark blurred fade on each edge that has more, centering the `data-scroll-focus` item when `focusKey` changes), `inline-code`, `inline-rename` (`InlineRename`) and `editable-text` (`EditableText`: text that turns into `InlineRename` on click, used for the task title), `service-chip` (`ServiceChip`: a status dot and a service name, pressed while its detail is open), `nex-logo` (`NexLogo`, the isotype on its own — never inside a tile — and `NexWordmark`), `logo-tile` (connector and MCP
+  `agent-tile` (`ClaudeTile`), `agent-logo` (Claude or shell), `entity-chip` (`Monogram`, and `WorkspaceMonogram`, the one workspace badge everywhere, fed by `lib/workspace-mark.ts` `workspaceMark`), `meter`, `orbit`,
+  `shimmer`, `stream-text` (block caret), `spinner` (`Spinner`, `SpinnerArc` icon), `color-swatches`, `dither-progress`, `dither-field` (the effort slider's dot field), `dither-scene` (`DitherScene`: a dithered sea and sky at dawn, day, dusk or night — `scenePhase` from the hour — with drifting cumulus (clusters of puffs lit from above, clear of the sun or moon at the start), waves, the light's reflection, stars and meteors at night; opaque, drawn at half resolution with a 4×4 screen in three tones (`--scene-<phase>-0..2`), the only colored backdrop in the app; the light theme has its own palettes, paper as tone 0 and the phase's color as tone 2, so `HomeHero` follows the app theme; in Tasks it steps back by phase (`TASKS_SCENE_QUIET`: day dimmed with a filter, washed out in light, dawn and dusk under a 60% veil of tone 0, night as is); `focusRef` centers the quiet area behind that element; the Home background preference (`homeScene`: time of day, a fixed phase or off) goes through `homeScenePhase`; math in `lib/dither-scene.ts`), `slider` (`Slider`: a range input with a thin track and a round thumb), `checkbox` (square), `search-field` (search input with an optional key hint), `hover-swap` (`HoverSwap`: a row's detail cross-fades into its hover action), `expand` (`Expand`: a detail opens and closes by height and fade; its content mounts on first open), `side-scroll` (`SideScroll`: a row that scrolls sideways — wheel too — with a dark blurred fade on each edge that has more, centering the `data-scroll-focus` item when `focusKey` changes), `inline-code`, `inline-rename` (`InlineRename`) and `editable-text` (`EditableText`: text that turns into `InlineRename` on click, used for the task title), `service-chip` (`ServiceChip`: a status dot and a service name, pressed while its detail is open), `nex-logo` (`NexLogo`, the isotype on its own — never inside a tile — and `NexWordmark`), `logo-tile` (connector and MCP
   logos). `segmented-control` also has a `bar` variant (icon-only, full width) and `switch` /
   `selection-mark` take `size="sm"`.
 - primitives: `menu` (`Menu`, `MenuItem`, `MenuLabel`, `MenuSeparator` over `GlideMenu`),
@@ -171,9 +298,32 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   (`KeyValueList`: editable `NAME = value` rows, used for environment variables), `command-rows`
   (`CommandRows`: a target select and a command per row, used for prepare steps), `disclosure`
   (`Disclosure`: a chevron row with a label and a one-line summary that opens its content with `Expand`).
-- app composites: `layout/` (`TitlebarView` with `SearchButton` and `UsagePill`, which opens the `usagePanel` slot), `sidebar/`
-  (`Sidebar`, `SidebarRail`, `TaskInbox`, `TaskRow`, `ProjectsPopover`, `ProjectRow`, `WorkspaceHeader`, `SidebarLink`,
-  `NewWorkspaceRow` — the inline name field with its color and badge popover — and `AddProjectRow`; the sidebar lists tasks by status, not by place: `TaskInbox` groups them into Needs you, Running and Idle (`inboxGroups` in `lib/sidebar-model.ts`; empty groups hide, rows keep the tasks' own order so opening or minimizing one never moves it, and Idle shows 8, then "Show N more"), each row with its workspace badge when there are two or more workspaces; workspaces and projects and all their actions live in the footer's `ProjectsPopover`; the collapsed rail shows one status dot per task in the same groups; task rows show a starting orbit or a red globe, workspace badges are an initial, an icon (`lib/workspace-icons.ts`) or an image, picked with `WorkspaceBadgePicker`; a task row's context menu minimizes it (`sessions.minimized`: off the Tasks strip, still in the sidebar, opening it restores it); a hidden workspace (`workspaces.archived`) leaves the sidebar, Tasks, ⌘K and toasts with its tasks, its environments pause, and Settings shows it again — `shownSessions` / `stripSessions` in `lib/sidebar-model.ts`; `environments` is a footer slot; a popover opened inside another registers with it through `AnchoredPopover`, so using it doesn't close the outer one; `layout/sidebar-frame.tsx` animates the width, swaps rail and sidebar and toggles on ⌘S), `task/`
+- app composites: `layout/` (`TitlebarView` with `SearchButton`, `UsagePill`, which opens the `usagePanel` slot, and a sun or moon button that switches between light and dark), `sidebar/`
+  (`Sidebar`, `SidebarRail`, `SidebarSections`, `TaskRow`, `AgentRow`, `SectionLabel` and its round
+  `SidebarAction`, `DeleteAgentDialog`, `ProjectsPopover`, `ProjectRow`, `WorkspaceHeader`,
+  `SidebarLink`, `NewWorkspaceRow` — the inline name field with its color and badge popover — and
+  `AddProjectRow`; the links are New ⌘T (the dialog picks task, chat or agent; ⌘N opens it on Chat), Overview and Tasks; below them
+  `sidebarSections` (`lib/sidebar-model.ts`, from `sidebarEntries`) builds "Needs you" (only while
+  something waits: a waiting agent, a pending permission or an unseen automatic run marked `attention`;
+  those rows leave their own section), then Agents, Chats and Tasks, each with a `+` and shown only when it has something (⌘K has New agent); an agent row
+  (`SavedAgentTile`) starts a chat with it (⋯: New chat, Edit agent, Move up, Move down, Delete) and
+  its automatic runs that found nothing fold under it into one "N checks · nothing new" row
+  (`SidebarDisclosure`, shared with Archived), whose runs open in focus, from ⌘K too, since the strip
+  leaves them out; a chat row ends with its agent's tile, or the workspace badge when
+  there are several workspaces, plus a clock for automatic runs ("late" when it ran late); idle rows
+  past eight in a section hide behind "Show N more"; a row's context menu opens it in focus, minimizes
+  it and closes it; workspaces and projects and all their actions live in the footer's
+  `ProjectsPopover`; task rows show a starting orbit or a red globe, workspace badges are an initial,
+  an icon (`lib/workspace-icons.ts`) or an image, picked with `WorkspaceBadgePicker`; minimizing
+  (`sessions.minimized`) takes a row off the Tasks strip and keeps it in the sidebar, opening it
+  restores it; a hidden workspace (`workspaces.archived`) leaves the sidebar, Tasks, ⌘K and toasts
+  with its tasks, its environments pause, and Settings shows it again — `shownSessions` /
+  `stripSessions` in `lib/sidebar-model.ts`, and `stripSessions` also leaves quiet automatic runs out;
+  `environments` is a footer slot, the lists scroll, and the rail shows the same sections as icons
+  (chat, branch or the agent's tile, with a green, orange or red badge) and keeps the footer's
+  Environments, Projects and Add workspace as icon buttons; a popover opened inside another registers with it through
+  `AnchoredPopover`, so using it doesn't close the outer one; `layout/sidebar-frame.tsx` animates the
+  width, swaps rail and sidebar and toggles on ⌘S), `task/`
   (`TaskCard`, `TaskHeader`, `TaskTabBar`, `Conversation` blocks `UserBubble` · `AgentText` · `ToolRow`
   · `InlineDiff` · `ToolOutput` · `WorkingLine`, `PermissionCard`, `QuestionCard`, `EnvButton`, `TaskEmptyState`;
   `blocks` — every tool call is a `BlockRow` with an optional `BlockDetail` body (`DiffLines`,
@@ -182,7 +332,14 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `SubagentCard`, `ParallelAgents`, `PlanApproval`, `PullRequestCard`, `UsageLimitCard`,
   `TurnSummary`, `SystemDivider`, `SystemRow`); `agent-flow` (`ThinkingLine`, `ThoughtToggle`,
   `StreamingParagraph`, `QueuedMessage`, `ResponseActions`, `ContextMeter`); `markdown` (`Md*`,
-  `CodeBlock`)),
+  `CodeBlock`); `AppTaskCard` serves tasks and chats: a chat's header meta is "`<project or
+  workspace>` · Chat · $cost" (plus a clock, and "late", for automatic runs), its tabs are Agent, Notes
+  and Shell (a stored Changes view falls back to Agent), it has no environment button, quick commands,
+  branch copy or "Open in IDE", and its ⋯ menu adds "Save as agent" (`useAgentDialogStore.fromChat`);
+  closing a chat (`task/close-task-dialog.tsx`, `kind: "chat"`) says it is archived with its files
+  kept and counts no uncommitted files; `AppTaskNotes` rereads the notes when a Nex tool writes them
+  (`notes-changed`, `lib/session-notes.ts`), and the old view's pending autosave is dropped so it
+  can't overwrite Claude's text),
   `composer/` (`Composer` holds its own menu state; `ComposerPill`, `ContextRing`, `PermissionChip` +
   `PermissionMenu`, `ModelChip` + `ModelMenu` with `EffortSlider` (X-high/Max dither green, Ultracode
   violet as the last step), `AddMenu` + `ConnectorsMenu`, `DictateButton` +
@@ -191,7 +348,8 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `LinkPill` (read from the URL only, `lib/link-preview.ts`; the node lives in `link-pill-node.ts` and the
   new task `DetailsEditor` uses it too), 20+ pasted lines become a card, and
   images or files land in the `AttachmentTray` (`DropOverlay` while dragging)), `changes/`
-  (`ChangesView` in the task card, `ChangesDock` for the side panel, `ChangesPanel` expanded;
+  (`ChangesView` in the task card, which opens and scrolls to a `fileRequest` with `diff`,
+  `ChangesDock` for the side panel, `ChangesPanel` expanded;
   `DiffList` is the `@pierre/diffs` `CodeView` with our `DiffFileHeader` as each file's header,
   the "nex" CSS-variable syntax theme and the `.nex-diff-list` overrides in `globals.css`;
   selecting line numbers opens `SelectionAsk`, `ChangedFileList`; labels in `lib/diff-range.ts`), `notes/` (`NotesView`
@@ -199,29 +357,102 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   in and out (`@tiptap/markdown`) — only what markdown can store, so no text color or underline —
   to-do lists and a `FormatToolbar` bubble on selection), `terminal/`
   (`ShellView` = `TerminalTabs` + one `TerminalSurface` (xterm) per terminal, themed from the
-  palette by `lib/terminal-theme.ts`), `browser/` (`BrowserPanel` = `BrowserTabs` (with the
-  `BrowserMenu`) + `AddressBar` + `ClaudeBrowsingBanner` + `BrowserViewport` (desktop or phone, green
-  ring while Claude drives); overlays `ElementHighlight`, `ClaudeCursor`, `AnnotateToolbar`; the
-  page itself is a slot — the real `<webview>` comes when it is wired), and the composer's
-  `ElementCard` attachment for a picked element, `session/` (`SessionStrip`, `SessionChip`, `SessionPopover`; `TaskSessionStrip` wires the four chips —
-  environment, session, context, connectors — to `EnvironmentPopover`, `SessionInfoPopover`,
-  `ContextPopover`, `ConnectorsPopover`), `task-view/` (`ExpandedTaskView` lays out header, strip,
-  `TaskChat` and the `TaskDock` side panel, which can expand to full width; `TaskViewHeader`), `home/`
+  palette by `lib/terminal-theme.ts`), `browser/` (`AppTaskBrowser` = `BrowserPanel` (`AddressBar` with back, forward, reload or stop,
+  the phone width toggle and a menu with "Open in your browser" and "Copy address") over
+  `BrowserViewport` holding a real `<webview>` (`BrowserWebview`, partition `persist:nex-browser`,
+  because the window's CSP header is set on the default session); `BrowserStart` when there is no
+  page yet, with the task's addresses as shortcuts; `BrowserError` over a page that failed to load;
+  typed input goes through `normalizeAddress` in `browser/address.ts` (http for `localhost`, `.nex`,
+  `.localhost` and private IPs, https otherwise, a search for anything with spaces, other schemes
+  refused); the last address and width are remembered per task for the session; `BrowserTabs`,
+  `BrowserMenu`, the annotate overlays (`ElementHighlight`, `AnnotateToolbar`) and the composer's
+  `ElementCard` attachment for a picked element aren't wired yet; while Claude drives the browser
+  (see Nex tools) the panel shows `ClaudeBrowsingBanner` (a green `DitherField` over half its width, the status in
+  `Shimmer`, Take over), the breathing `browser-aura` ring and `ClaudeCursor` for 4 s after each action
+  (`agent-browser.store.ts`); the cursor stays mounted and slides 400 ms to each click (main waits for it
+  before clicking while the panel is in view), its label flips at the viewport's edges and a click
+  ripples once), `session/` (`SessionStrip`, `SessionChip`,
+  `SessionPopover`; `AppSessionStrip` wires `TaskSessionStrip`: the saved agent's `AgentChip` first,
+  then `EnvironmentChip` (dot, main address and state from `envChipLabel`, opening the real `EnvMenu`;
+  "Open" puts the address in the side panel's browser) or `EnvironmentOffChip` for tasks only, the
+  session chip (account and model, `SessionInfoPopover` with mode, effort, spend and Copy session
+  ID), the context chip (the composer's `ContextCard` with Compact now) and the connectors chip
+  (`ConnectorsPopover`: Sign in or Reconnect per server, Manage connectors); the right side is spend
+  and age (`stripSummary`); labels are pure in `session/strip-labels.ts`), `task-view/`
+  (`AppExpandedTask`, the focus view `routes/home.tsx` shows while `focusedTaskId` is set:
+  `TaskViewHeader` (Back to tasks, title you can rename, status, the meta line — `TaskMeta` "project /
+  branch ← base", or `ChatMeta` "workspace or project · Chat" with the saved agent's tile and name and
+  a "from <parent>" link that opens the parent in focus, or reopens it when it was closed — the panel toggle and ⋯
+  with Rename, Minimize, Open in Finder / <editor> / <terminal>, Copy branch name, Save as agent for
+  chats and Close; the session chips (`AppSessionStrip inline`) sit on the header's right, before the quick commands; below 1080px of
+  width they drop to a second header row (container query), so there is no strip row), the environment banner for tasks, `TaskChat` (the same
+  `AppTaskAgent` as the card, centered) and `TaskDock`; the dock's tabs come only from
+  `dockTabsFor(kind)` and `dockFor` / `dockTab` (`lib/dock.ts`) map a tab a kind lacks (changes ↔
+  files); open, tab and expanded live in `workspace.store` `dock[id]`; the panel's left edge resizes it (`ResizeHandle edge="left"`, 600px up to the view minus 360px
+  of chat, double-click back to 600; one `dockWidth` preference for every task); Expand makes the panel fill the
+  view and the chat comes back with Show chat; the browser stays mounted once opened and is hidden
+  with `visibility`, never `display: none` (a hidden webview reloads), so switching tabs or closing
+  the panel keeps its page; without an agent terminal the shell takes the chat column and the Shell
+  tab is left out; `DockChanges` is the side panel's changes (file list and one diff, or the file list
+  and every diff when expanded) and follows `fileRequest` with `diff`; the header carries the same quick
+  commands, "Started by Claude" and open-with actions as the strip card (`AppQuickCommands`); ⌘↵ (`useFocusHotkey`, only while no dialog, menu, ⌘K, new
+  task or agent dialog is open) toggles focus for the active task, Esc (a `useHotkey` targeted at the
+  view's root `<section>`, which takes focus when the view opens) goes back when Claude is idle, you
+  aren't typing, no dialog or menu is open and no other handler took the key (it checks
+  `defaultPrevented` a tick later, which is how the image viewer keeps its Esc), and ⌃1–4 switch the
+  dock tabs; quick commands stay
+  on the strip card), `files/` (`AppSessionFiles` in a chat's Files tab: `FilesView` with the count
+  and Open in Finder, `FileList` (`FileIcon` by kind, size and age or "writing…") and `FilePreview` —
+  markdown rendered with `MarkdownText`, text and code as a `CodeBlock`, images through
+  `nex-file://`, anything else with Open and Open in Finder; it follows `fileRequest` until you pick
+  another file; kinds and path helpers in `files/file-kind.ts`; data from
+  `hooks/use-session-files.ts`), `agents/` (the agent dialog, chip and tile; see Saved agents), `home/`
   (the sidebar's Overview and Tasks links switch `homeView` in `workspace.store.ts`; opening a task goes to Tasks; `AgentStrip`, the Tasks view — freely scrolling task cards with the previous one peeking, `StripSummary` in a glass pill and a
   scroll map; the pill's `TaskGroupingToggle` (the `taskGrouping` preference, shown with two or more workspaces) turns it into one full-height row per workspace (`groupByWorkspace`), snapping vertically with its own vertical scroll map, and dragging a card by its header (`data-drag-handle`, `hooks/use-strip-drag.ts`) reorders tasks (`reorderTasks`), over the same full-window scene (`HomeBackdrop`) — `HomeHero`, the Overview in `routes/home.tsx`: the greeting, `HomePrompt`
-  (a title plus the new task fields — `TaskFieldRows`, which wrap to a second row, over `hooks/use-task-fields.tsx`, shared with
-  `NewTaskDialog` — that starts the task directly; `AppHomePrompt` wires it through `hooks/use-new-task-launcher.ts`,
-  which `AppNewTask` uses too) and `HomeStats` (`HomeStat` tiles: tasks by state, which opens Tasks, spend today, the usage limit and environments; `lib/home-stats.ts`, counts in `lib/task-status.ts`) over `DitherScene`; the route renders one `HomeBackdrop` for Overview and Tasks (so switching never redraws it, `HomeHero backdrop={false}`), which `fullWindow` portals into the app shell's backdrop layer
+  (the same message field and pills as the new dialog over `hooks/use-task-fields.tsx`; it opens on
+  "No project", placeholder "Ask anything", and starts a chat unless a project with Worktree on is
+  picked; `AppHomePrompt` wires it through `hooks/use-new-task-launcher.ts`, which `AppNewTask` uses
+  too; Home's status items, stats and the workspace rows of Tasks come from `sidebarEntries`, so loose
+  chats count and group with their workspace) and `HomeStats` (`HomeStat` tiles: tasks by state, which opens Tasks, chats by state when there are any, saved agents with their next run, spend today, the usage limit and environments; `lib/home-stats.ts`, counts in `lib/task-status.ts`) over `DitherScene`; the route renders one `HomeBackdrop` for Overview and Tasks (so switching never redraws it, `HomeHero backdrop={false}`), which `fullWindow` portals into the app shell's backdrop layer
   (`layout/app-backdrop.tsx`) with `ChromeGlass` (`layout/chrome-glass.tsx`), one blurred `bg-page-glass` layer clipped to the
   titlebar and sidebar so the blur runs on without a seam (titlebar and sidebar themselves have no background); `TasksEmpty` (Tasks with nothing running) and
   `AddAgentSlot`, the dashed card next to the only task), `new-task/`
-  (`NewTaskDialog` over a `scrim`: title, details and `FieldPill`s for project, base branch, agent,
-  model and mode; the branch name comes from the title via `lib/task-branch.ts`; `AgentPicker`,
-  `ProjectPicker`, `BranchPicker`), `usage/` (`UsagePanel` opens from the titlebar's `UsagePill`:
+  (`NewTaskDialog` over a `scrim`: a Task · Chat · Agent `SegmentedControl` (`fields.setKind`: Task
+  turns the worktree on or picks a project, Chat turns it off, Agent closes it and opens the agent
+  dialog with the message as instructions), the branch preview
+  "`<branch>` from `<base>`" on the right while a worktree task is picked, one message field
+  (`DetailsEditor` `variant="message"`: the title-sized placeholder "What should Claude do?" while
+  empty, body size once you type; `@` opens the composer's `FilePicker` over the project's files and
+  inserts a `FilePill`, sent as `@path`; pasted links become `LinkPill`s, pasted or dropped files go
+  to the `AttachmentTray`), then the `FieldPill`s — project (`ProjectPicker`: "No project" first, one
+  per workspace when there are several, then projects by workspace; the pill shows "No project ·
+  badge"), the Worktree toggle (the home prompt only; the dialog's kind control replaces it), base branch
+  (worktree tasks only), Environment, agent (`AgentPicker`: the workspace's saved agents above the
+  Claude accounts; picking one fills model, effort, mode, account and default project from it), model
+  and mode — and "Start task" or "Start chat ⌘↵" (`StartButton`). ⌘T opens it for a task, ⌘N (or
+  `useNewTaskStore.show(undefined, { mode: "chat" })`) for a chat with "No project", and
+  `{ savedAgentId }` preselects an agent; a chat only needs a workspace, a task a project.
+  `hooks/use-task-fields.tsx` holds the fields (`NewTaskDraft` = message, project or null, workspace,
+  worktree, base, branch, agent, savedAgent, model, effort, mode, environment, attachments, resume)
+  and `hooks/use-new-task-launcher.ts` starts it: a task with `startTask` (name = the unique rule
+  slug, unique against the project's task names, their branches after a rename and its git branches
+  — `takenSlugs` —, title = the first sentence), a chat with `startChat`, a saved agent with
+  `runSavedAgent` (then `configureAgent` when the model, effort or mode were changed in the dialog).
+  After the start the renderer calls `refineSessionTitle`), `usage/` (`UsagePanel` opens from the titlebar's `UsagePill`:
   `AccountSwitch`, `SessionLimit` with the projected end of the window, `SpendTrend` sparkline and
-  the tasks that spent it; tones and the sparkline math live in `lib/usage.ts`; the summary is shared through `usage-summary.store.ts`, and each task header shows its spend with `useTaskCost`, past conversations of the task included), `command/` (`CommandPalette` — ⌘K over a
+  the tasks and chats that spent it, by title, a loose chat under its workspace's name; tones and the sparkline math live in `lib/usage.ts`; the summary is shared through `usage-summary.store.ts`, and each task header shows its spend with `useTaskCost`, past conversations of the task included), `command/` (`CommandPalette` — ⌘K over a
   scrim with tasks, files and actions; ranking in `lib/command-search.ts`; ↑↓ moves one sliding
-  highlight, ↵ opens, ⌘↵ opens in a split), `settings/` (`SettingsPage` — the `/settings` route (titlebar gear, ⌘,), controlled: `AppSettings` feeds it the
+  highlight, ↵ opens, ⌘↵ on a task opens it in focus; "Search memory" (or "Search memory for “…”"
+  while typing) switches ⌘K to its Memory mode (`command-palette.store.ts` `mode`, a "Memory" pill in
+  the field, Backspace on an empty field goes back): results come from main already ranked
+  (`CommandGroup.ranked`), ↵ opens the memory sheet, ⌘↵ and "Search memory in a new chat" start a chat
+  that asks Claude to look it up), `memory/` (`MemoryUsedRow` and `MemorySavedRow` are the
+  conversation rows, "Used N memories" opening a `MemoryHitList` with a source pill per memory and
+  "Saved to <name> memory · <title>" with Open on hover; `MemorySheet` is one memory over a scrim
+  (`AppMemory`, opened from `memory.store.ts` `openSheet`): its source, title, "Saved by Claude in …",
+  the body as markdown, Used in, Forget (asks twice) and "Change in a chat"; `MemorySettings` is
+  Settings › Memory (`AppMemorySettings`); `useMemoryChat` starts a chat about a memory in the right
+  workspace or project, prompts in `lib/memory-chat.ts`), `settings/` (`SettingsPage` — the `/settings` route (titlebar gear, ⌘,), controlled: `AppSettings` feeds it the
   real data and writes `preferences.store.ts` (`lib/preferences.ts` holds the defaults; main reads the
   same `preferences` setting for quit, shell and extra agent arguments); one page built from section
   data so search (`lib/settings-search.ts`) filters rows and drops empty sections; only options that
@@ -230,9 +461,10 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `WorkspaceCard`, `RuntimeCard` (Colima, `.nex` addresses, ports other apps hold, Restart and Repair) + `RemoveEnvironmentsDialog`, `ShortcutRow` records a new shortcut (`lib/shortcut.ts`);
   `LicensesView` + `LicenseSheet` read `assets/licenses.json`; defaults and options in
   `settings-values.ts`; its dialogs use `Overlay fullWindow`, which portals to the body so the scrim covers the whole window and the dialog sits in its center),
-  `onboarding/` (`OnboardingFlow` runs Welcome and the five steps — `AgentStep` (ready, signed out,
+  `onboarding/` (`OnboardingFlow` runs Welcome and the six steps — `AgentStep` (ready, signed out,
   missing), `WorkspaceStep`, `ProjectStep`, `EnvironmentsStep` (offer, running,
-  ready, unsupported, failed), `FirstTaskStep` — over `OnboardingChrome` and the `OnboardingStep`
+  ready, unsupported, failed), `MemoryStep` (memory is off until turned on here or in Settings;
+  the project's own memory is a switch, applied on Continue), `FirstTaskStep` — over `OnboardingChrome` and the `OnboardingStep`
   layout (⌘↵ runs the primary action); `AddAccountDialog` covers every sign-in stage; `CheckList`
   and `OnboardingPanel` are shared; environment progress and sign-in come in from props), `projects/`
   (`AddProjectDialog`: `RepoDropZone` + `FoundRepos` (repos from `native/git/discover.ts`) + `AppCloneRepo` / `CloneRepoPanel` (GitHub through `gh`, or a git URL), then `PickedRepo` and one `SetupSection` per
@@ -241,7 +473,9 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `ServiceChip`s grouped "You open" / "Runs in the background" / "Data" (`serviceRole`; the Data
   group ends with a "Seed and migrations" disclosure), a chip opens its
   `ServiceDetail` (`projects/service-detail.tsx`: command and memory, "Opens at" `<short>.{task}.nex`, the rest under Advanced) below
-  its group; Add service and Detect again at the bottom; helpers in `lib/project-environment.ts`), `QuickCommandsEditor`; the dialog never grows past the window: header
+  its group; Add service and Detect again at the bottom; helpers in `lib/project-environment.ts`), `QuickCommandsEditor`, and
+  last, only while memory is ready, "Tasks and chats here share <project> memory" (`ProjectConfig.memory`,
+  `ProjectMemoryEditor`; a new project shows it with a New tag and turns it on after `createProject`); the dialog never grows past the window: header
   and actions stay put and the body scrolls (`quiet-scroll`), for adding, editing and onboarding; each
   line's sentence comes from `lib/project-summary.ts`; the base branch, pull and worktree setup are saved on the
   project and `native/git/start-work.ts` applies them: start from `origin/<base>`, copy files, run install and
@@ -253,8 +487,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `AddressStatus`; closing a task is `task/close-task-dialog.tsx`, which lists the
   environment's data and address; `environment/app-task-environment.tsx` (`AppEnvButton`, `AppEnvBanner`,
   `AppEnvStartStatus`) wires them to the task states in `environments.store.ts`, mapped by
-  `lib/task-environment.ts`). They take plain props; outside the environment pieces nothing is wired to the
-  stores yet.
+  `lib/task-environment.ts`). The pieces take plain props; the `App*` components wire them to the stores.
 
 The other beautiful-ui primitives are still in their original look and are not shown anywhere yet.
 
@@ -308,6 +541,12 @@ beautiful-ui everywhere:
 - **Nothing appears on hover without a transition:** an action that replaces a row's detail on hover
   goes through `HoverSwap` (cross-fade and a small scale, in step with the glide); anything else
   revealed on hover fades with `transition-opacity`.
+- The focus view is a container transform (`lib/view-morph.ts`, from the card's rect saved on click):
+  opening grows the surface with a `clip-path` (300ms, drawer curve) and fades the content in late;
+  closing mounts the strip under the view (`useFocusMorphStore` `closing`), fades the content out and
+  shrinks the surface onto the card's current rect while it fades and the card's content fades in. The
+  strip keeps its scroll across focus (`scrollMemory` in `agent-strip.tsx`). The view fills the area beside the sidebar edge to edge, and while it is
+  open `ChromeGlass` turns solid (`bg-surface`, 200ms) so titlebar, sidebar and view are one surface. ⌘↵ and reduced motion stay instant.
 - Rotations and toggles animate (chevrons, the switch knob); long-running agent states use `Shimmer`
   or `Orbit`.
 - Focus is a 2px outline that follows the element's radius; fields use `shadow-focus`, and `GlideMenu`
@@ -370,8 +609,101 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   task's worktree folder and the agent starts with `--resume`.
 - **No AI credit in git or GitHub:** every agent starts with `agentFlagSettings` (`agents/attribution.ts`) in
   `--settings` (empty `attribution`, `includeCoAuthoredBy: false` and a `PreToolUse` hook that blocks a Bash
-  command crediting Claude) and `NO_ATTRIBUTION_RULE` in `--append-system-prompt`; `apply_flag_settings` resends
-  the same settings when ultracode toggles.
+  command crediting Claude) and `NO_ATTRIBUTION_RULE` first in `--append-system-prompt`; `apply_flag_settings`
+  resends the same settings, built from the running plan, when ultracode toggles.
+- **Spawn plan** (`agents/spawn-plan.ts`): every start collects the registered sources in `NOTE_ORDER`
+  (`nex`, `chat`, `nex-tools`, `environment`, `memory`, `agent`) into one note, env (null deletes), PATH
+  dirs, MCP servers (`<nexDir>/run/mcp-<session>.json`, mode 600, removed when the process stops or
+  the chat closes; the `run` folder is emptied at startup), allow rules, settings, `--add-dir` and
+  `--plugin-dir`. Its `signature` restarts the agent between turns when it changes, so sources must be
+  deterministic and notes hold only facts fixed at creation (`agents/nex-note.ts`); a source registered
+  later calls `refreshAllAgentSpawns()`. `mcp__<server>__*` allow rules are also answered in `handleControl`.
+- **Turn and stop events:** `onAgentTurnEnd` fires on each `result` line with its answer; `onAgentStopped`
+  on an interrupt (`interrupt` for "Send now", `stop` for Stop and Esc, passed by `agentInterrupt`) or
+  a close (`closeAgent`, `closed`), never on a restart.
+- **Nex tools** (`native/nex-mcp/`): a hand-written MCP server over HTTP on `127.0.0.1` (random port,
+  JSON replies only, no SDK: `protocol.ts` is the pure JSON-RPC part, `server.ts` the `http` server;
+  `GET` is 405, notifications 202, unknown methods such as `server/discover` -32601, requests with an
+  `Origin` 403; a failed listen retries twice, 5 s apart, and the renderer warns once with a compact
+  toast when `getNexMcpStatus` still says it isn't running 20 s after launch). Every session gets one bearer token for the app's lifetime (`tokens.ts`, dropped on
+  close or archive), and the tools act only on that session. The `nex-tools` spawn source adds the
+  server to `--mcp-config`, `mcp__nex__*` to the allow rules and a short note. Tools register by group
+  with `registerNexTools` (`registry.ts`), one file per group in `tools/` plus the `agents` group in
+  `saved-agents/tools.ts`: `show`, `open_file`, `task_info`, `set_title`, `notes_read` /
+  `notes_write` / `notes_append`, `notify`, `handoff` (chats only), `env_status` / `env_control` /
+  `env_logs` and `commands` / `run_command` / `stop_command` / `command_output` (tasks only), and the
+  agent tools (see Saved agents). Tool lists are fixed per session kind when Claude connects. A tool that
+  touches another session, creates one or changes the user's project asks first with
+  `requestPermission` (a Nex permission card worded by `nexPermissionPrompt`), since the allow rule
+  skips Claude's own prompt. Tools reach the renderer as `NEX_COMMAND`s (`nex-mcp/broadcast.ts`);
+  `components/nex/app-nex-commands.tsx` shows the panel or file when you look at that conversation
+  and otherwise only prepares it there (`nex-reaction.ts`), opens a handed off task, turns `notify`
+  into a toast and reloads the notes after `notes-changed`. In the conversation each call is a
+  `BlockRow` with the Nex logo and a past-tense sentence from `lib/nex-tool-display.ts` ("Showed
+  src/tax.ts in the panel").
+- **Browser tools** (`tools/browser.ts`, the `browser` group; pages and pure rules in
+  `native/browser/`): `browser_open`, `browser_read` (text, headings and every link, button and field
+  numbered `[n]`, kept in `window.__nexRefs`; it walks through zero-size portal wrappers, dialogs and
+  open shadow roots), `browser_html` (the live DOM, or a selector's part, without scripts and styles),
+  `browser_eval` (runs JavaScript in the page and returns the result as JSON), `browser_click` (a real
+  mouse click at the element's center, by `[n]` or CSS selector), `browser_type`, `browser_key`, `browser_scroll`, `browser_screenshot` (JPEG up to 1280 px, sent as
+  MCP image content) and `browser_console` (the last 200 lines, failed loads and crashes). They drive
+  the Browser panel's webview when it is mounted (`BrowserWebview` registers its webContents with
+  `browserAttach` on `dom-ready`; main checks it is a webview on `persist:nex-browser`), otherwise a
+  hidden offscreen window of 1280×800 on the same partition (`agent-browser.ts`), so QA works with the
+  task off screen; when the panel mounts it takes over the hidden page's address and the window goes.
+  `browser_open` asks the renderer to open the panel when the user is viewing that conversation
+  (`browser-open` command) and waits 1.5 s for it. The task's own `.nex` and `.localhost` addresses
+  (`isTaskHost`) open freely; any other host asks once per conversation with a permission card.
+- **`open_file`**: paths are relative to the session's folder; a task only shows files with changes
+  (diff, in Changes), a chat any file of its folder (Files); the line is shown but not scrolled to.
+  **`run_command`** spawns the quick command's terminal in main so it runs even off screen, and
+  returns its first output.
+- **Memory** (`native/memory/`, built on Kioku, verified with 0.7.5; never say Kioku, brain, page or tier
+  in the UI: "memory", "memories", "Personal", the workspace or project name). Three layers: Personal
+  (`<owner>/memory`, owner = the `gh` login, else the Mac user name), one per workspace (`team` tier,
+  `workspaces.brain`, on by default; turning one off is remembered in the `memory-workspaces-off`
+  setting) and one per project (`project` tier, `projects.brain`, off until turned on); names come from
+  `brain-names.ts` with a short id so two projects never share one. Everything lives in Nex's folder:
+  `KIOKU_HOME=<nexDir>/memory`, the install in `<nexDir>/kioku` (`layout.ts`). The `memory` setting holds
+  `enabled`, `personal`, `version` and `ownMemory`.
+  - **Install** (`install.ts`): no Homebrew and no system Node. Main downloads the pinned release
+    (`KIOKU_VERSION`, sha256 of both assets pinned in `layout.ts`), checks it, writes
+    `versions/<v>/kioku.mjs`, runs `update --prepare --archive` to unpack the plugin, points `current` at it
+    and writes the launcher `<nexDir>/kioku/bin/kioku` (`ELECTRON_RUN_AS_NODE=1 exec <process.execPath>
+    current/kioku.mjs "$@"`), rewritten on every start because `process.execPath` moves with the app.
+    Nobody may turn Electron's `runAsNode` fuse off. Progress goes out as `MEMORY_SETUP_PROGRESS`.
+  - **One queue** (`kioku.ts`): every call Nex makes runs Electron's Node on `current/kioku.mjs` with
+    `--json`, reads in parallel (up to 3), writes alone. `--brain` only resolves inside the chain of the
+    working folder, so Nex runs each call inside that memory's own folder, where the chain is that one
+    memory; ⌘K searches each memory and merges the results (`page-map.ts`), and a newer search drops the
+    older calls still waiting. Errors are mapped to Nex's own copy (`errorCopy`), never shown raw.
+  - **Pointers** (`pointers.ts`, plan in `pointer-plan.ts`): Kioku reads the nearest `kioku.yaml` up from
+    the working folder, without merging parents. Nex writes `<project>/.worktrees/kioku.yaml` for repos,
+    `<nexDir>/chats/<projectId|workspaceId>/kioku.yaml` for chats (`brain:` and `team:` under a Nex header
+    line) and, only while a plain folder project's memory is on, the one line `brain: <name>` in the user's
+    folder. A file Nex didn't write is never changed or removed. A repo that tracks its own `kioku.yaml`
+    shadows the worktrees' pointer; Nex leaves it be. Turning memory off removes Nex's pointers.
+  - **Spawn source** `memory` (registered once memory is ready, then `refreshAllAgentSpawns()`):
+    `--plugin-dir <install>/current/plugin`, `KIOKU_HOME`, `KIOKU_BIN` (the launcher, which never re-execs
+    itself, so no loop), `KIOKU_BIN_DIR`, the launcher dir first on `PATH`, the allow rule `Bash(kioku *)`
+    (Claude calls kioku in compound commands before its skill loads), `autoMemoryEnabled: false` only when
+    Claude's own memory is off, and a note naming the memories this conversation loads. Deterministic:
+    the note changes, and the agent restarts between turns, only when a layer is turned on or off.
+  - **Journal** (`journal.ts`, parsing in `journal-parse.ts`, shared with the renderer through
+    `lib/memory-journal.ts`): the hooks append `<KIOKU_HOME>/.kioku/sessions/<claude session id>.jsonl`
+    (the same file across `--resume`). Main watches that folder, maps the id to the task through its agent
+    terminal and `pastClaudeSessions`, and sends `MEMORY_EVENT`s: `recalled`, `searched` hits and `opened`
+    are reads, `saved`, `updated`, `replaced`, `merged` and `promoted` are writes. Lines repeated by a second
+    copy of the hooks are dropped. Prompt recall only fires once the memories hold 30 pages; below that
+    Claude searches, which counts too. `use-conversation-inserts.ts` turns them into one "Used N memories"
+    row per turn (`place: "start"`) and a "Saved to …" row per write (`place: "end"`).
+  - **In the conversation** Claude's own `kioku` commands and its skill are memory rows
+    (`lib/memory-tool-display.ts`: "Searched memory", "Saved to memory · <title>"; any other `kioku`
+    call, such as `handoff`, `sync` or `doctor`, is a muted "Checked memory"), and the `/` picker
+    leaves the plugin's skill out (`toAgentCommands`).
+  - **Status** (`memoryStatus`): `off`, `installing`, `ready`, `failed` or `missing` (on but the install
+    or the Personal memory is gone), with counts from `page list --count` (cached until a write).
 - Never drive the agent through a pty or by simulating keys.
 
 ### Environments
@@ -441,8 +773,8 @@ filled from the image and traefik all behave as in compose.
 - **Logs in Shell** run `DOCKER_HOST=… docker compose -p nex-<task> logs --follow`. The failed and down banners' View log opens `EnvLogPanel` under the banner instead: the same per-service output Fix with Claude sends (`taskEnvironmentFailureLog`, up to 300 lines), falling back to the saved `compose up` output (`upLogPath`, removed once `up` succeeds and on `down`); a down service can also follow its logs in Shell.
 - **Claude's docker** points at Colima: the agent starts with `DOCKER_HOST` set (and `DOCKER_CONTEXT` dropped) while its task has an environment, so the note's commands are plain `docker compose -p …`.
 - **Claude knows its environment:** `agentEnvironmentNote` lists each service with its task address and
-  container and how to `exec` and read logs with the compose command; it goes in through
-  `--append-system-prompt` on the next agent start.
+  container and how to `exec` and read logs with the compose command; the `environment` spawn source puts it
+  in `--append-system-prompt` on the next agent start. Chats never start an environment.
 - **Uninstall** runs `down` on every Nex project, deletes the `nex` Colima profile (Colima and Docker stay
   installed) and removes `/etc/resolver/nex` plus what Apple container's setup left (`containerization.*`
   resolvers, the `pf` anchor and its LaunchDaemon) in one admin prompt. Repair writes the resolver and
@@ -723,7 +1055,7 @@ Components are organized by function, not dumped into one folder:
 - **`atoms/`** — shared building blocks (from beautiful-ui)
 - **`primitives/`** — self-contained interface primitives (from beautiful-ui)
 - **`layout/`** — app structure (app shell, titlebar)
-- **`sidebar/`**, **`home/`**, **`new-task/`**, **`usage/`**, **`command/`**, **`settings/`**, **`onboarding/`**, **`projects/`**, **`environment/`**, **`task/`**, **`task-view/`**, **`composer/`**, **`changes/`**, **`notes/`**, **`terminal/`**, **`browser/`**, **`session/`** — one folder per area of the app
+- **`sidebar/`**, **`home/`**, **`new-task/`**, **`usage/`**, **`command/`**, **`settings/`**, **`onboarding/`**, **`projects/`**, **`environment/`**, **`task/`**, **`task-view/`**, **`composer/`**, **`changes/`**, **`notes/`**, **`terminal/`**, **`browser/`**, **`session/`**, **`files/`**, **`agents/`**, **`memory/`**, **`nex/`** — one folder per area of the app
 
 New feature folders (`sidebar/`, `task/`, `modals/`, …) are created when the first component that
 belongs there is written. A generic, reusable piece goes in `atoms/` or `primitives/`; something used

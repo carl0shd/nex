@@ -4,47 +4,46 @@ import { Kbd } from "@/components/atoms/kbd";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { ProjectsPopover, type ProjectActions } from "@/components/sidebar/projects-popover";
 import { SidebarLink } from "@/components/sidebar/sidebar-link";
-import { TaskInbox } from "@/components/sidebar/task-inbox";
-import type { InboxGroups, SidebarWorkspace } from "@/components/sidebar/types";
+import { SidebarSections, type SectionActions } from "@/components/sidebar/sidebar-sections";
+import type { SidebarSections as Sections, SidebarWorkspace } from "@/components/sidebar/types";
 import { cn } from "@/lib/utils";
 import { shortcutLabel } from "@/lib/app-shortcuts";
 
+const hasPersonal = (sections: Sections) =>
+  [...sections.needsYou, ...sections.chats, ...(sections.archived ?? [])].some(
+    (entry) => entry.workspace.personal,
+  );
+
 export function Sidebar({
   workspaces,
-  groups,
+  sections,
   activeTaskId,
   overviewActive = !activeTaskId,
   tasksActive = false,
   creating,
   environments,
   projectActions,
+  actions,
   onAddWorkspace,
-  onSelectTask,
-  onMinimizeTask,
-  onCloseTask,
   onOverview,
   onTasks,
-  onNewTask,
   className,
 }: {
   workspaces: SidebarWorkspace[];
-  groups: InboxGroups;
+  sections: Sections;
   activeTaskId?: string;
   overviewActive?: boolean;
   tasksActive?: boolean;
   creating?: ReactNode;
   environments?: ReactNode;
   projectActions: ProjectActions;
+  actions: SectionActions;
   onAddWorkspace?: () => void;
-  onSelectTask?: (taskId: string) => void;
-  onMinimizeTask?: (taskId: string, minimized: boolean) => void;
-  onCloseTask?: (taskId: string) => void;
   onOverview?: () => void;
   onTasks?: () => void;
-  onNewTask?: () => void;
   className?: string;
 }) {
-  const needsYou = groups.waiting.length;
+  const needsYou = sections.needsYou.length;
   return (
     <aside
       aria-label="Navigation"
@@ -54,9 +53,9 @@ export function Sidebar({
         <SidebarLink
           icon={SquarePen}
           accentIcon
-          label="New task"
+          label="New"
           trailing={<Kbd>{shortcutLabel("new-task")}</Kbd>}
-          onClick={onNewTask}
+          onClick={actions.onNewTask}
         />
         <SidebarLink
           icon={LayoutGrid}
@@ -76,13 +75,11 @@ export function Sidebar({
       </GlideMenu>
       <span className="mx-2.5 mt-3 h-px shrink-0 bg-line-tree" />
       <div className="-mx-2 mt-2 flex min-h-0 flex-col overflow-y-auto px-2 pb-2">
-        <TaskInbox
-          groups={groups}
+        <SidebarSections
+          sections={sections}
           activeTaskId={activeTaskId}
-          showWorkspace={workspaces.length > 1}
-          onSelectTask={onSelectTask}
-          onMinimizeTask={onMinimizeTask}
-          onCloseTask={onCloseTask}
+          showWorkspace={workspaces.length > 1 || hasPersonal(sections)}
+          actions={actions}
         />
       </div>
       {creating}

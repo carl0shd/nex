@@ -34,15 +34,11 @@ export function HomePrompt({
   const { dragging, dropHandlers } = useFileDrop(attach);
   const ready =
     (text.length > 0 || attachments.length > 0 || Boolean(fields.resume)) &&
-    Boolean(fields.current) &&
+    fields.ready &&
     !starting;
-  const placeholder = fields.current
-    ? `Describe a task for ${fields.current.name}`
-    : "Add a project to start a task";
   const submit = async () => {
     if (!ready) return;
-    const title = text.split("\n")[0]?.trim() || fields.resume?.title || attachments[0]?.name || "";
-    if (!(await onStart?.(fields.draft(title, text, attachments)))) return;
+    if (!(await onStart?.(fields.draft(text, attachments)))) return;
     attachments.forEach(releaseAttachment);
     setAttachments([]);
     setText("");
@@ -58,7 +54,7 @@ export function HomePrompt({
       {...dropHandlers}
       style={style}
       className={cn(
-        "rise-in-glass-fade relative flex w-full flex-col rounded-sheet bg-surface-glass px-3.5 pt-4 pb-3.5 text-left shadow-modal backdrop-blur-[28px] backdrop-saturate-[1.2]",
+        "rise-in-glass-fade relative flex w-full flex-col rounded-sheet bg-surface-glass px-3.5 pt-3 pb-3.5 text-left shadow-modal backdrop-blur-[28px] backdrop-saturate-[1.2]",
         className,
       )}
     >
@@ -74,21 +70,29 @@ export function HomePrompt({
       <DetailsEditor
         key={cleared}
         variant="prompt"
-        label="New task"
-        placeholder={placeholder}
+        label="Message"
+        placeholder={fields.ready ? "Ask anything" : "Add a project to start"}
         autoFocus={autoFocus}
+        files={fields.files}
         disabled={starting}
         onChange={setText}
         onSubmit={() => void submit()}
         onFiles={attach}
-        className="min-h-12 px-1.5 py-2.5"
+        className="min-h-12 px-1.5 pt-1 pb-2.5"
       />
       <TaskFieldRows
         fields={fields}
         disabled={starting}
         onAddProject={onAddProject}
         className="mt-4"
-        action={<StartTaskButton type="submit" ready={ready} starting={starting} />}
+        action={
+          <StartTaskButton
+            type="submit"
+            chat={!fields.startsTask}
+            ready={ready}
+            starting={starting}
+          />
+        }
       />
       {dragging && <DropOverlay images={dragging.images} files={dragging.files} />}
     </form>

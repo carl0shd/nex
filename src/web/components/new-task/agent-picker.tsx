@@ -1,7 +1,11 @@
 import { Check } from "lucide-react";
+import type { SavedAgent } from "@native/db/types";
 import { AgentLogo, type AgentKind } from "@/components/atoms/agent-logo";
+import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
+import type { PlaceWorkspace } from "@/components/new-task/place-pickers";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { MenuLabel, MenuSeparator } from "@/components/primitives/menu";
+import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { cn } from "@/lib/utils";
 
 export interface AgentAccount {
@@ -100,19 +104,68 @@ function AccountRow({
   );
 }
 
+function SavedAgentRow({
+  agent,
+  workspace,
+  selected,
+  onSelect,
+}: {
+  agent: SavedAgent;
+  workspace?: PlaceWorkspace;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <div
+      role="option"
+      aria-selected={selected}
+      data-menu-row
+      onClick={onSelect}
+      className={cn(
+        "interactive press-wide relative flex h-8 cursor-pointer items-center gap-[9px] rounded-control px-2.5 text-sm select-none",
+        selected && "bg-hover group-hover/glide-menu:bg-transparent",
+      )}
+    >
+      <SavedAgentTile icon={agent.icon} color={agent.color} size={18} />
+      <span title={agent.name} className="min-w-0 flex-1 truncate text-ink">
+        {agent.name}
+      </span>
+      {workspace && (
+        <span title={workspace.name} className="flex shrink-0">
+          <WorkspaceMonogram workspace={workspace} size="xs" />
+        </span>
+      )}
+      {selected && (
+        <Check width={13} height={13} strokeWidth={2.5} className="shrink-0 text-accent-ink" />
+      )}
+    </div>
+  );
+}
+
 export function AgentPicker({
   agents,
+  savedAgents = [],
+  workspaces = [],
   value,
+  savedAgent = null,
   onChange,
+  onSavedAgent,
   onInstall,
 }: {
   agents: readonly AgentOption[];
+  savedAgents?: readonly SavedAgent[];
+  workspaces?: readonly PlaceWorkspace[];
   value: AgentChoice;
+  savedAgent?: string | null;
   onChange: (choice: AgentChoice) => void;
+  onSavedAgent?: (id: string) => void;
   onInstall?: (agent: AgentKind) => void;
 }) {
   const withAccounts = agents.filter((option) => option.accounts?.length);
   const others = agents.filter((option) => !option.accounts?.length);
+  const listsSaved = savedAgents.length > 0 && Boolean(onSavedAgent);
+  const workspaceOf = (agent: SavedAgent) =>
+    workspaces.length > 1 ? workspaces.find((item) => item.id === agent.workspaceId) : undefined;
   return (
     <div
       role="listbox"
@@ -120,20 +173,35 @@ export function AgentPicker({
       className="enter-pop w-[300px] rounded-menu bg-elevated p-1.5 shadow-overlay"
       style={{ transformOrigin: "top left" }}
     >
-      <MenuLabel className="h-[26px]">Agent</MenuLabel>
       <GlideMenu highlightClassName="inset-x-0 rounded-[9px] bg-hover">
+        {listsSaved && (
+          <>
+            <MenuLabel className="h-[26px]">Agents</MenuLabel>
+            {savedAgents.map((agent) => (
+              <SavedAgentRow
+                key={agent.id}
+                agent={agent}
+                workspace={workspaceOf(agent)}
+                selected={savedAgent === agent.id}
+                onSelect={() => onSavedAgent?.(agent.id)}
+              />
+            ))}
+            <MenuSeparator />
+          </>
+        )}
+        {!listsSaved && <MenuLabel className="h-[26px]">Agent</MenuLabel>}
         {withAccounts.map((option) => (
           <div key={option.id}>
             <AgentRow
               option={option}
-              selected={value.agent === option.id}
+              selected={!savedAgent && value.agent === option.id}
               onSelect={() => onChange({ agent: option.id, account: option.accounts?.[0]?.id })}
             />
             {option.accounts?.map((account) => (
               <AccountRow
                 key={account.id}
                 account={account}
-                selected={value.agent === option.id && value.account === account.id}
+                selected={!savedAgent && value.agent === option.id && value.account === account.id}
                 onSelect={() => onChange({ agent: option.id, account: account.id })}
               />
             ))}
@@ -144,7 +212,7 @@ export function AgentPicker({
           <AgentRow
             key={option.id}
             option={option}
-            selected={value.agent === option.id}
+            selected={!savedAgent && value.agent === option.id}
             onSelect={() => onChange({ agent: option.id })}
             onInstall={() => onInstall?.(option.id)}
           />

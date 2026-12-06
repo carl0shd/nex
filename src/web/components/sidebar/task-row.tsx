@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { GalleryHorizontalEnd, Globe, Minimize2, X } from "lucide-react";
+import { GalleryHorizontalEnd, Globe, Maximize2, Minimize2, X } from "lucide-react";
 import { Orbit } from "@/components/atoms/orbit";
 import { StatusDot } from "@/components/atoms/status-dot";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
@@ -12,22 +12,28 @@ const DOT = { running: "green", waiting: "orange", idle: "idle" } as const;
 export function TaskRow({
   task,
   active = false,
+  dim = false,
+  closeLabel = "Close task",
   trailing,
   onClick,
+  onFocus,
   onMinimize,
   onClose,
 }: {
   task: SidebarTask;
   active?: boolean;
+  dim?: boolean;
+  closeLabel?: string;
   trailing?: ReactNode;
   onClick?: () => void;
+  onFocus?: () => void;
   onMinimize?: (minimized: boolean) => void;
   onClose?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const waiting = task.status === "waiting";
-  const minimized = Boolean(task.minimized);
-  const hasMenu = Boolean(onMinimize || onClose);
+  const minimized = Boolean(task.minimized) || dim;
+  const hasMenu = Boolean(onMinimize || onClose || onFocus);
   const run = (action?: () => void) => () => {
     setMenuOpen(false);
     action?.();
@@ -81,8 +87,13 @@ export function TaskRow({
       trigger={row}
     >
       <Menu width={200}>
+        {onFocus && (
+          <MenuItem icon={Maximize2} onSelect={run(onFocus)}>
+            Open in focus
+          </MenuItem>
+        )}
         {onMinimize &&
-          (minimized ? (
+          (task.minimized ? (
             <MenuItem icon={GalleryHorizontalEnd} onSelect={run(() => onMinimize(false))}>
               Show in Tasks
             </MenuItem>
@@ -91,10 +102,10 @@ export function TaskRow({
               Minimize
             </MenuItem>
           ))}
-        {onMinimize && onClose && <MenuSeparator />}
+        {(onMinimize || onFocus) && onClose && <MenuSeparator />}
         {onClose && (
           <MenuItem icon={X} danger onSelect={run(onClose)}>
-            Close task
+            {closeLabel}
           </MenuItem>
         )}
       </Menu>

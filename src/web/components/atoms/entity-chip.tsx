@@ -48,6 +48,43 @@ export function Monogram({
   );
 }
 
+export interface MonogramWorkspace {
+  name: string;
+  color: string;
+  image?: string;
+  icon?: WorkspaceIconName | null;
+}
+
+export function WorkspaceMonogram({
+  workspace,
+  size = "sm",
+  title,
+  className,
+}: {
+  workspace: MonogramWorkspace;
+  size?: BadgeSize;
+  title?: string;
+  className?: string;
+}) {
+  const badge = (
+    <Monogram
+      size={size}
+      color={workspace.color}
+      image={workspace.image}
+      icon={workspace.icon}
+      className={title ? undefined : className}
+    >
+      {workspace.name[0]}
+    </Monogram>
+  );
+  if (!title) return badge;
+  return (
+    <span title={title} className={cn("flex shrink-0", className)}>
+      {badge}
+    </span>
+  );
+}
+
 export function EntityChip({
   name,
   color,

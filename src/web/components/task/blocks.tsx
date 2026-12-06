@@ -1,6 +1,7 @@
 import { useState, type ComponentType, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { LogoTile } from "@/components/atoms/logo-tile";
+import { NexLogo } from "@/components/atoms/nex-logo";
 import { Shimmer } from "@/components/atoms/shimmer";
 import { Spinner } from "@/components/atoms/spinner";
 import { StatusDot } from "@/components/atoms/status-dot";
@@ -12,6 +13,10 @@ import { cn } from "@/lib/utils";
 
 export type BlockIcon = ComponentType<{ width?: number; height?: number; strokeWidth?: number }>;
 type Tone = "muted" | "green" | "red" | "orange" | "accent";
+
+export function NexBlockIcon({ height = 13 }: { width?: number; height?: number }) {
+  return <NexLogo height={height} />;
+}
 
 const ICON_TONE: Record<Tone, string> = {
   muted: "text-ink-3",
@@ -472,15 +477,36 @@ export function WebResults({
   );
 }
 
-export function ImagePreview({ src, alt = "" }: { src?: string; alt?: string }) {
+export function ImagePreview({
+  src,
+  alt = "",
+  onOpen,
+}: {
+  src?: string;
+  alt?: string;
+  onOpen?: () => void;
+}) {
+  const image = src && (
+    <img
+      src={src}
+      alt={alt}
+      draggable={false}
+      className="block max-h-[220px] max-w-[320px] rounded-chip object-contain shadow-[0_0_0_1px_var(--line)]"
+    />
+  );
   return (
     <BlockDetail padding="image" className="self-start">
-      {src ? (
-        <img
-          src={src}
-          alt={alt}
-          className="block max-h-[220px] max-w-[320px] rounded-chip object-contain shadow-[0_0_0_1px_var(--line)]"
-        />
+      {image && onOpen ? (
+        <button
+          type="button"
+          aria-label={alt ? `Open ${alt}` : "Open image"}
+          onClick={onOpen}
+          className="interactive press-large block cursor-pointer rounded-chip select-none"
+        >
+          {image}
+        </button>
+      ) : image ? (
+        image
       ) : (
         <div className="flex h-[136px] w-[220px] gap-2 rounded-chip bg-surface-raised p-2.5 shadow-[inset_0_0_0_1px_var(--line)]">
           <span className="w-9 rounded-[4px] bg-elevated" />

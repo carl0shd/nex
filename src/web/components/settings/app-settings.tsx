@@ -29,6 +29,7 @@ import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import { workspaceIcon } from "@/lib/workspace-icons";
+import { AppMemorySettings } from "@/components/memory/app-memory-settings";
 
 interface Machine {
   version: string;
@@ -255,11 +256,18 @@ export function AppSettings() {
         data={data}
         initialSection={section ? { id: section, request: location.key } : undefined}
         className="w-full"
+        memorySection={<AppMemorySettings />}
         actions={{
-          onPreference: setPref,
+          onPreference: (key, value) => {
+            setPref(key, value);
+            if (key === "keepInMenuBar") void window.api.applyBackgroundPreferences();
+          },
           onOpenAtLogin: (openAtLogin) => {
             setMachine((current) => ({ ...current, openAtLogin }));
-            void window.api.setOpenAtLogin(openAtLogin);
+            setPref("openAtLogin", openAtLogin);
+            void window.api
+              .setOpenAtLogin(openAtLogin)
+              .then(() => window.api.applyBackgroundPreferences());
           },
           onTheme: setTheme,
           onShowSidebar: (show) => {

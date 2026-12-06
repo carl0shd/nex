@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { NotesView } from "@/components/notes/notes-view";
-
-const latestNotes = new Map<string, string>();
+import { cachedNotes, notesGeneration, onNotesReload, rememberNotes } from "@/lib/session-notes";
 
 export function AppTaskNotes({
   sessionId,
@@ -10,23 +9,34 @@ export function AppTaskNotes({
   sessionId: string;
   onSendToClaude?: (markdown: string) => void;
 }) {
-  const [notes, setNotes] = useState<string | null>(() => latestNotes.get(sessionId) ?? null);
+  const [notes, setNotes] = useState<{ text: string; generation: number } | null>(() => {
+    const cached = cachedNotes(sessionId);
+    return cached === undefined ? null : { text: cached, generation: notesGeneration(sessionId) };
+  });
+  const [reads, setReads] = useState(0);
+
+  useEffect(() => onNotesReload(sessionId, () => setReads((value) => value + 1)), [sessionId]);
 
   useEffect(() => {
-    if (latestNotes.has(sessionId)) return;
+    if (cachedNotes(sessionId) !== undefined) return;
     let cancelled = false;
-    void window.api.readSessionNotes(sessionId).then((text) => !cancelled && setNotes(text));
+    const generation = notesGeneration(sessionId);
+    void window.api
+      .readSessionNotes(sessionId)
+      .then((text) => !cancelled && setNotes({ text, generation }));
     return () => {
       cancelled = true;
     };
-  }, [sessionId]);
+  }, [sessionId, reads]);
 
   if (notes === null) return null;
   return (
     <NotesView
-      defaultValue={notes}
+      key={notes.generation}
+      defaultValue={notes.text}
       onSave={(markdown) => {
-        latestNotes.set(sessionId, markdown);
+        if (notesGeneration(sessionId) !== notes.generation) return;
+        rememberNotes(sessionId, markdown);
         void window.api.writeSessionNotes(sessionId, markdown);
       }}
       onSendToClaude={onSendToClaude}

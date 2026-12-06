@@ -376,7 +376,7 @@ export function Composer({
         event.preventDefault();
         editorRef.current?.focus();
       }}
-      className="relative mx-2 mb-2 flex shrink-0 cursor-text flex-col rounded-panel bg-surface-raised shadow-[0_0_0_1px_var(--line-strong)]"
+      className="relative mx-auto mb-2 flex w-[calc(100%-16px)] max-w-(--chat-width) shrink-0 cursor-text flex-col rounded-panel bg-surface-raised shadow-[0_0_0_1px_var(--line-strong)]"
     >
       {historyAt !== null && (
         <HistoryHint

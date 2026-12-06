@@ -25,7 +25,7 @@ import { adoptClaudeSession } from "@native/agents/claude-sessions";
 import { saveAgentSettings } from "@native/agents/agent-settings";
 import { startTaskEnvironmentOnCreate } from "@native/environments/task-env";
 
-function createPrimaryTerminal(
+export function createPrimaryTerminal(
   session: Session,
   prompt?: string,
   resume?: StartWorkInput["resumeClaudeSession"],
@@ -113,6 +113,7 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
 
   if (!(await isGitRepo(project.path))) {
     const session = sessionRepo.create({
+      kind: "folder",
       projectId: project.id,
       agentId: input.agentId,
       accountId: input.accountId,
@@ -152,6 +153,7 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
     await linkIfMissing(sharedPath, join(wtPath, "SHARED_CONTEXT.md"));
 
     const session = sessionRepo.create({
+      kind: "worktree",
       projectId: project.id,
       agentId: input.agentId,
       accountId: input.accountId,

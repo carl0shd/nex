@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 import { Button } from "@/components/atoms/button";
+import { Expand } from "@/components/atoms/expand";
 import type { Phrase } from "@/lib/project-summary";
 import { cn } from "@/lib/utils";
 
@@ -33,12 +34,16 @@ export function SetupSection({
   phrase,
   open,
   onToggle,
+  badge,
+  highlight = false,
   children,
 }: {
   icon: SectionIcon;
   phrase: Phrase;
   open: boolean;
   onToggle: () => void;
+  badge?: ReactNode;
+  highlight?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -46,18 +51,14 @@ export function SetupSection({
       className={cn(
         "rounded-field transition-[background-color,box-shadow] duration-200",
         open && "bg-hover/60 shadow-[inset_0_0_0_1px_var(--line-strong)]",
+        highlight && !open && "bg-hover/40",
       )}
     >
-      <div
-        className={cn(
-          "flex min-h-10 items-center gap-3 px-3.5 transition-[padding] duration-200 ease-out",
-          open && "py-2.5",
-        )}
-      >
+      <div className="flex min-h-10 items-center gap-3 px-3.5">
         <span
           className={cn(
             "flex size-[26px] shrink-0 items-center justify-center rounded-control",
-            open ? "bg-accent-tint text-accent-ink" : "bg-hover-2 text-ink-3",
+            open || highlight ? "bg-accent-tint text-accent-ink" : "bg-hover-2 text-ink-3",
           )}
         >
           <Icon width={13} height={13} strokeWidth={2} />
@@ -65,6 +66,7 @@ export function SetupSection({
         <span className={cn("min-w-0 flex-1 truncate text-sm", open ? "text-ink" : "text-ink-2")}>
           <PhraseText phrase={phrase} />
         </span>
+        {badge}
         {open ? (
           <Button variant="inverse" size="xs" onClick={onToggle}>
             Done
@@ -75,9 +77,9 @@ export function SetupSection({
           </Button>
         )}
       </div>
-      {open && (
-        <div className="rise-in flex flex-col gap-3 pt-0.5 pr-3.5 pb-3.5 pl-[52px]">{children}</div>
-      )}
+      <Expand open={open}>
+        <div className="flex flex-col gap-3 pt-0.5 pr-3.5 pb-3.5 pl-[52px]">{children}</div>
+      </Expand>
     </div>
   );
 }

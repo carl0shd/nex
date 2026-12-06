@@ -39,6 +39,8 @@ export function DitherScene({
     const context = canvas?.getContext("2d");
     if (!box || !canvas || !context) return;
     let palette = readPalette(phase);
+    const isLight = () => !document.documentElement.classList.contains("dark");
+    let striped = isLight();
     let buffers = sceneBuffers(1, 1, phase);
     let image = context.createImageData(1, 1);
     let pixels = new Uint32Array(image.data.buffer);
@@ -67,7 +69,7 @@ export function DitherScene({
     };
 
     const draw = (time: number) => {
-      renderScene(buffers, phase, time, palette, pixels);
+      renderScene(buffers, phase, time, palette, pixels, striped);
       context.putImageData(image, 0, 0);
     };
 
@@ -113,6 +115,7 @@ export function DitherScene({
     viewing.observe(box);
     const theme = new MutationObserver(() => {
       palette = readPalette(phase);
+      striped = isLight();
       if (still || !visible) draw(0);
     });
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });

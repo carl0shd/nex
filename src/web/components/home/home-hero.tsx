@@ -10,7 +10,6 @@ export function HomeHero({
   phase,
   greeting,
   backdrop = true,
-  plain = false,
   ready = true,
   contentRef,
   footer,
@@ -21,7 +20,6 @@ export function HomeHero({
   phase: ScenePhase;
   greeting: string;
   backdrop?: boolean;
-  plain?: boolean;
   ready?: boolean;
   contentRef?: RefObject<HTMLDivElement | null>;
   footer?: ReactNode;
@@ -32,7 +30,7 @@ export function HomeHero({
   const ownContentRef = useRef<HTMLDivElement>(null);
   const focusRef = contentRef ?? ownContentRef;
   return (
-    <div className={cn("relative flex flex-1 overflow-hidden", !plain && "dark", className)}>
+    <div className={cn("relative flex flex-1 overflow-hidden", className)}>
       {backdrop && <HomeBackdrop phase={phase} focusRef={focusRef} />}
       <div
         ref={focusRef}

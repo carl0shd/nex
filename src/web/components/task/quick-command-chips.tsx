@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Chip, CountChip } from "@/components/atoms/chip";
+import { Chip, CountChip, type ChipSize } from "@/components/atoms/chip";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import {
   QuickCommandsMenu,
@@ -17,7 +17,9 @@ export function QuickCommandChips({
   onStop,
   onStopClaude,
   onEdit,
+  size,
 }: {
+  size?: ChipSize;
   commands: readonly QuickCommandEntry[];
   claudeCommands?: readonly ClaudeCommandEntry[];
   onRun: (name: string) => void;
@@ -43,6 +45,7 @@ export function QuickCommandChips({
       {shown.map((command) => (
         <Chip
           key={command.name}
+          size={size}
           running={command.running}
           meta={command.running && command.port ? `:${command.port}` : undefined}
           onClick={() => onRun(command.name)}
@@ -60,6 +63,7 @@ export function QuickCommandChips({
           trigger={
             <CountChip
               count={hidden}
+              size={size}
               running={claudeCommands.length > 0 || rest.some((command) => command.running)}
               open={open}
               onClick={() => setOpen((value) => !value)}

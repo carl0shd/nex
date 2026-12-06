@@ -1,8 +1,9 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { CloneMode } from "@/components/projects/clone-repo-panel";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { GitBranch, Link, Package, Play, Sparkles } from "lucide-react";
+import { Brain, GitBranch, Link, Package, Play, Sparkles } from "lucide-react";
 import { Button } from "@/components/atoms/button";
+import { ValuePill } from "@/components/atoms/value-pill";
 import { Monogram } from "@/components/atoms/entity-chip";
 import { Spinner } from "@/components/atoms/spinner";
 import type { ProjectEnvironment } from "@native/db/types";
@@ -21,10 +22,12 @@ import {
   RepoDropZone,
   type FoundRepo,
 } from "@/components/projects/repo-picker";
+import { ProjectMemoryEditor } from "@/components/projects/project-memory-editor";
 import { SetupSection } from "@/components/projects/setup-section";
 import { environmentPhrase } from "@/lib/project-environment";
 import {
   commandsPhrase,
+  memoryPhrase,
   setupPhrase,
   type Phrase,
   type WorktreeSetup,
@@ -38,6 +41,12 @@ export interface ProjectConfig {
   detectedFrom: readonly string[];
   commands: readonly QuickCommand[];
   environment?: ProjectEnvironment;
+  memory?: boolean;
+}
+
+export interface ProjectMemoryLine {
+  workspace: string;
+  isNew: boolean;
 }
 
 export interface NewProject {
@@ -45,7 +54,7 @@ export interface NewProject {
   config: ProjectConfig;
 }
 
-export type ProjectSection = "branch" | "setup" | "environment" | "commands";
+export type ProjectSection = "branch" | "setup" | "environment" | "commands" | "memory";
 
 const branchPhrase = (branch: BranchConfig): Phrase => [
   { text: "New tasks branch from " },
@@ -72,6 +81,7 @@ export function AddProjectDialog({
   onCheckEnvironment,
   onStopEnvironmentCheck,
   onDetectEnvironment,
+  memory,
 }: {
   editing?: boolean;
   workspace: { name: string; color: string; image?: string; icon?: WorkspaceIconName };
@@ -90,6 +100,7 @@ export function AddProjectDialog({
   onCheckEnvironment?: (repo: FoundRepo, environment: ProjectEnvironment) => void;
   onStopEnvironmentCheck?: (repo: FoundRepo) => void;
   onDetectEnvironment?: (repo: FoundRepo) => Promise<ProjectEnvironment>;
+  memory?: ProjectMemoryLine;
 }) {
   const [cloning, setCloning] = useState<CloneMode | null>(initialClone);
   const [repo, setRepo] = useState<FoundRepo | null>(initialRepo);
@@ -271,6 +282,29 @@ export function AddProjectDialog({
                     onChange={(commands) => setConfig({ ...config, commands })}
                   />
                 </SetupSection>
+                {memory && (
+                  <SetupSection
+                    icon={Brain}
+                    phrase={memoryPhrase(config.memory ?? false, repo.name)}
+                    open={open === "memory"}
+                    onToggle={toggle("memory")}
+                    highlight={memory.isNew}
+                    badge={
+                      memory.isNew && (
+                        <ValuePill tone="accent" className="rounded-[6px] px-1.5 text-3xs">
+                          New
+                        </ValuePill>
+                      )
+                    }
+                  >
+                    <ProjectMemoryEditor
+                      project={repo.name}
+                      workspace={memory.workspace}
+                      on={config.memory ?? false}
+                      onChange={(on) => setConfig({ ...config, memory: on })}
+                    />
+                  </SetupSection>
+                )}
               </div>
             </div>
           </>

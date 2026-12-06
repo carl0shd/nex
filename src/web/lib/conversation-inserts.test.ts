@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+  insertsAfterItems,
+  insertsByTurn,
+  type ConversationInsert,
+} from "@/lib/conversation-inserts";
+
+const insert = (id: string, at: string, place: "start" | "end" = "start"): ConversationInsert => ({
+  id,
+  at,
+  place,
+  node: null,
+});
+
+const ids = (map: Map<number, ConversationInsert[]>) =>
+  Object.fromEntries([...map].map(([key, list]) => [key, list.map((item) => item.id)]));
+
+describe("insertsByTurn", () => {
+  it("gives each insert to the last user message sent before it", () => {
+    const turns = insertsByTurn(
+      [insert("a", "2026-01-01T10:05:00Z"), insert("b", "2026-01-01T10:20:00Z")],
+      ["2026-01-01T10:00:00Z", "2026-01-01T10:10:00Z"],
+    );
+    expect(ids(turns)).toEqual({ 0: ["a"], 1: ["b"] });
+  });
+
+  it("compares times as instants, not as text", () => {
+    const turns = insertsByTurn(
+      [insert("a", "2026-01-01T10:05:00+02:00")],
+      ["2026-01-01T07:00:00Z", "2026-01-01T09:00:00Z"],
+    );
+    expect(ids(turns)).toEqual({ 0: ["a"] });
+  });
+
+  it("puts inserts older than every message in the first turn", () => {
+    expect(
+      ids(insertsByTurn([insert("a", "2026-01-01T09:00:00Z")], ["2026-01-01T10:00:00Z"])),
+    ).toEqual({ 0: ["a"] });
+    expect(ids(insertsByTurn([insert("a", "2026-01-01T09:00:00Z")], []))).toEqual({ 0: ["a"] });
+  });
+
+  it("never gives an insert to a message without a time", () => {
+    const turns = insertsByTurn(
+      [insert("a", "2026-01-01T10:30:00Z")],
+      ["2026-01-01T10:00:00Z", undefined],
+    );
+    expect(ids(turns)).toEqual({ 0: ["a"] });
+  });
+
+  it("orders start inserts before end inserts, then by time", () => {
+    const turns = insertsByTurn(
+      [
+        insert("late-end", "2026-01-01T10:09:00Z", "end"),
+        insert("late-start", "2026-01-01T10:08:00Z"),
+        insert("early-start", "2026-01-01T10:01:00Z"),
+      ],
+      ["2026-01-01T10:00:00Z"],
+    );
+    expect(ids(turns)).toEqual({ 0: ["early-start", "late-start", "late-end"] });
+  });
+});
+
+describe("insertsAfterItems", () => {
+  const items = [
+    { kind: "user", at: "2026-01-01T10:00:00Z" },
+    { kind: "text" },
+    { kind: "tool" },
+    { kind: "user", at: "2026-01-01T10:10:00Z" },
+    { kind: "text" },
+  ];
+
+  it("places start inserts after the user bubble and end inserts after the turn", () => {
+    const after = insertsAfterItems(
+      [
+        insert("recall-1", "2026-01-01T10:00:01Z"),
+        insert("saved-1", "2026-01-01T10:05:00Z", "end"),
+        insert("recall-2", "2026-01-01T10:10:01Z"),
+        insert("saved-2", "2026-01-01T10:12:00Z", "end"),
+      ],
+      items,
+    );
+    expect(ids(after)).toEqual({
+      0: ["recall-1"],
+      2: ["saved-1"],
+      3: ["recall-2"],
+      4: ["saved-2"],
+    });
+  });
+
+  it("puts both kinds after a message with no answer yet", () => {
+    const after = insertsAfterItems(
+      [insert("end", "2026-01-01T10:00:02Z", "end"), insert("start", "2026-01-01T10:00:01Z")],
+      [{ kind: "user", at: "2026-01-01T10:00:00Z" }],
+    );
+    expect(ids(after)).toEqual({ 0: ["start", "end"] });
+  });
+
+  it("places nothing without items", () => {
+    expect(insertsAfterItems([insert("a", "2026-01-01T10:00:00Z")], []).size).toBe(0);
+  });
+});

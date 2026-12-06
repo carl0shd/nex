@@ -349,12 +349,24 @@ export function sceneBuffers(
 const moonShade = (x: number, y: number, width: number, texture: Float32Array) =>
   0.85 + 0.2 * texture[y * width + wrapIndex(x * 3, width)];
 
+const SUN_STRIPES_FROM = 0.42;
+
+export function sunShade(y: number, centerY: number, radius: number): number {
+  const t = (y - (centerY - radius)) / (2 * radius);
+  if (t < SUN_STRIPES_FROM) return 0.62 + 0.38 * smoothstep(0, SUN_STRIPES_FROM, t);
+  const depth = (t - SUN_STRIPES_FROM) / (1 - SUN_STRIPES_FROM);
+  const period = Math.max(3, radius * 0.3);
+  const offset = (y - (centerY - radius + SUN_STRIPES_FROM * 2 * radius)) % period;
+  return offset < period * (0.18 + 0.42 * depth) ? 0.3 : 1;
+}
+
 export function renderScene(
   buffers: SceneBuffers,
   phase: ScenePhase,
   time: number,
   palette: Uint32Array,
   pixels: Uint32Array,
+  stripedSun = false,
 ) {
   const look = SCENE_LOOK[phase];
   const { width, height, horizon, base, column, quiet, clouds, cloudShade, water, levels } =
@@ -362,12 +374,20 @@ export function renderScene(
   const seconds = time / 1000;
   const cloudShift = seconds * CLOUD_SPEED;
   const top = SCENE_LEVELS - 1;
+  const sunY = look.light.y * height;
+  const sunRadius = look.light.radius * height;
 
   for (let y = 0; y < horizon; y++) {
     for (let x = 0; x < width; x++) {
       const index = y * width + x;
       const disc = base[index] < 0;
-      const sky = disc ? (look.light.moon ? moonShade(x, y, width, cloudShade) : 1) : base[index];
+      const sky = !disc
+        ? base[index]
+        : look.light.moon
+          ? moonShade(x, y, width, cloudShade)
+          : stripedSun
+            ? sunShade(y, sunY, sunRadius)
+            : 1;
       const cloud = y * width + wrapIndex(x + cloudShift, width);
       const lit = look.cloudShade + look.cloudLit * cloudShade[cloud] + column[index] * 0.3;
       const value = sky + clouds[cloud] * (lit - sky);

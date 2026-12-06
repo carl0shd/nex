@@ -6,7 +6,8 @@ import { ClaudeTile } from "@/components/atoms/agent-tile";
 import { SetupProgress, type SetupProgressPhase } from "@/components/environment/setup-progress";
 import type { CheckItem } from "@/components/onboarding/check-list";
 import { Button } from "@/components/atoms/button";
-import { DitherStars } from "@/components/atoms/dither-stars";
+import { DitherScene } from "@/components/atoms/dither-scene";
+import { SparkleWord } from "@/components/atoms/sparkle-word";
 import { IconButton } from "@/components/atoms/icon-button";
 import { KeyCaps } from "@/components/atoms/kbd";
 import { NexLogo } from "@/components/atoms/nex-logo";
@@ -161,6 +162,7 @@ const PARTS: { id: Section["part"]; label: string }[] = [
 
 const LISTED_SHORTCUTS: readonly ShortcutId[] = [
   "new-task",
+  "new-chat",
   "palette",
   "overview",
   "next",
@@ -221,6 +223,19 @@ const card = (key: string, blocks: Block[], label?: string, trailing?: ReactNode
 
 const appOptions = (installed: readonly string[], current: string) =>
   (installed.length > 0 ? installed : [current]).map((app) => ({ value: app, label: app }));
+
+function AboutScene() {
+  return (
+    <>
+      <div aria-hidden className="absolute inset-0 overflow-hidden">
+        <div className="absolute inset-x-0 -top-[45px] h-[280px]">
+          <DitherScene phase="night" />
+        </div>
+      </div>
+      <div aria-hidden className="absolute inset-0 bg-(--scene-night-0) opacity-60" />
+    </>
+  );
+}
 
 function Field({
   label,
@@ -405,12 +420,14 @@ export function SettingsPage({
   data,
   actions,
   initialSection,
+  memorySection,
   className,
 }: {
   values: Preferences;
   data: SettingsData;
   actions: SettingsActions;
   initialSection?: { id: string; request: string };
+  memorySection?: ReactNode;
   className?: string;
 }) {
   const [removing, setRemoving] = useState<ClaudeAccount | null>(null);
@@ -478,6 +495,12 @@ export function SettingsPage({
             "Start Nex when you sign in to your Mac.",
             data.openAtLogin,
             actions.onOpenAtLogin,
+          ),
+          switchRow(
+            "Keep Nex running in the menu bar",
+            "Closing the window leaves Nex and its agents working from the menu bar.",
+            values.keepInMenuBar,
+            set("keepInMenuBar"),
           ),
           row(
             "Open in IDE",
@@ -838,6 +861,25 @@ export function SettingsPage({
         },
       ],
     },
+    ...(memorySection
+      ? [
+          {
+            id: "memory",
+            title: "Memory",
+            description: "What Claude remembers across your tasks and chats.",
+            part: "work" as const,
+            groups: [
+              {
+                key: "memory",
+                card: false,
+                blocks: [
+                  custom("memory", ["memory", "memories", "remember", "personal"], memorySection),
+                ],
+              },
+            ],
+          },
+        ]
+      : []),
     ...(data.environments
       ? [
           {
@@ -1010,10 +1052,10 @@ export function SettingsPage({
             "version",
             ["Nex", data.version],
             <div className="relative">
-              <DitherStars />
+              <AboutScene />
               <div className="relative">
                 <SettingRow
-                  label={`Nex ${data.version}`}
+                  label={<SparkleWord tone="ink">Nex {data.version}</SparkleWord>}
                   leading={<NexLogo height={20} />}
                   control={null}
                 />

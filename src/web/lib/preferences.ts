@@ -11,6 +11,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   motion: "system",
   homeScene: "time",
   taskGrouping: "none",
+  dockWidth: 600,
   notifyNeedsYou: true,
   notifyFinished: true,
   notifyErrors: true,
@@ -37,6 +38,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   envRunAtMost: "3",
   envPauseAfter: "15",
   envStartOnCreate: true,
+  keepInMenuBar: false,
+  openAtLogin: false,
 };
 
 export const ZOOM: Record<InterfaceSize, number> = { compact: 0.9, default: 1, large: 1.1 };

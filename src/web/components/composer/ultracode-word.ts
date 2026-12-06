@@ -11,7 +11,7 @@ function ultracodeDecorations(doc: ProseMirrorNode) {
   doc.descendants((node, pos) => {
     if (!node.isText || !node.text) return;
     for (const { from, to } of ultracodeRanges(node.text)) {
-      decorations.push(Decoration.inline(pos + from, pos + to, { class: "ultracode-word" }));
+      decorations.push(Decoration.inline(pos + from, pos + to, { class: "sparkle-word" }));
     }
   });
   return DecorationSet.create(doc, decorations);

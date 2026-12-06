@@ -1,4 +1,8 @@
+import { ChromeEdge } from "@/components/layout/chrome-glass";
 import { AppCommandPalette } from "@/components/command/app-command-palette";
+import { AppNexCommands } from "@/components/nex/app-nex-commands";
+import { AppMemory } from "@/components/memory/app-memory";
+import { AppAgents } from "@/components/agents/app-agents";
 import { AppAgentToasts } from "@/components/task/app-agent-toasts";
 import { useEffect, useState } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
@@ -45,7 +49,8 @@ function AppShell(): React.JSX.Element {
       const opened =
         state.activeTaskId !== previous.activeTaskId ||
         state.replyFocus !== previous.replyFocus ||
-        state.viewRequest !== previous.viewRequest;
+        state.viewRequest !== previous.viewRequest ||
+        (state.focusedTaskId !== null && state.focusedTaskId !== previous.focusedTaskId);
       if (opened && state.activeTaskId) navigate("/");
     });
   }, [pathname, navigate]);
@@ -63,6 +68,7 @@ function AppShell(): React.JSX.Element {
   return (
     <div className="relative isolate flex h-screen flex-col overflow-clip bg-page">
       <div ref={setBackdrop} className="pointer-events-none absolute inset-0 -z-10" />
+      <ChromeEdge />
       <AppBackdropContext value={backdrop}>
         <Titlebar />
         <div className="relative flex min-h-0 flex-1 overflow-clip">
@@ -76,6 +82,9 @@ function AppShell(): React.JSX.Element {
       <AppRemoveWorkspace />
       <AppCloseTask />
       <AppCommandPalette />
+      <AppNexCommands />
+      <AppMemory />
+      <AppAgents />
       <AppAgentToasts />
       <Toaster />
       <AppFirstRunCard />

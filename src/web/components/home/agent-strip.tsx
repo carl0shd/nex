@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useStripDrag } from "@/hooks/use-strip-drag";
 import { STRIP_CARD_MAX, STRIP_PEEK_PX } from "@/lib/agent-strip";
 import { cn } from "@/lib/utils";
@@ -140,6 +147,24 @@ function useVisible(
   return visible;
 }
 
+const scrollMemory = new Map<string, number>();
+
+function useScrollMemory(
+  ref: RefObject<HTMLElement | null>,
+  key: string,
+  axis: "scrollLeft" | "scrollTop",
+) {
+  useLayoutEffect(() => {
+    const scroller = ref.current;
+    if (!scroller) return;
+    const saved = scrollMemory.get(key);
+    if (saved !== undefined) scroller[axis] = saved;
+    const remember = () => scrollMemory.set(key, scroller[axis]);
+    scroller.addEventListener("scroll", remember, { passive: true });
+    return () => scroller.removeEventListener("scroll", remember);
+  }, [ref, key, axis]);
+}
+
 function useInitialJump(
   initialId: string | undefined,
   jump: (id: string, behavior: ScrollBehavior) => void,
@@ -157,12 +182,14 @@ function useInitialJump(
 }
 
 function StripRow({
+  scrollKey,
   items,
   initialId,
   trailing,
   onSelect,
   onReorder,
 }: {
+  scrollKey: string;
   items: readonly StripItem[];
   initialId?: string;
   trailing?: ReactNode;
@@ -171,6 +198,7 @@ function StripRow({
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const visible = useVisible(scrollerRef, "data-strip-id", items);
+  useScrollMemory(scrollerRef, scrollKey, "scrollLeft");
   const { onPointerDown, itemStyle } = useStripDrag(
     scrollerRef,
     items.map((item) => item.id),
@@ -244,6 +272,7 @@ function WorkspaceRows({
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const visible = useVisible(scrollerRef, "data-row-id", groups);
+  useScrollMemory(scrollerRef, "rows", "scrollTop");
 
   const jumpToRow = (rowId: string, behavior: ScrollBehavior = "smooth") => {
     const scroller = scrollerRef.current;
@@ -270,6 +299,7 @@ function WorkspaceRows({
           >
             <div className="flex h-9 shrink-0 items-center px-3">{group.header}</div>
             <StripRow
+              scrollKey={`row:${group.id}`}
               items={group.items}
               initialId={initialId}
               onSelect={onSelect}
@@ -314,6 +344,7 @@ export function AgentStrip({
         />
       ) : (
         <StripRow
+          scrollKey="strip"
           items={items}
           initialId={initialId}
           trailing={trailing}

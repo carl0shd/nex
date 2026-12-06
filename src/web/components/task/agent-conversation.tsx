@@ -3,12 +3,14 @@ import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import {
   Ban,
+  Brain,
   CircleHelp,
   Cpu,
   Eye,
@@ -53,6 +55,7 @@ import {
   FileList,
   GrepMatches,
   ImagePreview,
+  NexBlockIcon,
   OutputLines,
   WebResults,
   type BlockIcon,
@@ -89,6 +92,7 @@ import { exactTime, relativeTimeLong } from "@/lib/relative-time";
 import { compactTokens } from "@/lib/usage";
 import { limitResetAt, limitResetLabel } from "@/lib/usage-limit";
 import { cn } from "@/lib/utils";
+import { insertsAfterItems, type ConversationInsert } from "@/lib/conversation-inserts";
 
 const elapsedLabel = (seconds: number) =>
   seconds < 10 ? `${seconds}s` : formatDuration(seconds * 1000);
@@ -112,6 +116,8 @@ const ICONS: Record<ToolIcon, BlockIcon> = {
   commit: GitCommitHorizontal,
   plan: MapIcon,
   image: ImageIcon,
+  nex: NexBlockIcon,
+  memory: Brain,
 };
 
 const TODO_STATE: Record<TodoStatus, TodoState> = {
@@ -157,6 +163,7 @@ export interface McpControls {
 
 const AGENT_TOOLS = new Set(["Agent", "Task"]);
 const NO_TASKS: Record<string, AgentTask> = {};
+const NO_INSERTS: readonly ConversationInsert[] = [];
 type TasksByCall = Record<string, AgentTask>;
 
 function stepRows(steps: readonly SubagentStep[], cwd: string) {
@@ -339,7 +346,16 @@ function ToolBlock({
             {detail.kind === "web" && (
               <WebResults results={detail.results} onOpen={actions.onOpenUrl} />
             )}
-            {detail.kind === "image" && <ImagePreview src={detail.src} alt={display.target} />}
+            {detail.kind === "image" && (
+              <ImagePreview
+                src={detail.src}
+                alt={display.target}
+                onOpen={
+                  actions.onOpenImages &&
+                  (() => actions.onOpenImages?.([detail.src], 0, [display.target || undefined]))
+                }
+              />
+            )}
           </div>
         </Expand>
       )}
@@ -855,6 +871,7 @@ function isToolRow(item: ConversationItem | undefined) {
 
 export function AgentConversation({
   items,
+  inserts = NO_INSERTS,
   cwd,
   working,
   thinkingSeconds,
@@ -883,6 +900,7 @@ export function AgentConversation({
 }: {
   searchable?: boolean;
   items: readonly ConversationItem[];
+  inserts?: readonly ConversationInsert[];
   cwd: string;
   working: boolean;
   thinkingSeconds: number;
@@ -954,6 +972,7 @@ export function AgentConversation({
   };
   const last = items.at(-1);
   const turnStart = items.findLastIndex((item) => item.kind === "user");
+  const insertsAfter = useMemo(() => insertsAfterItems(inserts, items), [inserts, items]);
   const writing = liveBlocks.some((block) => block.kind !== "thinking");
   const waitingForClaude = working && !writing && !(last?.kind === "tool" && !last.call.result);
   const justSent = sending.length > 0 || last?.kind === "user";
@@ -1022,29 +1041,35 @@ export function AgentConversation({
         style={{ maskImage: edgeMask(moreAbove, leftAt !== null) }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[18px] pt-4 pb-2.5 select-text [cursor:default]"
       >
-        <div ref={contentRef} className="mt-auto flex flex-col">
+        <div ref={contentRef} className="mx-auto mt-auto flex w-full max-w-(--chat-width) flex-col">
           {responses(items).map((group, groupIndex, groups) => {
             const rows = group.map((index) => (
-              <div
-                key={items[index].id}
-                className={cn(
-                  "flex flex-col",
-                  index > 0 &&
-                    (isToolRow(items[index]) && isToolRow(items[index - 1]) ? "mt-0.5" : "mt-3"),
-                  entrance(items[index]),
-                )}
-              >
-                <Item
-                  item={items[index]}
-                  cwd={cwd}
-                  live={working && index > turnStart}
-                  subagents={subagents}
-                  tasks={tasks}
-                  branch={branch}
-                  base={base}
-                  actions={itemActions}
-                />
-              </div>
+              <Fragment key={items[index].id}>
+                <div
+                  className={cn(
+                    "flex flex-col",
+                    index > 0 &&
+                      (isToolRow(items[index]) && isToolRow(items[index - 1]) ? "mt-0.5" : "mt-3"),
+                    entrance(items[index]),
+                  )}
+                >
+                  <Item
+                    item={items[index]}
+                    cwd={cwd}
+                    live={working && index > turnStart}
+                    subagents={subagents}
+                    tasks={tasks}
+                    branch={branch}
+                    base={base}
+                    actions={itemActions}
+                  />
+                </div>
+                {insertsAfter.get(index)?.map((insert) => (
+                  <div key={insert.id} className="mt-3 flex flex-col">
+                    {insert.node}
+                  </div>
+                ))}
+              </Fragment>
             ));
             const texts = group.map((index) => items[index]).filter((item) => item.kind === "text");
             const lastText = texts.at(-1);

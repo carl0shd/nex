@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { commandsPhrase, listPhrase, phraseText, setupPhrase } from "@/lib/project-summary";
+import {
+  commandsPhrase,
+  listPhrase,
+  memoryPhrase,
+  phraseText,
+  setupPhrase,
+} from "@/lib/project-summary";
 
 const SETUP = {
   install: { on: true, command: "yarn install" },
@@ -52,5 +58,16 @@ describe("commandsPhrase", () => {
       "Quick commands dev and test on every card",
     );
     expect(phraseText(commandsPhrase([]))).toBe("No quick commands on the cards");
+  });
+});
+
+describe("memoryPhrase", () => {
+  it("names the shared memory or says there is none", () => {
+    expect(phraseText(memoryPhrase(true, "connect"))).toBe(
+      "Tasks and chats here share connect memory",
+    );
+    expect(phraseText(memoryPhrase(false, "connect"))).toBe(
+      "Tasks and chats here keep no memory of their own",
+    );
   });
 });

@@ -19,12 +19,15 @@ const workspace: Workspace = {
   sortOrder: 0,
   archived: false,
   collapsed: false,
+  brain: null,
+  kind: "team",
   createdAt: iso(60 * 24 * 30),
 };
 
 const project = (id: string, name: string, sortOrder: number): Project => ({
   id,
   workspaceId: workspace.id,
+  kind: "code",
   name,
   path: `/demo/${name}`,
   branchPrefix: "",
@@ -33,6 +36,7 @@ const project = (id: string, name: string, sortOrder: number): Project => ({
   setup: null,
   environment: null,
   quickCommands: [],
+  brain: null,
   sortOrder,
   createdAt: iso(60 * 24 * 30),
 });
@@ -71,6 +75,15 @@ const session = (
   envSlug: branch,
   envOff: false,
   minimized: false,
+  kind: "worktree",
+  parentId: null,
+  savedAgentId: null,
+  runTrigger: null,
+  runResult: null,
+  runLate: false,
+  runSeen: false,
+  archived: false,
+  archivedAt: null,
 });
 
 const sessions = [
@@ -279,6 +292,7 @@ const usageSummary: UsageSummary = {
     sessionId: item.id,
     accountId: account.id,
     name: item.title,
+    title: item.title,
     branch: item.branch,
     projectName: projects.find((entry) => entry.id === item.projectId)?.name ?? "",
     workspaceColor: workspace.color,
@@ -317,6 +331,7 @@ const unsubscribe = () => () => {};
 
 const overrides: Partial<NexAPI> = {
   getWorkspaces: async () => [workspace],
+  getPersonalWorkspace: async () => null,
   getProjects: async () => projects,
   getSessions: async () => sessions,
   getActiveSessions: async () => sessions,
@@ -371,6 +386,26 @@ const overrides: Partial<NexAPI> = {
   getTaskEnvironmentSize: async () => null,
   getEnvironmentCheck: async () => null,
   getProjectEnvironment: async () => null,
+  getSavedAgents: async () => [],
+  getAgentSchedules: async () => [],
+  getArchivedSessions: async () => [],
+  getMemoryStatus: async () => ({
+    state: "off",
+    version: null,
+    error: null,
+    ownMemory: true,
+    personal: null,
+    workspaces: [],
+    projects: [],
+  }),
+  searchMemory: async () => [],
+  getMemoryEvents: async () => [],
+  listSessionFiles: async () => [],
+  getNexMcpStatus: async () => ({ running: true, port: null }),
+  browserAttach: () => {},
+  browserDetach: () => {},
+  browserScreenshot: async () => null,
+  clearBrowsingData: async () => {},
   pathForFile: () => "",
   setZoomFactor: () => {},
   ptyWrite: () => {},

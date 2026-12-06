@@ -288,7 +288,6 @@ function missPage({ miss, slug }: RouteMiss): ProxyPage {
   if (miss === "paused") {
     return {
       tone: "waiting",
-      status: "Paused",
       title: `${slug ?? "This task"} is paused`,
       detail: "Open the task in Nex to resume it. This page reloads once it's back.",
       text: `The environment of ${task} is paused. Open the task in Nex to resume it.`,
@@ -298,7 +297,6 @@ function missPage({ miss, slug }: RouteMiss): ProxyPage {
   if (miss === "no-service") {
     return {
       tone: "quiet",
-      status: "Nothing here",
       title: `${slug ?? "This task"} has nothing to open here`,
       detail:
         "No service of this task answers at this address. Its environment menu in Nex lists the ones you can open.",
@@ -307,7 +305,6 @@ function missPage({ miss, slug }: RouteMiss): ProxyPage {
   }
   return {
     tone: "quiet",
-    status: "Not running",
     title: "Nothing is running here",
     detail: slug
       ? `Nex isn't running ${slug} right now. The task may be closed, waiting its turn, or have its environment off.`
@@ -317,8 +314,7 @@ function missPage({ miss, slug }: RouteMiss): ProxyPage {
 }
 
 const notAnswering = ({ service, task, port }: Route): ProxyPage => ({
-  tone: "waiting",
-  status: "Not answering yet",
+  tone: "starting",
   title: `${service.name} isn't answering yet`,
   detail: `${service.name} in ${task.slug} isn't answering on port ${port}. It may still be starting; this page tries again every few seconds.`,
   text: `${service.name} in ${task.slug} isn’t answering on port ${port} yet.`,

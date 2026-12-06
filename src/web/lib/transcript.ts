@@ -2,6 +2,7 @@ export interface ToolResult {
   text: string;
   isError: boolean;
   data: Record<string, unknown> | null;
+  images?: string[];
 }
 
 export interface ToolCall {
@@ -22,7 +23,7 @@ export interface Todo {
 }
 
 export type ConversationItem =
-  | { kind: "user"; id: string; text: string; images?: string[] }
+  | { kind: "user"; id: string; text: string; images?: string[]; at?: string }
   | { kind: "text"; id: string; text: string; at?: string }
   | { kind: "tool"; id: string; call: ToolCall }
   | { kind: "reads"; id: string; calls: ToolCall[] }
@@ -79,6 +80,16 @@ const COMMAND_OUTPUT = /<local-command-std(?:out|err)>([\s\S]*?)<\/local-command
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 const COMMAND_ARGS = /<command-args>([^<]*)<\/command-args>/;
 
+function blockImages(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content
+    .filter((block: RawBlock) => block.type === "image" && block.source?.data)
+    .map(
+      (block: RawBlock) =>
+        `data:${block.source?.media_type ?? "image/png"};base64,${block.source?.data}`,
+    );
+}
+
 function blockText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -101,7 +112,7 @@ function userItem(id: string, text: string, entry: RawEntry): ConversationItem |
     return { kind: "command", id, name: `/${command[1].trim()}${args ? ` ${args}` : ""}` };
   }
   if (HIDDEN_USER_TEXT.test(trimmed)) return null;
-  return { kind: "user", id, text: trimmed };
+  return { kind: "user", id, text: trimmed, ...(entry.timestamp && { at: entry.timestamp }) };
 }
 
 function todosFrom(input: Record<string, unknown>): Todo[] {
@@ -232,7 +243,13 @@ export function buildConversation(entries: readonly unknown[]): ConversationItem
           results.length === 1 && entry.toolUseResult && typeof entry.toolUseResult === "object"
             ? (entry.toolUseResult as Record<string, unknown>)
             : null;
-        call.result = { text: blockText(block.content), isError: Boolean(block.is_error), data };
+        const images = blockImages(block.content);
+        call.result = {
+          text: blockText(block.content),
+          isError: Boolean(block.is_error),
+          data,
+          ...(images.length > 0 && { images }),
+        };
         call.endedAt = entry.timestamp;
       }
       if (results.length === 0) {
@@ -245,7 +262,13 @@ export function buildConversation(entries: readonly unknown[]): ConversationItem
         const item = userItem(id, blockText(blocks), entry);
         if (item?.kind === "user" && images.length) item.images = images;
         else if (!item && images.length && !entry.isMeta) {
-          items.push({ kind: "user", id, text: "", images });
+          items.push({
+            kind: "user",
+            id,
+            text: "",
+            images,
+            ...(entry.timestamp && { at: entry.timestamp }),
+          });
         }
         if (item) items.push(item);
       }

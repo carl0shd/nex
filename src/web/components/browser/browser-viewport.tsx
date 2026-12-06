@@ -1,6 +1,5 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MousePointer2, Pen, SquareDashed, Type, X } from "lucide-react";
-import { ClaudeTile } from "@/components/atoms/agent-tile";
 import { Button } from "@/components/atoms/button";
 import { cn } from "@/lib/utils";
 
@@ -37,9 +36,7 @@ export function BrowserViewport({
         aria-hidden
         className={cn(
           "pointer-events-none absolute inset-0 rounded-field",
-          driving
-            ? "shadow-[inset_0_0_0_2px_color-mix(in_srgb,var(--green)_75%,transparent)]"
-            : "shadow-[inset_0_0_0_1px_var(--line)]",
+          driving ? "browser-aura" : "shadow-[inset_0_0_0_1px_var(--line)]",
         )}
       />
     </div>
@@ -67,30 +64,80 @@ export function ElementHighlight({ box, selector }: { box: ElementBox; selector:
   );
 }
 
-export function ClaudeCursor({ x, y, action }: { x: number; y: number; action: string }) {
+const LABEL_ROOM = { x: 240, y: 56 };
+
+function useEdges(ref: RefObject<HTMLElement | null>, x: number, y: number) {
+  const [edges, setEdges] = useState({ right: false, bottom: false });
+  useLayoutEffect(() => {
+    const box = ref.current?.offsetParent;
+    if (!box) return;
+    const right = x + LABEL_ROOM.x > box.clientWidth;
+    const bottom = y + LABEL_ROOM.y > box.clientHeight;
+    setEdges((current) =>
+      current.right === right && current.bottom === bottom ? current : { right, bottom },
+    );
+  }, [ref, x, y]);
+  return edges;
+}
+
+export function ClaudeCursor({
+  x,
+  y,
+  action,
+  clickAt,
+  visible = true,
+}: {
+  x: number;
+  y: number;
+  action: string;
+  clickAt: number;
+  visible?: boolean;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const { right, bottom } = useEdges(ref, x, y);
   return (
     <div
+      ref={ref}
       aria-hidden
-      className="pointer-events-none absolute z-20 transition-[left,top] duration-500 ease-out-strong"
+      className={cn(
+        "pointer-events-none absolute z-20 transition-[left,top,opacity] duration-[400ms,400ms,200ms] ease-[cubic-bezier(0.77,0,0.175,1)]",
+        !visible && "opacity-0",
+      )}
       style={{ left: x, top: y }}
     >
-      <span className="cursor-ripple absolute -top-3.5 -left-3.5 size-7 rounded-full shadow-[0_0_0_2px_color-mix(in_srgb,var(--green)_80%,transparent)]" />
+      <span
+        key={`ring-${clickAt}`}
+        className="cursor-click absolute -top-2 -left-2 size-4 rounded-full bg-green/40"
+      />
       <svg
-        width={20}
-        height={20}
+        key={`tip-${clickAt}`}
+        width={18}
+        height={18}
         viewBox="0 0 24 24"
-        className="relative drop-shadow-[0_2px_3px_rgb(0_0_0/35%)]"
+        className="cursor-press absolute -top-px -left-px origin-top-left drop-shadow-[0_1px_2px_rgb(0_0_0/30%)]"
       >
         <path
-          d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"
-          className="fill-accent stroke-on-accent"
-          strokeWidth={1.5}
+          d="M5 3.2v16.6c0 .5.6.7.9.4l4.1-4.3 2.9 6.2c.1.3.5.4.8.3l2.1-1c.3-.1.4-.5.3-.8l-2.9-6.1 5.9-.3c.5 0 .7-.6.4-.9L5.9 2.8c-.3-.3-.9-.1-.9.4z"
+          className="fill-ink stroke-page"
+          strokeWidth={1.4}
           strokeLinejoin="round"
         />
       </svg>
-      <span className="absolute top-4 left-[18px] flex h-[22px] items-center gap-1.5 rounded-full bg-accent pr-2 pl-1 text-2xs font-medium whitespace-nowrap text-on-accent">
-        <ClaudeTile size={16} />
-        {action}
+      <span
+        className={cn(
+          "absolute flex h-[22px] max-w-[220px] items-center bg-accent px-2 text-2xs font-medium whitespace-nowrap text-on-accent shadow-[0_2px_8px_rgb(0_0_0/24%)] transition-[translate,border-radius] duration-200 ease-out-strong",
+          right ? "right-1" : "left-3",
+          bottom ? "bottom-1" : "top-4",
+          right
+            ? bottom
+              ? "rounded-[9px_9px_3px_9px]"
+              : "rounded-[9px_3px_9px_9px]"
+            : bottom
+              ? "rounded-[9px_9px_9px_3px]"
+              : "rounded-[3px_9px_9px_9px]",
+        )}
+      >
+        <span className="truncate">{action}</span>
       </span>
     </div>
   );

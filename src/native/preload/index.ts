@@ -30,6 +30,12 @@ ipcRenderer.on(IPC.USAGE_CHANGED, () => {
   for (const cb of usageSubscribers) cb();
 });
 
+function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
+  const handler = (_event: Electron.IpcRendererEvent, payload: T): void => callback(payload);
+  ipcRenderer.on(channel, handler);
+  return () => ipcRenderer.removeListener(channel, handler);
+}
+
 const api = {
   getAppInfo: () => ipcRenderer.invoke("app:get-info"),
   getOpenAtLogin: () => ipcRenderer.invoke(IPC.APP_GET_LOGIN_ITEM),
@@ -188,7 +194,8 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.AGENT_COMMANDS, handler);
   },
   countUncommitted: (worktreePath: string) => ipcRenderer.invoke(IPC.GIT_UNCOMMITTED, worktreePath),
-  agentInterrupt: (sessionId: string) => ipcRenderer.invoke(IPC.AGENT_INTERRUPT, sessionId),
+  agentInterrupt: (sessionId: string, reason: "interrupt" | "stop") =>
+    ipcRenderer.invoke(IPC.AGENT_INTERRUPT, sessionId, reason),
   agentStates: () => ipcRenderer.invoke(IPC.AGENT_STATES),
   getBackgroundCommands: () => ipcRenderer.invoke(IPC.AGENT_BACKGROUND_ALL),
   getAgentTasks: () => ipcRenderer.invoke(IPC.AGENT_TASKS_ALL),
@@ -397,6 +404,82 @@ const api = {
     ipcRenderer.on(IPC.ENV_TASK_PROGRESS, handler);
     return () => ipcRenderer.removeListener(IPC.ENV_TASK_PROGRESS, handler);
   },
+
+  startChat: (input: unknown) => ipcRenderer.invoke(IPC.CHAT_START, input),
+  getArchivedSessions: () => ipcRenderer.invoke(IPC.SESSION_GET_ARCHIVED),
+  restoreSession: (id: string) => ipcRenderer.invoke(IPC.SESSION_RESTORE, id),
+  deleteChat: (id: string) => ipcRenderer.invoke(IPC.SESSION_DELETE_CHAT, id),
+  getPersonalWorkspace: () => ipcRenderer.invoke(IPC.WORKSPACE_GET_PERSONAL),
+  ensurePersonalWorkspace: () => ipcRenderer.invoke(IPC.WORKSPACE_ENSURE_PERSONAL),
+  seeRun: (id: string) => ipcRenderer.invoke(IPC.SESSION_SEE_RUN, id),
+  onSessionChanged: (callback: (change: unknown) => void) =>
+    subscribe(IPC.SESSION_CHANGED, callback),
+  refineSessionTitle: (sessionId: string, message: string, options: { branch: boolean }) =>
+    ipcRenderer.invoke(IPC.SESSION_REFINE_TITLE, sessionId, message, options),
+  listSessionFiles: (sessionId: string) => ipcRenderer.invoke(IPC.SESSION_FILES, sessionId),
+  readSessionFile: (sessionId: string, path: string) =>
+    ipcRenderer.invoke(IPC.SESSION_FILE_READ, sessionId, path),
+  watchSessionFiles: (sessionId: string, callback: () => void) => {
+    void ipcRenderer.invoke(IPC.SESSION_FILES_WATCH_START, sessionId);
+    const stop = subscribe<{ sessionId: string }>(IPC.SESSION_FILES_CHANGED, (payload) => {
+      if (payload.sessionId === sessionId) callback();
+    });
+    return () => {
+      stop();
+      void ipcRenderer.invoke(IPC.SESSION_FILES_WATCH_STOP, sessionId);
+    };
+  },
+
+  getSavedAgents: () => ipcRenderer.invoke(IPC.SAVED_AGENT_GET_ALL),
+  createSavedAgent: (input: unknown) => ipcRenderer.invoke(IPC.SAVED_AGENT_CREATE, input),
+  updateSavedAgent: (id: string, input: unknown) =>
+    ipcRenderer.invoke(IPC.SAVED_AGENT_UPDATE, id, input),
+  deleteSavedAgent: (id: string) => ipcRenderer.invoke(IPC.SAVED_AGENT_DELETE, id),
+  reorderSavedAgents: (workspaceId: string, orderedIds: string[]) =>
+    ipcRenderer.invoke(IPC.SAVED_AGENT_REORDER, workspaceId, orderedIds),
+  onSavedAgentsChanged: (callback: () => void) =>
+    subscribe(IPC.SAVED_AGENTS_CHANGED, () => callback()),
+  runSavedAgent: (input: unknown) => ipcRenderer.invoke(IPC.SAVED_AGENT_RUN, input),
+  startAgentInterview: (workspaceId: string) =>
+    ipcRenderer.invoke(IPC.SAVED_AGENT_INTERVIEW, workspaceId),
+  draftAgentFromChat: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.SAVED_AGENT_FROM_CHAT, sessionId),
+  onAgentDraft: (callback: (draft: unknown) => void) => subscribe(IPC.SAVED_AGENT_DRAFT, callback),
+  getAgentSchedules: () => ipcRenderer.invoke(IPC.SCHEDULE_GET_ALL),
+  saveAgentSchedules: (agentId: string, schedules: unknown) =>
+    ipcRenderer.invoke(IPC.SCHEDULE_SAVE, agentId, schedules),
+  runScheduleNow: (scheduleId: string) => ipcRenderer.invoke(IPC.SCHEDULE_RUN_NOW, scheduleId),
+  onSchedulesChanged: (callback: () => void) => subscribe(IPC.SCHEDULES_CHANGED, () => callback()),
+
+  getMemoryStatus: () => ipcRenderer.invoke(IPC.MEMORY_STATUS),
+  setupMemory: () => ipcRenderer.invoke(IPC.MEMORY_SETUP),
+  onMemorySetup: (callback: (state: unknown) => void) =>
+    subscribe(IPC.MEMORY_SETUP_PROGRESS, callback),
+  setMemoryEnabled: (enabled: boolean) => ipcRenderer.invoke(IPC.MEMORY_SET_ENABLED, enabled),
+  setClaudeOwnMemory: (on: boolean) => ipcRenderer.invoke(IPC.MEMORY_SET_OWN, on),
+  setProjectMemory: (projectId: string, on: boolean) =>
+    ipcRenderer.invoke(IPC.MEMORY_PROJECT_SET, projectId, on),
+  setWorkspaceMemory: (workspaceId: string, on: boolean) =>
+    ipcRenderer.invoke(IPC.MEMORY_WORKSPACE_SET, workspaceId, on),
+  searchMemory: (query: string, scope?: unknown) =>
+    ipcRenderer.invoke(IPC.MEMORY_SEARCH, query, scope),
+  getMemory: (ref: unknown) => ipcRenderer.invoke(IPC.MEMORY_GET, ref),
+  forgetMemory: (ref: unknown) => ipcRenderer.invoke(IPC.MEMORY_FORGET, ref),
+  openMemoryFolder: (name?: string) => ipcRenderer.invoke(IPC.MEMORY_OPEN_FOLDER, name),
+  getMemoryEvents: (sessionId: string) => ipcRenderer.invoke(IPC.MEMORY_EVENTS, sessionId),
+  onMemoryEvent: (callback: (event: unknown) => void) => subscribe(IPC.MEMORY_EVENT, callback),
+  onMemoryChanged: (callback: () => void) => subscribe(IPC.MEMORY_CHANGED, () => callback()),
+
+  onNexCommand: (callback: (command: unknown) => void) => subscribe(IPC.NEX_COMMAND, callback),
+  getNexMcpStatus: () => ipcRenderer.invoke(IPC.NEX_MCP_STATUS),
+  browserAttach: (sessionId: string, contentsId: number) =>
+    ipcRenderer.send(IPC.BROWSER_ATTACH, sessionId, contentsId),
+  browserDetach: (sessionId: string, contentsId: number) =>
+    ipcRenderer.send(IPC.BROWSER_DETACH, sessionId, contentsId),
+  browserScreenshot: (sessionId: string) => ipcRenderer.invoke(IPC.BROWSER_SCREENSHOT, sessionId),
+  clearBrowsingData: () => ipcRenderer.invoke(IPC.BROWSER_CLEAR_DATA),
+
+  applyBackgroundPreferences: () => ipcRenderer.invoke(IPC.APP_BACKGROUND_APPLY),
 
   usage: {
     getSummary: () => ipcRenderer.invoke(IPC.USAGE_GET_SUMMARY),

@@ -148,6 +148,18 @@ describe("permissionPrompt", () => {
       alwaysLabel: "Always allow psql",
     });
   });
+
+  it("words a Nex tool's card in Nex's own terms", () => {
+    expect(
+      permissionPrompt("mcp__nex__handoff", { title: "Fix tax", project: "Oberon" }, "/w"),
+    ).toMatchObject({
+      title: "Claude wants to hand this chat off to a new task",
+      subject: "Fix tax · Oberon",
+    });
+    expect(
+      permissionPrompt("mcp__nex__agent_run", { agent: "Billing", message: "Go" }, "/w").title,
+    ).toBe("Claude wants to start");
+  });
 });
 
 describe("buildConversation extras", () => {

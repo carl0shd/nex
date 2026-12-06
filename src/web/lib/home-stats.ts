@@ -1,8 +1,12 @@
 import type { UsageSummary } from "@native/usage/types";
 import { activeLimit, comparedToAverage, formatUsd, sessionForecast } from "@/lib/usage";
 
+type StatusCounts = { working: number; waiting: number; idle: number };
+
 export interface HomeStatsData {
-  tasks: { working: number; waiting: number; idle: number };
+  tasks: StatusCounts;
+  chats?: StatusCounts;
+  agents?: { count: number; next: string | null };
   spend?: { today: string; compared: string };
   limit?: { label: string; percent: number; resetsIn: string };
   environments?: { running: number; usedGb: number; totalGb: number };

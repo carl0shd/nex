@@ -1,4 +1,4 @@
-import { Globe, Plus } from "lucide-react";
+import { GitFork, Globe, Plus } from "lucide-react";
 import { ModelMenu } from "@/components/composer/model-menu";
 import { PermissionMenu } from "@/components/composer/permission-menu";
 import { AgentPicker } from "@/components/new-task/agent-picker";
@@ -9,7 +9,12 @@ import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { TASK_PICKERS, type TaskFields, type TaskPicker } from "@/hooks/use-task-fields";
 import { cn } from "@/lib/utils";
 
-type PillProps = { fields: TaskFields; disabled?: boolean; onAddProject?: () => void };
+type PillProps = {
+  fields: TaskFields;
+  disabled?: boolean;
+  onAddProject?: () => void;
+  worktreeToggle?: boolean;
+};
 
 function usePillPopovers({ fields, disabled = false }: PillProps) {
   const { open, setOpen, pills } = fields;
@@ -37,40 +42,49 @@ function usePillPopovers({ fields, disabled = false }: PillProps) {
 }
 
 function TaskPlacePills(props: PillProps) {
-  const { fields, disabled = false, onAddProject } = props;
+  const { fields, disabled = false, onAddProject, worktreeToggle = true } = props;
   const { popover, trigger, choose } = usePillPopovers(props);
+  if (!fields.ready) {
+    return onAddProject ? (
+      <FieldAction
+        icon={<Plus width={12} height={12} strokeWidth={2.25} />}
+        label="Add a project"
+        disabled={disabled}
+        onClick={onAddProject}
+      />
+    ) : null;
+  }
   return (
     <>
-      {fields.current ? (
-        <>
-          <AnchoredPopover
-            {...popover("project")}
-            className="shrink-0"
-            trigger={trigger("project")}
-          >
-            <ProjectPicker
-              projects={fields.projects}
-              value={fields.project}
-              onChange={choose(fields.setProject)}
-            />
-          </AnchoredPopover>
-          <AnchoredPopover {...popover("base")} className="min-w-0" trigger={trigger("base")}>
-            <BranchPicker
-              branches={fields.current.branches}
-              value={fields.base}
-              onChange={choose(fields.setBase)}
-            />
-          </AnchoredPopover>
-        </>
-      ) : (
-        onAddProject && (
-          <FieldAction
-            icon={<Plus width={12} height={12} strokeWidth={2.25} />}
-            label="Add a project"
-            disabled={disabled}
-            onClick={onAddProject}
+      <AnchoredPopover {...popover("project")} className="shrink-0" trigger={trigger("project")}>
+        <ProjectPicker
+          projects={fields.projects}
+          workspaces={fields.workspaces}
+          value={fields.place}
+          onChange={choose(fields.setPlace)}
+        />
+      </AnchoredPopover>
+      {fields.showsWorktree && worktreeToggle && (
+        <FieldToggle
+          icon={<GitFork width={12} height={12} strokeWidth={2} />}
+          label="Worktree"
+          checked={fields.worktree}
+          disabled={disabled}
+          onChange={fields.setWorktree}
+        />
+      )}
+      {fields.showsBase && fields.current && (
+        <AnchoredPopover
+          {...popover("base")}
+          className="enter-fade min-w-0"
+          trigger={trigger("base")}
+        >
+          <BranchPicker
+            branches={fields.current.branches}
+            value={fields.base}
+            onChange={choose(fields.setBase)}
           />
-        )
+        </AnchoredPopover>
       )}
       <TaskEnvironmentToggle fields={fields} disabled={disabled} />
     </>
@@ -85,8 +99,12 @@ function TaskAgentPills(props: PillProps) {
       <AnchoredPopover {...popover("agent")} trigger={trigger("agent")}>
         <AgentPicker
           agents={fields.agents}
+          savedAgents={fields.savedAgents}
+          workspaces={fields.workspaces}
           value={fields.agent}
+          savedAgent={fields.savedAgent}
           onChange={choose(fields.setAgent)}
+          onSavedAgent={choose(fields.chooseSavedAgent)}
         />
       </AnchoredPopover>
       <AnchoredPopover {...popover("model")} trigger={trigger("model")}>
@@ -143,12 +161,25 @@ export function TaskFieldPills(props: PillProps) {
   );
 }
 
-export function TaskFieldPillsMeasure({ fields }: { fields: TaskFields }) {
+export function TaskFieldPillsMeasure({
+  fields,
+  worktreeToggle = true,
+}: {
+  fields: TaskFields;
+  worktreeToggle?: boolean;
+}) {
   return (
     <>
-      {TASK_PICKERS.map((picker) => (
+      {TASK_PICKERS.filter((picker) => picker !== "base" || fields.showsBase).map((picker) => (
         <FieldPill key={picker} {...fields.pills[picker]} animate={false} />
       ))}
+      {fields.showsWorktree && worktreeToggle && (
+        <FieldToggle
+          icon={<GitFork width={12} height={12} strokeWidth={2} />}
+          label="Worktree"
+          checked={fields.worktree}
+        />
+      )}
       <TaskEnvironmentToggle fields={fields} />
       {fields.sessions.length > 0 && <FieldPill {...fields.pills.session} animate={false} />}
     </>

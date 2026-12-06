@@ -1,4 +1,10 @@
 import { app, ipcMain, dialog, shell, BrowserWindow } from "electron";
+import {
+  attachPanel,
+  clearBrowsingData,
+  detachPanel,
+  savePanelScreenshot,
+} from "@native/browser/agent-browser";
 import { installedApps, listShells, openWith, playSound } from "@native/main/preferences";
 import { spawn } from "child_process";
 import {
@@ -86,6 +92,7 @@ import {
   mcpReconnect,
   mcpRemove,
   agentContext,
+  closeAgent,
   lastAgentContext,
   mcpSignIn,
   mcpStatus,
@@ -93,8 +100,8 @@ import {
   warmAgent,
   type AgentMessage,
   interruptAgent,
+  refreshAllAgentSpawns,
   sendToAgent,
-  stopAgent,
   stopAgentTask,
   switchAgentAccount,
 } from "@native/agents/agent-runner";
@@ -153,7 +160,42 @@ import {
   stopSpeech,
   cancelSpeech,
 } from "@native/speech/manager";
-import type { CreateProjectInput, ProjectEnvironment, Terminal } from "@native/db/types";
+import * as savedAgentRepo from "@native/db/repositories/saved-agent.repo";
+import * as agentScheduleRepo from "@native/db/repositories/agent-schedule.repo";
+import type {
+  AgentScheduleInput,
+  CreateProjectInput,
+  CreateSavedAgentInput,
+  ProjectEnvironment,
+  RunSavedAgentInput,
+  StartChatInput,
+  Terminal,
+  UpdateSavedAgentInput,
+} from "@native/db/types";
+import { startChat } from "@native/chats/start-chat";
+import { archiveChat, deleteChat } from "@native/chats/close";
+import { publishSession } from "@native/chats/session-events";
+import { refineSessionTitle } from "@native/chats/refine-title";
+import { listSessionFiles, readSessionFile, watchSessionFiles } from "@native/chats/chat-files";
+import { runSavedAgent } from "@native/saved-agents/run";
+import { rescheduleAgent, runScheduleNow, seeRun } from "@native/saved-agents/scheduler";
+import { draftAgentFromChat, startAgentInterview } from "@native/saved-agents/drafts";
+import {
+  forgetMemory,
+  getMemory,
+  memoryEvents,
+  memoryStatus,
+  openMemoryFolder,
+  searchMemory,
+  setClaudeOwnMemory,
+  setMemoryEnabled,
+  setProjectMemory,
+  setWorkspaceMemory,
+  setupMemory,
+} from "@native/memory";
+import type { MemoryRef, MemoryScope } from "@native/memory/types";
+import { nexMcpStatus } from "@native/nex-mcp";
+import { applyBackgroundPreferences } from "@native/main/background";
 import type { EnvCheckInput } from "@native/environments/types";
 import type { AgentResumeAdapter, SessionTrackerHandle } from "@native/agents/resume";
 
@@ -289,6 +331,8 @@ export function registerIPCHandlers(): void {
   }));
 
   ipcMain.handle(IPC.WORKSPACE_GET_ALL, () => workspaceRepo.getAll());
+  ipcMain.handle(IPC.WORKSPACE_GET_PERSONAL, () => workspaceRepo.getPersonal());
+  ipcMain.handle(IPC.WORKSPACE_ENSURE_PERSONAL, () => workspaceRepo.ensurePersonal());
   ipcMain.handle(IPC.WORKSPACE_GET_BY_ID, (_, id) => workspaceRepo.getById(id));
   ipcMain.handle(IPC.WORKSPACE_CREATE, (_, input) => workspaceRepo.create(input));
   ipcMain.handle(IPC.WORKSPACE_UPDATE, (_, id, input) => workspaceRepo.update(id, input));
@@ -337,8 +381,9 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(IPC.SESSION_UPDATE, (_, id, input) => sessionRepo.update(id, input));
   ipcMain.handle(IPC.SESSION_DELETE, async (_, id: string, keepBranch = false) => {
     const session = sessionRepo.getById(id);
+    if (session?.kind === "chat") return archiveChat(id);
     const removingEnvironment = deleteTaskEnvironment(id);
-    stopAgent(id);
+    closeAgent(id);
     for (const term of terminalRepo.getBySession(id)) {
       if (!keepBranch) deleteAgentSessionFile(term);
       killTerminal(term.id);
@@ -501,13 +546,16 @@ export function registerIPCHandlers(): void {
     event.sender.once("destroyed", () => stopWorktreeWatchersFor(event.sender.id));
   });
 
-  ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) =>
-    sendToAgent(sessionId, content),
-  );
+  ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) => {
+    seeRun(sessionId, "answered");
+    sendToAgent(sessionId, content);
+  });
   ipcMain.handle(IPC.AGENT_SWITCH_ACCOUNT, (_, sessionId: string, accountId: string) =>
     switchAgentAccount(sessionId, accountId),
   );
-  ipcMain.handle(IPC.AGENT_INTERRUPT, (_, sessionId: string) => interruptAgent(sessionId));
+  ipcMain.handle(IPC.AGENT_INTERRUPT, (_, sessionId: string, reason: "interrupt" | "stop") =>
+    interruptAgent(sessionId, reason === "interrupt" ? "interrupt" : "stop"),
+  );
   ipcMain.handle(IPC.AGENT_STATES, () => agentStates());
   ipcMain.handle(IPC.AGENT_BACKGROUND_ALL, () => backgroundCommands());
   ipcMain.handle(IPC.AGENT_TASKS_ALL, () => agentTasks());
@@ -760,4 +808,161 @@ export function registerIPCHandlers(): void {
   onCheckProgress((state) => broadcast(IPC.ENV_CHECK_PROGRESS, state));
   onTaskEnvironment((state) => broadcast(IPC.ENV_TASK_PROGRESS, state));
   void initTaskEnvironments().catch(() => {});
+
+  registerChatIPC();
+  registerSavedAgentIPC();
+  registerMemoryIPC();
+  registerNexIPC();
+  registerBackgroundIPC();
+}
+
+function sendToWindows(channel: string, payload?: unknown): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(channel, payload);
+  }
+}
+
+const sessionFileWatchers = new Map<string, { stop: () => void; count: number }>();
+const sessionFileSenders = new Set<number>();
+
+function stopSessionFileWatchersFor(senderId: number): void {
+  const prefix = `${senderId}:`;
+  for (const [key, entry] of sessionFileWatchers) {
+    if (!key.startsWith(prefix)) continue;
+    entry.stop();
+    sessionFileWatchers.delete(key);
+  }
+}
+
+function registerChatIPC(): void {
+  ipcMain.handle(IPC.CHAT_START, (_, input: StartChatInput) => startChat(input));
+  ipcMain.handle(IPC.SESSION_GET_ARCHIVED, () => sessionRepo.getArchived());
+  ipcMain.handle(IPC.SESSION_SEE_RUN, (_, id: string) => seeRun(id, "opened"));
+  ipcMain.handle(IPC.SESSION_DELETE_CHAT, async (_, id: string) => {
+    for (const terminal of terminalRepo.getBySession(id)) deleteAgentSessionFile(terminal);
+    await deleteChat(id);
+  });
+  ipcMain.handle(IPC.SESSION_RESTORE, (_, id: string) => {
+    const session = sessionRepo.restore(id);
+    publishSession(id);
+    return session;
+  });
+  ipcMain.handle(
+    IPC.SESSION_REFINE_TITLE,
+    (_, sessionId: string, message: string, options: { branch: boolean }) =>
+      refineSessionTitle(sessionId, message, options),
+  );
+  ipcMain.handle(IPC.SESSION_FILES, (_, sessionId: string) => listSessionFiles(sessionId));
+  ipcMain.handle(IPC.SESSION_FILE_READ, (_, sessionId: string, path: string) =>
+    readSessionFile(sessionId, path),
+  );
+  ipcMain.handle(IPC.SESSION_FILES_WATCH_START, (event, sessionId: string) => {
+    const key = `${event.sender.id}:${sessionId}`;
+    const existing = sessionFileWatchers.get(key);
+    if (existing) {
+      existing.count += 1;
+      return;
+    }
+    const stop = watchSessionFiles(sessionId, () => {
+      if (event.sender.isDestroyed()) return;
+      event.sender.send(IPC.SESSION_FILES_CHANGED, { sessionId });
+    });
+    sessionFileWatchers.set(key, { stop, count: 1 });
+    const sender = event.sender;
+    if (sessionFileSenders.has(sender.id)) return;
+    sessionFileSenders.add(sender.id);
+    const senderId = sender.id;
+    sender.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) stopSessionFileWatchersFor(senderId);
+    });
+    sender.once("destroyed", () => {
+      stopSessionFileWatchersFor(senderId);
+      sessionFileSenders.delete(senderId);
+    });
+  });
+  ipcMain.handle(IPC.SESSION_FILES_WATCH_STOP, (event, sessionId: string) => {
+    const key = `${event.sender.id}:${sessionId}`;
+    const entry = sessionFileWatchers.get(key);
+    if (!entry) return;
+    entry.count -= 1;
+    if (entry.count > 0) return;
+    entry.stop();
+    sessionFileWatchers.delete(key);
+  });
+}
+
+function registerSavedAgentIPC(): void {
+  const changed = () => sendToWindows(IPC.SAVED_AGENTS_CHANGED);
+  ipcMain.handle(IPC.SAVED_AGENT_GET_ALL, () => savedAgentRepo.getAll());
+  ipcMain.handle(IPC.SAVED_AGENT_CREATE, (_, input: CreateSavedAgentInput) => {
+    const agent = savedAgentRepo.create(input);
+    changed();
+    return agent;
+  });
+  ipcMain.handle(IPC.SAVED_AGENT_UPDATE, (_, id: string, input: UpdateSavedAgentInput) => {
+    const agent = savedAgentRepo.update(id, input);
+    changed();
+    refreshAllAgentSpawns();
+    return agent;
+  });
+  ipcMain.handle(IPC.SAVED_AGENT_DELETE, (_, id: string) => {
+    savedAgentRepo.remove(id);
+    changed();
+    rescheduleAgent(id);
+  });
+  ipcMain.handle(IPC.SAVED_AGENT_REORDER, (_, workspaceId: string, orderedIds: string[]) => {
+    savedAgentRepo.reorder(workspaceId, orderedIds);
+    changed();
+  });
+  ipcMain.handle(IPC.SAVED_AGENT_RUN, (_, input: RunSavedAgentInput) => runSavedAgent(input));
+  ipcMain.handle(IPC.SAVED_AGENT_INTERVIEW, (_, workspaceId: string) =>
+    startAgentInterview(workspaceId),
+  );
+  ipcMain.handle(IPC.SAVED_AGENT_FROM_CHAT, (_, sessionId: string) =>
+    draftAgentFromChat(sessionId),
+  );
+  ipcMain.handle(IPC.SCHEDULE_GET_ALL, () => agentScheduleRepo.getAll());
+  ipcMain.handle(IPC.SCHEDULE_SAVE, (_, agentId: string, schedules: AgentScheduleInput[]) => {
+    const before = agentScheduleRepo.getByAgent(agentId);
+    agentScheduleRepo.replaceForAgent(agentId, schedules);
+    rescheduleAgent(agentId, before);
+    return agentScheduleRepo.getByAgent(agentId);
+  });
+  ipcMain.handle(IPC.SCHEDULE_RUN_NOW, (_, scheduleId: string) => runScheduleNow(scheduleId));
+}
+
+function registerMemoryIPC(): void {
+  ipcMain.handle(IPC.MEMORY_STATUS, () => memoryStatus());
+  ipcMain.handle(IPC.MEMORY_SETUP, () => setupMemory());
+  ipcMain.handle(IPC.MEMORY_SET_ENABLED, (_, enabled: boolean) => setMemoryEnabled(enabled));
+  ipcMain.handle(IPC.MEMORY_SET_OWN, (_, on: boolean) => setClaudeOwnMemory(on));
+  ipcMain.handle(IPC.MEMORY_PROJECT_SET, (_, projectId: string, on: boolean) =>
+    setProjectMemory(projectId, on),
+  );
+  ipcMain.handle(IPC.MEMORY_WORKSPACE_SET, (_, workspaceId: string, on: boolean) =>
+    setWorkspaceMemory(workspaceId, on),
+  );
+  ipcMain.handle(IPC.MEMORY_SEARCH, (_, query: string, scope?: MemoryScope) =>
+    searchMemory(query, scope),
+  );
+  ipcMain.handle(IPC.MEMORY_GET, (_, ref: MemoryRef) => getMemory(ref));
+  ipcMain.handle(IPC.MEMORY_FORGET, (_, ref: MemoryRef) => forgetMemory(ref));
+  ipcMain.handle(IPC.MEMORY_OPEN_FOLDER, (_, name?: string) => openMemoryFolder(name));
+  ipcMain.handle(IPC.MEMORY_EVENTS, (_, sessionId: string) => memoryEvents(sessionId));
+}
+
+function registerNexIPC(): void {
+  ipcMain.handle(IPC.NEX_MCP_STATUS, () => nexMcpStatus());
+  ipcMain.on(IPC.BROWSER_ATTACH, (_, sessionId: string, contentsId: number) =>
+    attachPanel(sessionId, contentsId),
+  );
+  ipcMain.on(IPC.BROWSER_DETACH, (_, sessionId: string, contentsId: number) =>
+    detachPanel(sessionId, contentsId),
+  );
+  ipcMain.handle(IPC.BROWSER_SCREENSHOT, (_, sessionId: string) => savePanelScreenshot(sessionId));
+  ipcMain.handle(IPC.BROWSER_CLEAR_DATA, () => clearBrowsingData());
+}
+
+function registerBackgroundIPC(): void {
+  ipcMain.handle(IPC.APP_BACKGROUND_APPLY, () => applyBackgroundPreferences());
 }
