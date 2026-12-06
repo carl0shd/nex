@@ -48,6 +48,11 @@ function placeFixed(
 ) {
   if (!node || !anchor) return;
   const rect = anchor.getBoundingClientRect();
+  if (side === "right") {
+    node.style.left = `${rect.right + GAP_PX + 4}px`;
+    node.style.bottom = `${Math.max(EDGE_PX, window.innerHeight - rect.bottom)}px`;
+    return;
+  }
   const height = node.offsetHeight;
   const fitsAbove = rect.top - GAP_PX - height >= EDGE_PX;
   const fitsBelow = rect.bottom + GAP_PX + height <= window.innerHeight - EDGE_PX;

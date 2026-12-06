@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { DitherBackdrop } from "@/components/atoms/dither-backdrop";
 import { AppAgentStep } from "@/components/onboarding/app-agent-step";
 import { AppEnvironmentsStep } from "@/components/onboarding/app-environments-step";
+import { AppMemoryStep } from "@/components/onboarding/app-memory-step";
 import { AppFirstTaskStep } from "@/components/onboarding/app-first-task-step";
 import { AppProjectStep } from "@/components/onboarding/app-project-step";
 import { AppWorkspaceStep } from "@/components/onboarding/app-workspace-step";
@@ -9,7 +10,14 @@ import { OnboardingChrome } from "@/components/onboarding/onboarding-chrome";
 import { ONBOARDING_STEPS, OnboardingStepsContext } from "@/components/onboarding/onboarding-steps";
 import { WelcomeScreen } from "@/components/onboarding/welcome-screen";
 
-type Screen = "welcome" | "agent" | "workspace" | "project" | "environments" | "first-task";
+type Screen =
+  | "welcome"
+  | "agent"
+  | "workspace"
+  | "project"
+  | "environments"
+  | "memory"
+  | "first-task";
 
 const SCREENS: readonly Screen[] = [
   "welcome",
@@ -17,6 +25,7 @@ const SCREENS: readonly Screen[] = [
   "workspace",
   "project",
   "environments",
+  "memory",
   "first-task",
 ];
 
@@ -68,7 +77,11 @@ export function AppOnboarding({ onDone }: { onDone: () => void }) {
           />
         )}
         {screen === "environments" && (
-          <AppEnvironmentsStep
+          <AppEnvironmentsStep projectId={projectId} onBack={back} onContinue={next} />
+        )}
+        {screen === "memory" && (
+          <AppMemoryStep
+            workspaceId={workspaceId}
             projectId={projectId}
             onBack={back}
             onContinue={projectId ? next : onDone}

@@ -4,6 +4,7 @@ import { EnvironmentsMeter, NEARLY_FULL } from "@/components/environment/machine
 import { SidebarFrame } from "@/components/layout/sidebar-frame";
 import { Overlay } from "@/components/primitives/overlay";
 import { DeleteAgentDialog } from "@/components/sidebar/delete-agent-dialog";
+import { DeleteChatDialog } from "@/components/sidebar/delete-chat-dialog";
 import { NewWorkspaceRow, type NewWorkspace } from "@/components/sidebar/new-workspace-row";
 import { useEnvironments, useViewedEnvironment } from "@/hooks/use-environments";
 import { useNow } from "@/hooks/use-now";
@@ -62,8 +63,38 @@ function DeleteAgent({ agentId, onDone }: { agentId: string; onDone: () => void 
   );
 }
 
+function DeleteChat({ chatId, onDone }: { chatId: string; onDone: () => void }) {
+  const chat = useWorkspaceStore((s) => s.archivedChats.find((item) => item.id === chatId));
+  const deleteChat = useWorkspaceStore((s) => s.deleteChat);
+  const [deleting, setDeleting] = useState(false);
+  if (!chat) return null;
+  const title = chat.title || chat.name;
+  const confirm = async () => {
+    setDeleting(true);
+    try {
+      await deleteChat(chat.id);
+      notifyCompact({ tone: "neutral", title: `${title} deleted` });
+    } catch {
+      notifyCompact({ tone: "red", title: `Couldn’t delete ${title}` });
+    } finally {
+      onDone();
+    }
+  };
+  return (
+    <Overlay fullWindow onClose={onDone}>
+      <DeleteChatDialog
+        title={title}
+        deleting={deleting}
+        onCancel={onDone}
+        onDelete={() => void confirm()}
+      />
+    </Overlay>
+  );
+}
+
 export function AppSidebar() {
   const rawWorkspaces = useWorkspaceStore((s) => s.workspaces);
+  const personalWorkspace = useWorkspaceStore((s) => s.personalWorkspace);
   const projects = useWorkspaceStore((s) => s.projects);
   const generalProjects = useWorkspaceStore((s) => s.generalProjects);
   const sessions = useWorkspaceStore((s) => s.sessions);
@@ -88,6 +119,7 @@ export function AppSidebar() {
   const showAgentDialog = useAgentDialogStore((s) => s.show);
   const editAgent = useAgentDialogStore((s) => s.edit);
   const [deletingAgent, setDeletingAgent] = useState<string | null>(null);
+  const [deletingChat, setDeletingChat] = useState<string | null>(null);
   const showAddProject = useAddProjectStore((s) => s.show);
   const showEditProject = useAddProjectStore((s) => s.edit);
   const showRemoveProject = useRemoveProjectStore((s) => s.show);
@@ -137,6 +169,7 @@ export function AppSidebar() {
     () => ({
       ...sidebarSections({
         workspaces: rawWorkspaces,
+        personalWorkspace,
         projects,
         generalProjects,
         sessions,
@@ -145,11 +178,15 @@ export function AppSidebar() {
         savedAgents,
         asking: new Set(requests.map((request) => request.sessionId)),
       }),
-      archived: archivedChats({ workspaces: rawWorkspaces, projects, generalProjects }, archived),
+      archived: archivedChats(
+        { workspaces: rawWorkspaces, personalWorkspace, projects, generalProjects },
+        archived,
+      ),
     }),
     [
       archived,
       rawWorkspaces,
+      personalWorkspace,
       projects,
       generalProjects,
       sessions,
@@ -232,15 +269,17 @@ export function AppSidebar() {
             const folder = archived.find((session) => session.id === id)?.worktreePath;
             if (folder) void window.api.openInFinder(folder);
           },
+          onDeleteChat: setDeletingChat,
         }}
         onOverview={openOverview}
         onTasks={openTasks}
         creating={creating && <NewWorkspaceRow onCreate={create} onCancel={hideNewWorkspace} />}
-        environments={
+        environments={(compact) =>
           envStatus?.enabled &&
           usage && (
             <EnvironmentsMeter
               usage={usage}
+              compact={compact}
               onPause={pauseEnvironment}
               onPauseIdle={pauseIdle}
               onSettings={() => navigate("/settings", { state: { section: "environments" } })}
@@ -271,6 +310,7 @@ export function AppSidebar() {
       {deletingAgent && (
         <DeleteAgent agentId={deletingAgent} onDone={() => setDeletingAgent(null)} />
       )}
+      {deletingChat && <DeleteChat chatId={deletingChat} onDone={() => setDeletingChat(null)} />}
     </>
   );
 }

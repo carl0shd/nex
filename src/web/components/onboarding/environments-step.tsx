@@ -1,16 +1,19 @@
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { CircleAlert, Container, Database, Globe, MemoryStick, Package } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { Orbit } from "@/components/atoms/orbit";
 import { StatusDot } from "@/components/atoms/status-dot";
 import { SetupProgress } from "@/components/environment/setup-progress";
 import type { CheckItem } from "@/components/onboarding/check-list";
+import {
+  IconTile,
+  InstallRow,
+  OnboardingCard as Card,
+} from "@/components/onboarding/onboarding-card";
 import { OnboardingStep, type StepAction } from "@/components/onboarding/onboarding-step";
 import { SelectMenu, type SelectOption } from "@/components/primitives/select-menu";
 import type { EnvCopy, EnvPhase } from "@/lib/environments";
 import { cn } from "@/lib/utils";
-
-type RowIcon = ComponentType<{ width?: number; height?: number; strokeWidth?: number }>;
 
 export interface EnvService {
   name: string;
@@ -47,35 +50,6 @@ const FALLBACK_UNSUPPORTED: EnvCopy = {
   title: "Environments aren’t available on this Mac",
   description: "Colima needs macOS 13 or later.",
 };
-
-function Card({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <div className={cn("overflow-hidden rounded-panel bg-surface shadow-card", className)}>
-      {children}
-    </div>
-  );
-}
-
-function IconTile({
-  icon: Icon,
-  tone = "neutral",
-}: {
-  icon: RowIcon;
-  tone?: "neutral" | "green" | "orange";
-}) {
-  return (
-    <span
-      className={cn(
-        "flex size-7 shrink-0 items-center justify-center rounded-control",
-        tone === "green" && "bg-green-tint text-green",
-        tone === "orange" && "bg-orange-tint text-orange",
-        tone === "neutral" && "bg-hover text-ink-2",
-      )}
-    >
-      <Icon width={14} height={14} strokeWidth={2} />
-    </span>
-  );
-}
 
 function TaskAddress({ address }: { address: string }) {
   const [head, ...rest] = address.split("task");
@@ -148,29 +122,6 @@ function FoundServices({
         ))}
       </div>
     </Card>
-  );
-}
-
-function InstallRow({
-  icon,
-  title,
-  detail,
-  trailing,
-}: {
-  icon: RowIcon;
-  title: string;
-  detail: string;
-  trailing?: ReactNode;
-}) {
-  return (
-    <div className="flex items-center gap-3 px-3.5 py-3">
-      <IconTile icon={icon} />
-      <span className="flex flex-1 flex-col">
-        <span className="text-sm font-medium text-ink">{title}</span>
-        <span className="text-xs text-ink-3">{detail}</span>
-      </span>
-      {trailing}
-    </div>
   );
 }
 

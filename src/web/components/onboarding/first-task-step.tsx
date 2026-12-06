@@ -302,7 +302,7 @@ export function FirstTaskStep({
   const branch = taskBranchName(draft.title, prefix);
   return (
     <OnboardingStep
-      step={5}
+      step={6}
       title="Start your first task"
       description="Say what you want done. Nex creates the worktree and hands it to Claude with your message."
       onBack={onBack}

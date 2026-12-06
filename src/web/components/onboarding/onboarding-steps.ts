@@ -5,6 +5,7 @@ export const ONBOARDING_STEPS = [
   "Workspace",
   "Project",
   "Environments",
+  "Memory",
   "First task",
 ] as const;
 

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Sidebar } from "@/components/sidebar/sidebar";
 import { SidebarRail } from "@/components/sidebar/sidebar-rail";
-import type { ProjectActions } from "@/components/sidebar/projects-popover";
+import { ProjectsPopover, type ProjectActions } from "@/components/sidebar/projects-popover";
 import type { SectionActions } from "@/components/sidebar/sidebar-sections";
 import type { SidebarSections, SidebarWorkspace } from "@/components/sidebar/types";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
@@ -29,7 +29,7 @@ export function SidebarFrame({
   overviewActive?: boolean;
   tasksActive?: boolean;
   creating?: ReactNode;
-  environments?: ReactNode;
+  environments?: (compact: boolean) => ReactNode;
   projectActions: ProjectActions;
   actions: SectionActions;
   onOverview?: () => void;
@@ -71,10 +71,15 @@ export function SidebarFrame({
           onOverview={onOverview}
           onTasks={onTasks}
           onNewTask={actions.onNewTask}
-          onNewChat={actions.onNewChat}
           onOpenAgent={actions.onOpenAgent}
           onAddWorkspace={addWorkspace}
           onSelectTask={actions.onSelectTask}
+          footer={
+            <>
+              {environments?.(true)}
+              <ProjectsPopover workspaces={workspaces} actions={projectActions} compact />
+            </>
+          }
           className="h-full"
         />
       ) : (
@@ -85,7 +90,7 @@ export function SidebarFrame({
           overviewActive={overviewActive}
           tasksActive={tasksActive}
           creating={creating}
-          environments={environments}
+          environments={environments?.(false)}
           projectActions={projectActions}
           actions={actions}
           onOverview={onOverview}

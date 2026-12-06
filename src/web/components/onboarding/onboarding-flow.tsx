@@ -12,6 +12,7 @@ import {
   type EnvTask,
 } from "@/components/onboarding/environments-step";
 import { FirstTaskStep, type FirstTaskDraft } from "@/components/onboarding/first-task-step";
+import { MemoryStep } from "@/components/onboarding/memory-step";
 import { OnboardingChrome } from "@/components/onboarding/onboarding-chrome";
 import { ProjectStep, type ProjectDraft } from "@/components/onboarding/project-step";
 import { WelcomeScreen } from "@/components/onboarding/welcome-screen";
@@ -37,7 +38,7 @@ export interface OnboardingResult {
   firstTask: FirstTaskDraft | null;
 }
 
-const READY = 6;
+const READY = 7;
 
 export function OnboardingFlow({
   data,
@@ -161,6 +162,18 @@ export function OnboardingFlow({
         />
       )}
       {step === 5 && (
+        <MemoryStep
+          phase="offer"
+          workspace={workspace.name}
+          project={project.name}
+          projectOn
+          onProjectChange={() => {}}
+          onBack={back}
+          onTurnOn={next}
+          onSkip={next}
+        />
+      )}
+      {step === 6 && (
         <FirstTaskStep
           draft={task}
           onChange={setTask}
