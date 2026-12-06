@@ -20,8 +20,9 @@ import {
   startJournal,
   stopJournal,
 } from "@native/memory/journal";
-import { memoryPaths } from "@native/memory/kioku";
+import { KiokuError, memoryPaths } from "@native/memory/kioku";
 import { KIOKU_VERSION } from "@native/memory/layout";
+import { errorCopy } from "@native/memory/page-map";
 import { memoryContribution } from "@native/memory/memory-note";
 import {
   applyPointer,
@@ -57,7 +58,11 @@ const memorySource: SpawnSource = (context) => {
   const names = pointerNames({ workspaceId, codeProject });
   const file = sessionPointerFile({ ...context }, names);
   if (file) applyPointer(file);
-  if (names.workspace && !brainExists(names.workspace)) void ensureWorkspaceMemory(workspaceId);
+  if (names.workspace && !brainExists(names.workspace)) {
+    ensureWorkspaceMemory(workspaceId).catch((error) =>
+      console.warn("Couldn't create a workspace memory:", error),
+    );
+  }
   return memoryContribution(
     memoryPaths(),
     {
@@ -213,6 +218,15 @@ export async function setClaudeOwnMemory(on: boolean): Promise<MemoryStatus> {
   return memoryStatus();
 }
 
+async function withCopy<T>(task: () => Promise<T>): Promise<T> {
+  try {
+    return await task();
+  } catch (error) {
+    console.warn("A memory change failed:", error);
+    throw new Error(errorCopy(error instanceof KiokuError ? error.code : null));
+  }
+}
+
 function afterToggle(sync: () => void) {
   if (readMemorySettings().enabled) sync();
   refreshAllAgentSpawns();
@@ -223,8 +237,8 @@ export async function setProjectMemory(projectId: string, on: boolean): Promise<
   const project = projectRepo.getById(projectId);
   if (!project || project.kind !== "code") throw new Error(`Project not found: ${projectId}`);
   if (on && !isReady()) throw new Error("Memory isn’t set up yet");
-  const brain = on ? await ensureProjectMemory(project) : null;
-  if (on) await ensureWorkspaceMemory(project.workspaceId);
+  const brain = on ? await withCopy(() => ensureProjectMemory(project)) : null;
+  if (on) await withCopy(() => ensureWorkspaceMemory(project.workspaceId));
   const updated = projectRepo.update(projectId, { brain });
   afterToggle(() => syncProjectPointers(updated));
   return updated;
@@ -234,7 +248,7 @@ export async function setWorkspaceMemory(workspaceId: string, on: boolean): Prom
   if (!workspaceRepo.getById(workspaceId)) throw new Error(`Workspace not found: ${workspaceId}`);
   if (on && !isReady()) throw new Error("Memory isn’t set up yet");
   setWorkspaceTurnedOff(workspaceId, !on);
-  if (on) await ensureWorkspaceMemory(workspaceId);
+  if (on) await withCopy(() => ensureWorkspaceMemory(workspaceId));
   else workspaceRepo.update(workspaceId, { brain: null });
   afterToggle(() => syncWorkspacePointers(workspaceId));
   const workspace = workspaceRepo.getById(workspaceId);
