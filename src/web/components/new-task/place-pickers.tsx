@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { MessageSquare, Search } from "lucide-react";
-import { Monogram } from "@/components/atoms/entity-chip";
+import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/primitives/menu";
 import { VirtualMenu } from "@/components/primitives/virtual-menu";
 import type { WorkspaceIconName } from "@/lib/workspace-icons";
@@ -24,20 +24,6 @@ export interface NewTaskProject {
 }
 
 export type PlaceChoice = { project: string | null; workspace: string };
-
-export function WorkspaceMonogram({
-  workspace,
-  size = "sm",
-}: {
-  workspace: PlaceWorkspace;
-  size?: "xs" | "sm";
-}) {
-  return (
-    <Monogram size={size} color={workspace.color} image={workspace.image} icon={workspace.icon}>
-      {workspace.name[0]}
-    </Monogram>
-  );
-}
 
 export function ProjectPicker({
   projects,

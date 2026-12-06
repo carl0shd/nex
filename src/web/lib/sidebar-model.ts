@@ -8,6 +8,7 @@ import type {
 } from "@native/db/types";
 import type { TaskEnvState } from "@native/environments/types";
 import type {
+  ArchivedChat,
   SavedAgentMark,
   SidebarAgent,
   SidebarEntry,
@@ -18,8 +19,7 @@ import type {
   WorkspaceMark,
 } from "@/components/sidebar/types";
 import { isAutomatic, isChat } from "@/lib/session-place";
-import { workspaceIcon } from "@/lib/workspace-icons";
-import { workspaceImageUrl } from "@/lib/workspace-image";
+import { workspaceMark } from "@/lib/workspace-mark";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -54,16 +54,6 @@ export function sidebarEnv(env: TaskEnvState | undefined): SidebarTask["env"] {
   if (env?.status === "starting") return "starting";
   if (env?.status === "down" || env?.status === "failed") return "down";
   return undefined;
-}
-
-function workspaceMark(workspace: Workspace): WorkspaceMark {
-  return {
-    id: workspace.id,
-    name: workspace.name,
-    color: workspace.color,
-    image: workspaceImageUrl(workspace.customImage),
-    icon: workspaceIcon(workspace.icon),
-  };
 }
 
 function agentStatusesOf(terminals: SidebarSource["terminals"]) {
@@ -254,4 +244,38 @@ export function collapseIdle<T extends Pick<SidebarTask, "status">>(
     shown.push(entry);
   }
   return { shown, hidden: idle - IDLE_SHOWN };
+}
+
+export const ARCHIVED_SHOWN = 10;
+
+export function archivedChats(
+  source: Pick<SidebarSource, "workspaces" | "projects" | "generalProjects">,
+  archived: readonly Session[],
+): ArchivedChat[] {
+  const marks = new Map(
+    source.workspaces
+      .filter((workspace) => !workspace.archived)
+      .map((workspace) => [workspace.id, workspaceMark(workspace)]),
+  );
+  const projects = new Map(
+    [...source.projects, ...(source.generalProjects ?? [])].map((project) => [project.id, project]),
+  );
+  return archived
+    .filter((session) => isChat(session))
+    .flatMap((session) => {
+      const project = projects.get(session.projectId);
+      const workspace = project ? marks.get(project.workspaceId) : undefined;
+      if (!project || !workspace) return [];
+      return [
+        {
+          id: session.id,
+          title: session.title || session.name,
+          workspace,
+          project: project.kind === "general" ? null : project.name,
+          folder: session.worktreePath,
+          archivedAt: session.archivedAt,
+        },
+      ];
+    })
+    .toSorted((a, b) => (b.archivedAt ?? "").localeCompare(a.archivedAt ?? ""));
 }

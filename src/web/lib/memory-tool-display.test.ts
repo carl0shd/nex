@@ -9,7 +9,21 @@ describe("memoryCommand", () => {
     expect(memoryCommand("pnpm --filter kioku build")).toBeNull();
     expect(memoryCommand("rg kioku src")).toBeNull();
     expect(memoryCommand("git clone https://github.com/monoku/kioku tmp")).toBeNull();
-    expect(memoryCommand("kioku setup")).toBeNull();
+    expect(memoryCommand("echo kioku handoff")).toBeNull();
+  });
+
+  it("keeps every other memory call behind a muted row", () => {
+    for (const command of [
+      "kioku setup",
+      "kioku handoff set 'next: deploy'",
+      "kioku sync",
+      "kioku init",
+      "kioku doctor --json",
+      "kioku config get home",
+      "kioku --version",
+    ]) {
+      expect(memoryCommand(command)).toMatchObject({ verb: "Checked memory", muted: true });
+    }
   });
 
   it("names a save by its title", () => {
@@ -33,6 +47,7 @@ describe("memoryCommand", () => {
     expect(memoryCommand("kioku page forget a.md --brain team")?.verb).toBe("Forgot a memory");
     expect(memoryCommand("kioku page show a.md --brain team")?.verb).toBe("Read memory");
     expect(memoryCommand("kioku brain log")?.verb).toBe("Checked memory");
+    expect(memoryCommand("kioku page move a.md b.md --brain team")?.verb).toBe("Updated memory");
   });
 });
 

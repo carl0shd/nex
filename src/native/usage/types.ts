@@ -20,6 +20,7 @@ export interface SessionUsage {
   sessionId: string;
   accountId: string | null;
   name: string;
+  title: string;
   branch: string;
   projectName: string;
   workspaceColor: string;

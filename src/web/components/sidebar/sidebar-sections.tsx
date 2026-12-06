@@ -1,20 +1,21 @@
 import { useState } from "react";
-import { ChevronDown, Clock } from "lucide-react";
-import { Expand } from "@/components/atoms/expand";
-import { Monogram } from "@/components/atoms/entity-chip";
+import { Clock } from "lucide-react";
+import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { AgentRow } from "@/components/sidebar/agent-row";
+import { ArchivedChatRow } from "@/components/sidebar/archived-chat-row";
 import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { SectionLabel } from "@/components/sidebar/section-label";
+import { SidebarDisclosure } from "@/components/sidebar/sidebar-disclosure";
 import { TaskRow } from "@/components/sidebar/task-row";
 import type {
+  ArchivedChat,
   SidebarEntry,
   SidebarSections as Sections,
   WorkspaceMark,
 } from "@/components/sidebar/types";
 import type { AgentMove } from "@/lib/agent-order";
-import { collapseIdle } from "@/lib/sidebar-model";
-import { cn } from "@/lib/utils";
+import { ARCHIVED_SHOWN, collapseIdle } from "@/lib/sidebar-model";
 
 export interface SectionActions {
   onSelectTask?: (id: string) => void;
@@ -28,18 +29,17 @@ export interface SectionActions {
   onEditAgent?: (id: string) => void;
   onDeleteAgent?: (id: string) => void;
   onMoveAgent?: (id: string, move: AgentMove) => void;
+  onReopenChat?: (id: string) => void;
+  onOpenChatFolder?: (id: string) => void;
 }
 
 function WorkspaceBadge({ workspace, project }: { workspace: WorkspaceMark; project?: string }) {
   return (
-    <span
+    <WorkspaceMonogram
+      workspace={workspace}
+      size="xs"
       title={project ? `${workspace.name} · ${project}` : workspace.name}
-      className="flex shrink-0"
-    >
-      <Monogram size="xs" color={workspace.color} image={workspace.image} icon={workspace.icon}>
-        {workspace.name[0]}
-      </Monogram>
-    </span>
+    />
   );
 }
 
@@ -107,42 +107,62 @@ function QuietRuns({
 }) {
   const [open, setOpen] = useState(() => runs.some((run) => run.id === activeTaskId));
   return (
-    <>
-      <button
-        type="button"
-        data-menu-row
-        aria-expanded={open}
-        onClick={() => setOpen((shown) => !shown)}
-        className="interactive press-wide relative flex h-7 w-full cursor-pointer items-center gap-2 rounded-control pr-2 pl-9 text-xs text-ink-4 select-none hover:text-ink-3"
-      >
-        <span className="truncate tabular-nums">
-          {runs.length} {runs.length === 1 ? "check" : "checks"} · nothing new
-        </span>
-        <ChevronDown
-          width={11}
-          height={11}
-          strokeWidth={2.25}
-          className={cn(
-            "ml-auto shrink-0 transition-[rotate] duration-200 ease-out-strong",
-            !open && "-rotate-90",
-          )}
-        />
-      </button>
-      <Expand open={open}>
-        <div className="flex flex-col gap-px pl-4">
-          {runs.map((run) => (
-            <EntryRow
-              key={run.id}
-              entry={{ ...run, agent: undefined }}
-              active={run.id === activeTaskId}
-              showWorkspace={showWorkspace}
-              dim
-              actions={actions}
-            />
-          ))}
-        </div>
-      </Expand>
-    </>
+    <SidebarDisclosure
+      label={`${runs.length} ${runs.length === 1 ? "check" : "checks"} · nothing new`}
+      open={open}
+      onToggle={() => setOpen((shown) => !shown)}
+      className="pl-9"
+    >
+      <div className="flex flex-col gap-px pl-4">
+        {runs.map((run) => (
+          <EntryRow
+            key={run.id}
+            entry={{ ...run, agent: undefined }}
+            active={run.id === activeTaskId}
+            showWorkspace={showWorkspace}
+            dim
+            actions={actions}
+          />
+        ))}
+      </div>
+    </SidebarDisclosure>
+  );
+}
+
+function ArchivedChats({
+  chats,
+  showWorkspace,
+  actions,
+}: {
+  chats: readonly ArchivedChat[];
+  showWorkspace: boolean;
+  actions: SectionActions;
+}) {
+  const [open, setOpen] = useState(false);
+  const { onReopenChat, onOpenChatFolder } = actions;
+  if (chats.length === 0 || !onReopenChat || !onOpenChatFolder) return null;
+  return (
+    <SidebarDisclosure
+      label={`Archived · ${chats.length}`}
+      open={open}
+      onToggle={() => setOpen((shown) => !shown)}
+    >
+      <div className="flex flex-col gap-px">
+        {chats.slice(0, ARCHIVED_SHOWN).map((chat) => (
+          <ArchivedChatRow
+            key={chat.id}
+            chat={chat}
+            badge={
+              showWorkspace && (
+                <WorkspaceBadge workspace={chat.workspace} project={chat.project ?? undefined} />
+              )
+            }
+            onReopen={() => onReopenChat(chat.id)}
+            onOpenFolder={() => onOpenChatFolder(chat.id)}
+          />
+        ))}
+      </div>
+    </SidebarDisclosure>
   );
 }
 
@@ -196,7 +216,7 @@ export function SidebarSections({
   showWorkspace: boolean;
   actions: SectionActions;
 }) {
-  const { needsYou, agents, chats, tasks } = sections;
+  const { needsYou, agents, chats, tasks, archived = [] } = sections;
   const list = { activeTaskId, showWorkspace, actions };
   return (
     <GlideMenu className="flex flex-col gap-3" highlightClassName="rounded-control bg-hover">
@@ -252,6 +272,7 @@ export function SidebarSections({
           onAdd={actions.onNewChat}
         />
         <EntryList entries={chats} {...list} />
+        <ArchivedChats chats={archived} showWorkspace={showWorkspace} actions={actions} />
       </div>
       <div className="flex flex-col gap-px">
         <SectionLabel

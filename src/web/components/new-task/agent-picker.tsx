@@ -1,7 +1,8 @@
 import { Check } from "lucide-react";
 import type { SavedAgent } from "@native/db/types";
 import { AgentLogo, type AgentKind } from "@/components/atoms/agent-logo";
-import { WorkspaceMonogram, type PlaceWorkspace } from "@/components/new-task/place-pickers";
+import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
+import type { PlaceWorkspace } from "@/components/new-task/place-pickers";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { MenuLabel, MenuSeparator } from "@/components/primitives/menu";
 import { SavedAgentTile } from "@/components/agents/saved-agent-tile";

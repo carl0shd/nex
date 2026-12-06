@@ -11,11 +11,11 @@ import type { PermissionMode } from "@/components/composer/permission-menu";
 import type { AgentChoice, AgentOption } from "@/components/new-task/agent-picker";
 import type { FieldPillContent } from "@/components/new-task/field-pill";
 import {
-  WorkspaceMonogram,
   type NewTaskProject,
   type PlaceChoice,
   type PlaceWorkspace,
 } from "@/components/new-task/place-pickers";
+import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import type { WorktreeFile } from "@/lib/composer-pickers";
 import { PERMISSION_LABEL, PERMISSION_MODES } from "@/lib/permission-modes";

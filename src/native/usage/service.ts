@@ -235,8 +235,9 @@ function sessionContext(): SessionContext {
         sessionId: session.id,
         accountId: session.accountId ?? null,
         name: session.name,
+        title: session.title || session.name,
         branch: session.branch,
-        projectName: project?.name ?? "",
+        projectName: project?.kind === "general" ? (workspace?.name ?? "") : (project?.name ?? ""),
         workspaceColor: workspace?.color ?? "",
         status: session.status,
       };

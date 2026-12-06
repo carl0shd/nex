@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { cn } from "@/lib/utils";
 
 export function ExpandedTaskView({
+  ref,
   label,
   header,
   strip,
@@ -12,6 +13,7 @@ export function ExpandedTaskView({
   dockExpanded,
   className,
 }: {
+  ref?: Ref<HTMLElement>;
   label: string;
   header: ReactNode;
   strip: ReactNode;
@@ -25,9 +27,11 @@ export function ExpandedTaskView({
   const full = dockOpen && dockExpanded;
   return (
     <section
+      ref={ref}
+      tabIndex={-1}
       aria-label={label}
       className={cn(
-        "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface shadow-card",
+        "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface shadow-card outline-none",
         className,
       )}
     >

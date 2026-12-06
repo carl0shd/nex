@@ -1,5 +1,5 @@
 const KIOKU_CALL =
-  /(?:^|[;&|(\n])\s*(?:\S*\/)?kioku\s+(page|brain|namespace|search)\b(?:\s+([a-z-]+))?/;
+  /(?:^|[;&|(\n])\s*(?:\S*\/)?kioku(?=\s|$)(?:\s+([a-z][a-z-]*)\b)?(?:\s+([a-z][a-z-]*)\b)?/;
 const TITLE = /--title\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/;
 
 export interface MemoryAction {
@@ -21,6 +21,7 @@ const WRITES = new Set([
   "restore",
   "promote",
   "evolve",
+  "move",
 ]);
 
 const action = (
@@ -43,7 +44,7 @@ function searchWords(command: string): string {
 export function memoryCommand(command: string): MemoryAction | null {
   const call = command.match(KIOKU_CALL);
   if (!call) return null;
-  const [, group, verb = ""] = call;
+  const [, group = "", verb = ""] = call;
   const page = group === "page" ? verb : group;
   if (page === "save") {
     return action(

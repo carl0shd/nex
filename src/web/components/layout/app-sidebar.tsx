@@ -11,7 +11,7 @@ import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { notifyCompact } from "@/lib/notify";
 import { repoAt } from "@/lib/repo-at";
 import { environmentsUsage, memoryBudget } from "@/lib/environments";
-import { buildSidebar, isQuietRun, sidebarSections } from "@/lib/sidebar-model";
+import { archivedChats, buildSidebar, isQuietRun, sidebarSections } from "@/lib/sidebar-model";
 import { idleCount, machineEnvironments } from "@/lib/task-environment";
 import { useAddProjectStore } from "@/stores/add-project.store";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
@@ -82,6 +82,8 @@ export function AppSidebar() {
   const openFocus = useWorkspaceStore((s) => s.openFocus);
   const savedAgents = useSavedAgentsStore((s) => s.agents);
   const moveAgent = useSavedAgentsStore((s) => s.move);
+  const archived = useWorkspaceStore((s) => s.archivedChats);
+  const reopenChat = useWorkspaceStore((s) => s.reopenChat);
   const requests = usePermissionStore((s) => s.requests);
   const showAgentDialog = useAgentDialogStore((s) => s.show);
   const editAgent = useAgentDialogStore((s) => s.edit);
@@ -132,8 +134,8 @@ export function AppSidebar() {
   );
 
   const sections = useMemo(
-    () =>
-      sidebarSections({
+    () => ({
+      ...sidebarSections({
         workspaces: rawWorkspaces,
         projects,
         generalProjects,
@@ -143,7 +145,10 @@ export function AppSidebar() {
         savedAgents,
         asking: new Set(requests.map((request) => request.sessionId)),
       }),
+      archived: archivedChats({ workspaces: rawWorkspaces, projects, generalProjects }, archived),
+    }),
     [
+      archived,
       rawWorkspaces,
       projects,
       generalProjects,
@@ -217,6 +222,16 @@ export function AppSidebar() {
           onEditAgent: editAgent,
           onDeleteAgent: setDeletingAgent,
           onMoveAgent: (id, move) => void moveAgent(id, move),
+          onReopenChat: (id) => {
+            navigate("/");
+            reopenChat(id).catch(() =>
+              notifyCompact({ tone: "red", title: "Couldn’t reopen the chat" }),
+            );
+          },
+          onOpenChatFolder: (id) => {
+            const folder = archived.find((session) => session.id === id)?.worktreePath;
+            if (folder) void window.api.openInFinder(folder);
+          },
         }}
         onOverview={openOverview}
         onTasks={openTasks}

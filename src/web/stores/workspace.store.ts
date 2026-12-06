@@ -44,6 +44,9 @@ interface WorkspaceStore {
   revealFile: (sessionId: string, file: { path: string; line?: number; diff?: boolean }) => void;
   showInTask: (sessionId: string, view: NexView) => void;
   startChat: (input: StartChatInput) => Promise<Session>;
+  archivedChats: Session[];
+  loadArchived: () => Promise<void>;
+  reopenChat: (id: string) => Promise<void>;
   sessions: Session[];
   terminals: TerminalState[];
   runningSince: Record<string, number>;
@@ -165,7 +168,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
   const applyChange = (change: SessionChange) => {
     if (change.type === "remove") {
       dropSession(change.id);
+      void get().loadArchived();
       return;
+    }
+    if (get().archivedChats.some((session) => session.id === change.session.id)) {
+      set((state) => ({
+        archivedChats: state.archivedChats.filter((session) => session.id !== change.session.id),
+      }));
     }
     const isNew = !get().sessions.some((session) => session.id === change.session.id);
     addSession(change.session, change.terminals);
@@ -213,6 +222,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     dock: {},
     fileRequest: null,
     sessions: [],
+    archivedChats: [],
     terminals: [],
     runningSince: {},
     activeTaskId: null,
@@ -239,6 +249,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
         loaded: true,
       });
 
+      void get().loadArchived();
       unsubscribeSessions?.();
       unsubscribeSessions = window.api.onSessionChanged(applyChange);
 
@@ -497,6 +508,18 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     consumeReplyFocus: (request) =>
       set((state) => (state.replyFocus?.request === request ? { replyFocus: null } : state)),
     showOverview: () => set({ activeTaskId: null, homeView: "overview", focusedTaskId: null }),
+    loadArchived: async () => {
+      const archived = (await window.api.getArchivedSessions()) ?? [];
+      set({ archivedChats: archived.filter((session) => session.kind === "chat") });
+    },
+    reopenChat: async (id) => {
+      const restored = await window.api.restoreSession(id);
+      if (!get().sessions.some((session) => session.id === id)) addSession(restored, []);
+      set((state) => ({
+        archivedChats: state.archivedChats.filter((session) => session.id !== id),
+      }));
+      get().openTask(id);
+    },
     openFocus: (id) => {
       seeRun(id);
       setMinimized(id, false);

@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { GitBranch } from "lucide-react";
 import type { Workspace } from "@native/db/types";
-import { Monogram } from "@/components/atoms/entity-chip";
+import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
-import { workspaceIcon } from "@/lib/workspace-icons";
-import { workspaceImageUrl } from "@/lib/workspace-image";
+import { workspaceMark } from "@/lib/workspace-mark";
 
 export interface ParentLink {
   title: string;
+  closed: boolean;
   open?: () => void;
 }
 
@@ -24,16 +24,7 @@ function Name({ children }: { children: string }) {
 }
 
 function WorkspaceBadge({ workspace }: { workspace: Workspace }) {
-  return (
-    <Monogram
-      size="xs"
-      color={workspace.color}
-      image={workspaceImageUrl(workspace.customImage)}
-      icon={workspaceIcon(workspace.icon)}
-    >
-      {workspace.name[0]}
-    </Monogram>
-  );
+  return <WorkspaceMonogram workspace={workspaceMark(workspace)} size="xs" />;
 }
 
 function ParentMeta({ parent }: { parent: ParentLink }) {
@@ -43,11 +34,12 @@ function ParentMeta({ parent }: { parent: ParentLink }) {
       {parent.open ? (
         <button
           type="button"
-          title={`Open ${parent.title}`}
+          title={parent.closed ? `Reopen ${parent.title}` : `Open ${parent.title}`}
           onClick={parent.open}
           className="interactive press min-w-0 cursor-pointer truncate rounded-chip select-none hover:text-ink-2"
         >
           from {parent.title}
+          {parent.closed && " · closed"}
         </button>
       ) : (
         <span title={parent.title} className="min-w-0 truncate">

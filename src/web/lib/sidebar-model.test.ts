@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Project, SavedAgent, Session, Workspace } from "@native/db/types";
 import {
   IDLE_SHOWN,
+  archivedChats,
   buildSidebar,
   collapseIdle,
   shortAge,
@@ -382,5 +383,27 @@ describe("collapseIdle", () => {
     expect(shown).toHaveLength(IDLE_SHOWN + 2);
     expect(shown.slice(-2).map((entry) => entry.status)).toEqual(["running", "running"]);
     expect(collapseIdle(all, true).shown).toHaveLength(all.length);
+  });
+});
+
+describe("archivedChats", () => {
+  it("lists closed chats newest first, by their place, outside hidden workspaces", () => {
+    const chats = archivedChats(
+      {
+        workspaces: [workspace({}), workspace({ id: "w2", archived: true })],
+        projects: [project({}), project({ id: "p2", workspaceId: "w2" })],
+        generalProjects: [project({ id: "g1", kind: "general", name: "General" })],
+      },
+      [
+        session({ id: "old", kind: "chat", projectId: "g1", archivedAt: "2026-12-01 10:00:00" }),
+        session({ id: "new", kind: "chat", archivedAt: "2026-12-04 10:00:00" }),
+        session({ id: "hidden", kind: "chat", projectId: "p2", archivedAt: "2026-12-05 10:00:00" }),
+        session({ id: "task", archivedAt: "2026-12-05 10:00:00" }),
+      ],
+    );
+    expect(chats.map((chat) => [chat.id, chat.project])).toEqual([
+      ["new", "nex"],
+      ["old", null],
+    ]);
   });
 });

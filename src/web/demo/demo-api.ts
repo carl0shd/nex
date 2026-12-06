@@ -291,6 +291,7 @@ const usageSummary: UsageSummary = {
     sessionId: item.id,
     accountId: account.id,
     name: item.title,
+    title: item.title,
     branch: item.branch,
     projectName: projects.find((entry) => entry.id === item.projectId)?.name ?? "",
     workspaceColor: workspace.color,

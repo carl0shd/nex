@@ -24,7 +24,7 @@ function CloseChatDialog({
   return (
     <ModalCard
       title={`Close ${title}?`}
-      description="The chat is archived. Its files and conversation stay on your Mac."
+      description="The chat is archived with its files and conversation. Reopen it from Archived in the sidebar."
       icon={<StatusIcon tone="orange" icon={Archive} />}
       onClose={onCancel}
       footer={

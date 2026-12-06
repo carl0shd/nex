@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useHotkey, useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { useShallow } from "zustand/react/shallow";
 import { CodeXml, FolderOpen } from "lucide-react";
@@ -61,39 +61,50 @@ function useParentLink(parentId: string | null): ParentLink | null {
   const parent = useWorkspaceStore((s) =>
     parentId ? s.sessions.find((item) => item.id === parentId) : undefined,
   );
+  const closed = useWorkspaceStore((s) =>
+    parentId ? s.archivedChats.find((item) => item.id === parentId) : undefined,
+  );
   const openFocus = useWorkspaceStore((s) => s.openFocus);
-  const [closedTitle, setClosedTitle] = useState<string | null>(null);
-  const known = Boolean(parent);
-  useEffect(() => {
-    if (!parentId || known) return;
-    let cancelled = false;
-    void Promise.resolve(window.api.getArchivedSessions())
-      .then((archived) => {
-        const found = archived?.find((item) => item.id === parentId);
-        if (!cancelled && found) setClosedTitle(found.title || found.name);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [parentId, known]);
+  const reopenChat = useWorkspaceStore((s) => s.reopenChat);
   if (!parentId) return null;
-  if (parent) return { title: parent.title || parent.name, open: () => openFocus(parent.id) };
-  return { title: closedTitle ?? "another chat" };
+  if (parent) {
+    return { title: parent.title || parent.name, closed: false, open: () => openFocus(parent.id) };
+  }
+  if (!closed) return { title: "another chat", closed: true };
+  return {
+    title: closed.title || closed.name,
+    closed: true,
+    open: () =>
+      void reopenChat(closed.id)
+        .then(() => openFocus(closed.id))
+        .catch(() => notifyCompact({ tone: "red", title: "Couldn’t reopen the chat" })),
+  };
 }
 
-function useFocusEscape(enabled: boolean, onEscape: () => void) {
+function useFocusEscape(
+  rootRef: RefObject<HTMLElement | null>,
+  enabled: boolean,
+  onEscape: () => void,
+) {
+  useEffect(() => {
+    const root = rootRef.current;
+    if (root && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
+  }, [rootRef]);
   useHotkey(
     "Escape",
     (event) => {
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("input, textarea, select")) return;
+      if (target?.closest("input, textarea, select, [role='dialog'], [role='menu']")) return;
       if (isTypingText(event.target) || document.querySelector(OPEN_OVERLAY)) return;
-      setTimeout(() => {
-        if (!event.defaultPrevented) onEscape();
-      });
+      onEscape();
     },
-    { enabled, conflictBehavior: "allow", preventDefault: false, stopPropagation: false },
+    {
+      target: rootRef,
+      enabled,
+      conflictBehavior: "allow",
+      preventDefault: false,
+      stopPropagation: false,
+    },
   );
 }
 
@@ -198,7 +209,8 @@ function ExpandedSession({
   );
 
   const status: TaskStatus = asking ? "waiting" : STATUS[agent?.status ?? "idle"];
-  useFocusEscape(status === "idle", closeFocus);
+  const rootRef = useRef<HTMLElement>(null);
+  useFocusEscape(rootRef, status === "idle", closeFocus);
 
   if (!place.workspace) return null;
 
@@ -260,6 +272,7 @@ function ExpandedSession({
 
   return (
     <ExpandedTaskView
+      ref={rootRef}
       label={chat ? "Chat" : "Task"}
       dockOpen={dock.open}
       dockExpanded={dock.expanded}

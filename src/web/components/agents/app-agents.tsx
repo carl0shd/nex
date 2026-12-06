@@ -15,8 +15,7 @@ import {
 import { ipcErrorMessage } from "@/lib/ipc-error";
 import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
 import { sessionPlace } from "@/lib/session-place";
-import { workspaceIcon } from "@/lib/workspace-icons";
-import { workspaceImageUrl } from "@/lib/workspace-image";
+import { workspaceMark } from "@/lib/workspace-mark";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
@@ -76,13 +75,7 @@ function useDialogOptions(keepWorkspace: string | null): AgentDialogOptions | nu
     connectors,
     workspaces: workspaces
       .filter((workspace) => !workspace.archived || workspace.id === keepWorkspace)
-      .map((workspace) => ({
-        id: workspace.id,
-        name: workspace.name,
-        color: workspace.color,
-        image: workspaceImageUrl(workspace.customImage),
-        icon: workspaceIcon(workspace.icon),
-      })),
+      .map(workspaceMark),
     projects: projects.map((project) => ({
       id: project.id,
       name: project.name,

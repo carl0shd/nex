@@ -35,7 +35,7 @@ import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { appShortName } from "@/components/settings/settings-values";
 import { sessionPlace } from "@/lib/session-place";
-import { shownSessions } from "@/lib/sidebar-model";
+import { archivedChats, isQuietRun, shownSessions } from "@/lib/sidebar-model";
 
 const FILE_RESULTS = 8;
 const PROJECT_RESULTS = 6;
@@ -122,6 +122,8 @@ export function AppCommandPalette() {
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
   const openTask = useWorkspaceStore((s) => s.openTask);
   const openFocus = useWorkspaceStore((s) => s.openFocus);
+  const archived = useWorkspaceStore((s) => s.archivedChats);
+  const reopenChat = useWorkspaceStore((s) => s.reopenChat);
   const requests = usePermissionStore((s) => s.requests);
   const showNewTask = useNewTaskStore((s) => s.show);
   const showAddProject = useAddProjectStore((s) => s.show);
@@ -210,6 +212,17 @@ export function AppCommandPalette() {
     },
   ];
 
+  const closedChats = archivedChats({ workspaces, projects, generalProjects }, archived);
+  const openSession = (id: string, split: boolean) => {
+    if (closedChats.some((chat) => chat.id === id)) {
+      reopenChat(id).catch(() => notifyCompact({ tone: "red", title: "Couldn’t reopen the chat" }));
+      return;
+    }
+    const session = sessions.find((item) => item.id === id);
+    if (split || (session && isQuietRun(session))) openFocus(id);
+    else openTask(id);
+  };
+
   const workspaceName = (workspaceId: string) =>
     workspaces.find((workspace) => workspace.id === workspaceId)?.name ?? "";
 
@@ -224,6 +237,20 @@ export function AppCommandPalette() {
         project: placeName(session),
         status: statusOf(session.id),
         keywords: [session.branch, placeName(session)],
+      })),
+    },
+    {
+      id: "archived",
+      label: "Archived chats",
+      onlyWhenSearching: true,
+      limit: PROJECT_RESULTS,
+      items: closedChats.map((chat) => ({
+        kind: "task" as const,
+        id: chat.id,
+        label: chat.title,
+        project: chat.project ?? chat.workspace.name,
+        status: "idle" as const,
+        keywords: [chat.project ?? chat.workspace.name],
       })),
     },
     {
@@ -373,10 +400,7 @@ export function AppCommandPalette() {
           return;
         }
         hide();
-        if (item.kind === "task") {
-          if (split) openFocus(item.id);
-          else openTask(item.id);
-        }
+        if (item.kind === "task") openSession(item.id, split);
         if (item.kind === "project") showNewTask(item.id);
         if (item.kind === "file" && activeTask) openTask(activeTask.id, `@${item.label} `);
         if (item.kind === "action") runAction(item.id as ActionId);

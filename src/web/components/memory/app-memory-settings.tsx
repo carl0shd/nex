@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { MemoryStatus } from "@native/memory/types";
-import { Monogram } from "@/components/atoms/entity-chip";
+import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import {
   MemorySettings,
   type MemoryScopeItem,
@@ -8,8 +8,7 @@ import {
 } from "@/components/memory/memory-settings";
 import { ipcErrorMessage } from "@/lib/ipc-error";
 import { notifyCompact } from "@/lib/notify";
-import { workspaceIcon } from "@/lib/workspace-icons";
-import { workspaceImageUrl } from "@/lib/workspace-image";
+import { workspaceMark } from "@/lib/workspace-mark";
 import { useMemoryStore } from "@/stores/memory.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
@@ -57,16 +56,7 @@ export function AppMemorySettings() {
       {
         id: workspace.id,
         name: workspace.name,
-        badge: (
-          <Monogram
-            color={workspace.color}
-            image={workspaceImageUrl(workspace.customImage)}
-            icon={workspaceIcon(workspace.icon)}
-            size="xs"
-          >
-            {workspace.name[0]}
-          </Monogram>
-        ),
+        badge: <WorkspaceMonogram workspace={workspaceMark(workspace)} size="xs" />,
         count: countOf(entry),
         busy: busy.has(workspace.id),
       },

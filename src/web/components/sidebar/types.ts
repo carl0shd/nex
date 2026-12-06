@@ -45,9 +45,19 @@ export type SidebarAgent = SavedAgentMark & {
   quiet: SidebarEntry[];
 };
 
+export type ArchivedChat = {
+  id: string;
+  title: string;
+  workspace: WorkspaceMark;
+  project: string | null;
+  folder: string;
+  archivedAt: string | null;
+};
+
 export type SidebarSections = {
   needsYou: SidebarEntry[];
   agents: SidebarAgent[];
   chats: SidebarEntry[];
   tasks: SidebarEntry[];
+  archived?: ArchivedChat[];
 };

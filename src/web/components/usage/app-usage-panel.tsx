@@ -109,7 +109,7 @@ export function AppUsagePanel({
     .slice(0, TASKS_SHOWN)
     .map((task) => ({
       id: task.sessionId,
-      title: task.name,
+      title: task.title || task.name,
       project: task.projectName,
       status: statusOf(task.sessionId),
       cost: formatUsd(task.totals.costUsd),
