@@ -314,7 +314,8 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   branch copy or "Open in IDE", and its ⋯ menu adds "Save as agent" (`useAgentDialogStore.fromChat`);
   closing a chat (`task/close-task-dialog.tsx`, `kind: "chat"`) says it is archived with its files
   kept and counts no uncommitted files; `AppTaskNotes` rereads the notes when a Nex tool writes them
-  (`notes-changed`, `lib/session-notes.ts`)),
+  (`notes-changed`, `lib/session-notes.ts`), and the old view's pending autosave is dropped so it
+  can't overwrite Claude's text),
   `composer/` (`Composer` holds its own menu state; `ComposerPill`, `ContextRing`, `PermissionChip` +
   `PermissionMenu`, `ModelChip` + `ModelMenu` with `EffortSlider` (X-high/Max dither green, Ultracode
   violet as the last step), `AddMenu` + `ConnectorsMenu`, `DictateButton` +
@@ -451,8 +452,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `AddressStatus`; closing a task is `task/close-task-dialog.tsx`, which lists the
   environment's data and address; `environment/app-task-environment.tsx` (`AppEnvButton`, `AppEnvBanner`,
   `AppEnvStartStatus`) wires them to the task states in `environments.store.ts`, mapped by
-  `lib/task-environment.ts`). They take plain props; outside the environment pieces nothing is wired to the
-  stores yet.
+  `lib/task-environment.ts`). The pieces take plain props; the `App*` components wire them to the stores.
 
 The other beautiful-ui primitives are still in their original look and are not shown anywhere yet.
 

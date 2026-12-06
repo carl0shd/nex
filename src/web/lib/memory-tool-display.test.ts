@@ -6,6 +6,10 @@ describe("memoryCommand", () => {
   it("leaves other commands alone", () => {
     expect(memoryCommand("pnpm test")).toBeNull();
     expect(memoryCommand("cat kioku.yaml")).toBeNull();
+    expect(memoryCommand("pnpm --filter kioku build")).toBeNull();
+    expect(memoryCommand("rg kioku src")).toBeNull();
+    expect(memoryCommand("git clone https://github.com/monoku/kioku tmp")).toBeNull();
+    expect(memoryCommand("kioku setup")).toBeNull();
   });
 
   it("names a save by its title", () => {

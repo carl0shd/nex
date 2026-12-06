@@ -1,4 +1,5 @@
-const KIOKU_CALL = /(?:^|[\s;&|(])(?:\S*\/)?kioku\s+([a-z-]+)(?:\s+([a-z-]+))?/;
+const KIOKU_CALL =
+  /(?:^|[;&|(\n])\s*(?:\S*\/)?kioku\s+(page|brain|namespace|search)\b(?:\s+([a-z-]+))?/;
 const TITLE = /--title\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+))/;
 
 export interface MemoryAction {
