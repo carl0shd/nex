@@ -1,9 +1,6 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="src/web/assets/brand/nex-wordmark-white.svg">
-    <source media="(prefers-color-scheme: light)" srcset="src/web/assets/brand/nex-wordmark.svg">
-    <img src="src/web/assets/brand/nex-wordmark.svg" alt="Nex" width="200">
-  </picture>
+  <img src="src/web/assets/brand/nex-wordmark.svg#gh-light-mode-only" alt="Nex" width="200">
+  <img src="src/web/assets/brand/nex-wordmark-white.svg#gh-dark-mode-only" alt="Nex" width="200">
 </p>
 
 <p align="center">
