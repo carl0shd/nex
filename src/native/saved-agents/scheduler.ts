@@ -32,6 +32,14 @@ function canRun(agentId: string): boolean {
   return Boolean(agent && workspace && !workspace.archived);
 }
 
+const stillChecking = (agentId: string) =>
+  sessionRepo
+    .getBySavedAgent(agentId)
+    .some(
+      (session) =>
+        !session.archived && isAutomaticRun(session) && agentState(session.id) === "running",
+    );
+
 function startRun(schedule: AgentSchedule, late: boolean): Promise<Session> {
   return runSavedAgent({
     agentId: schedule.agentId,
@@ -52,7 +60,7 @@ async function tick(): Promise<void> {
       for (const advance of advances) agentScheduleRepo.setRun(advance.id, advance);
       publishSchedules();
       for (const run of runs) {
-        if (!canRun(run.schedule.agentId)) continue;
+        if (!canRun(run.schedule.agentId) || stillChecking(run.schedule.agentId)) continue;
         await startRun(run.schedule, run.late).catch((error: unknown) =>
           console.warn(`Couldn't start the scheduled run of ${run.schedule.agentId}:`, error),
         );
