@@ -8,6 +8,7 @@ import { AppTaskBrowser, type BrowserOpenRequest } from "@/components/browser/ap
 import type { ChangedFile } from "@/components/changes/diff-file";
 import { AppEnvBanner } from "@/components/environment/app-task-environment";
 import { AppSessionFiles } from "@/components/files/app-session-files";
+import { relativeTo } from "@/components/files/file-kind";
 import { AppSessionStrip } from "@/components/session/app-session-strip";
 import { appShortName } from "@/components/settings/settings-values";
 import { AppTaskAgent, type AgentHandle } from "@/components/task/app-task-agent";
@@ -88,7 +89,9 @@ function useFocusEscape(enabled: boolean, onEscape: () => void) {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest("input, textarea, select")) return;
       if (isTypingText(event.target) || document.querySelector(OPEN_OVERLAY)) return;
-      onEscape();
+      setTimeout(() => {
+        if (!event.defaultPrevented) onEscape();
+      });
     },
     { enabled, conflictBehavior: "allow", preventDefault: false, stopPropagation: false },
   );
@@ -124,8 +127,8 @@ function ExpandedSession({
     useWorkspaceStore((s) => s.dock[sessionId]),
   );
   const setDock = useWorkspaceStore((s) => s.setDock);
-  const diffRequest = useWorkspaceStore((s) =>
-    s.fileRequest?.sessionId === sessionId && s.fileRequest.diff ? s.fileRequest : null,
+  const fileRequest = useWorkspaceStore((s) =>
+    s.fileRequest?.sessionId === sessionId ? s.fileRequest : null,
   );
   const replyFocus = useWorkspaceStore((s) =>
     s.replyFocus?.sessionId === sessionId ? s.replyFocus : null,
@@ -145,10 +148,11 @@ function ExpandedSession({
   const agentRef = useRef<AgentHandle>(null);
   const [shellFocus, setShellFocus] = useState<string>();
   const [browserRequest, setBrowserRequest] = useState<BrowserOpenRequest | null>(null);
-  const [browserMounted, setBrowserMounted] = useState(dock.tab === "browser");
-  if (dock.open && dock.tab === "browser" && !browserMounted) setBrowserMounted(true);
-
-  const tabs = dockTabsFor(session.kind);
+  const tabs = dockTabsFor(session.kind).filter((tab) => agent || tab !== "shell");
+  const activeTab = tabs.includes(dock.tab) ? dock.tab : (tabs[0] ?? dock.tab);
+  const [browserMounted, setBrowserMounted] = useState(activeTab === "browser");
+  if (dock.open && activeTab === "browser" && !browserMounted) setBrowserMounted(true);
+  const full = dock.open && dock.expanded;
   const showTab = (tab: DockTab) =>
     setDock(sessionId, { open: true, tab: dockTab(session.kind, tab) });
   const showChat = () => {
@@ -237,9 +241,18 @@ function ExpandedSession({
     />
   );
 
-  const panel = (tab: DockTab, content: ReactNode) => (
-    <div className={dock.tab === tab ? "flex min-h-0 flex-1 flex-col" : "hidden"}>{content}</div>
-  );
+  const panel = (tab: DockTab, content: ReactNode) =>
+    tabs.includes(tab) && (
+      <div
+        className={
+          activeTab === tab
+            ? "flex min-h-0 flex-1 flex-col"
+            : "pointer-events-none invisible absolute inset-0 flex flex-col"
+        }
+      >
+        {content}
+      </div>
+    );
 
   return (
     <ExpandedTaskView
@@ -289,7 +302,7 @@ function ExpandedSession({
               branch={session.branch}
               base={session.baseBranch}
               working={status === "working"}
-              focused
+              focused={!full}
               changedFiles={changes}
               onViewChanges={chat ? undefined : () => showTab("changes")}
               onOpenInTerminal={(command) =>
@@ -308,7 +321,7 @@ function ExpandedSession({
       dock={
         <TaskDock
           tabs={tabs}
-          tab={dock.tab}
+          tab={activeTab}
           onTabChange={(tab) => setDock(sessionId, { tab })}
           diff={chat ? NO_DIFF : diffTotals(changes)}
           fileCount={files?.length ?? null}
@@ -319,46 +332,49 @@ function ExpandedSession({
             focusReply();
           }}
         >
-          {!chat &&
-            panel(
-              "changes",
-              <DockChanges
-                files={changes}
-                base={session.baseBranch}
-                full={dock.expanded}
-                focusPath={diffRequest}
-                onAsk={
-                  agent
-                    ? (question, lines, text) => {
-                        const quoted = text?.trim() ? `\n\n\`\`\`\n${text.trim()}\n\`\`\`` : "";
-                        send(`${lines}${quoted}\n\n${question}`);
-                      }
-                    : undefined
+          {panel(
+            "changes",
+            <DockChanges
+              files={changes}
+              base={session.baseBranch}
+              full={dock.expanded}
+              focusPath={
+                fileRequest && {
+                  path: relativeTo(session.worktreePath, fileRequest.path),
+                  request: fileRequest.request,
                 }
-                onCreatePullRequest={
-                  agent && session.branch
-                    ? () =>
-                        send(
-                          `Commit what's left, push this branch and open a pull request${session.baseBranch ? ` against ${session.baseBranch}` : ""}.`,
-                        )
-                    : undefined
-                }
-              />,
-            )}
-          {chat &&
-            panel(
-              "files",
-              <AppSessionFiles
-                sessionId={sessionId}
-                files={files}
-                layout={dock.expanded ? "split" : "stack"}
-              />,
-            )}
+              }
+              onAsk={
+                agent
+                  ? (question, lines, text) => {
+                      const quoted = text?.trim() ? `\n\n\`\`\`\n${text.trim()}\n\`\`\`` : "";
+                      send(`${lines}${quoted}\n\n${question}`);
+                    }
+                  : undefined
+              }
+              onCreatePullRequest={
+                agent && session.branch
+                  ? () =>
+                      send(
+                        `Commit what's left, push this branch and open a pull request${session.baseBranch ? ` against ${session.baseBranch}` : ""}.`,
+                      )
+                  : undefined
+              }
+            />,
+          )}
+          {panel(
+            "files",
+            <AppSessionFiles
+              sessionId={sessionId}
+              files={files}
+              layout={dock.expanded ? "split" : "stack"}
+            />,
+          )}
           {browserMounted &&
             panel("browser", <AppTaskBrowser sessionId={sessionId} openRequest={browserRequest} />)}
-          {dock.tab === "shell" &&
+          {activeTab === "shell" &&
             panel("shell", <AppTaskShell sessionId={sessionId} focusId={shellFocus} />)}
-          {dock.tab === "notes" &&
+          {activeTab === "notes" &&
             panel(
               "notes",
               <AppTaskNotes

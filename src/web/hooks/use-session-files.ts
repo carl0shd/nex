@@ -49,8 +49,13 @@ export function useSessionFilePreview(
   path: string | null,
   version: number,
 ): FilePreviewState {
-  const [state, setState] = useState<{ key: string; value: FilePreviewState } | null>(null);
-  const key = `${sessionId}:${path}:${version}`;
+  const [state, setState] = useState<{
+    key: string;
+    file: string;
+    value: FilePreviewState;
+  } | null>(null);
+  const file = `${sessionId}:${path}`;
+  const key = `${file}:${version}`;
 
   useEffect(() => {
     if (!path) return;
@@ -60,17 +65,18 @@ export function useSessionFilePreview(
         if (cancelled) return;
         setState({
           key,
+          file,
           value: { status: "ready", preview: preview ?? { kind: "binary" } },
         });
       })
       .catch((error: unknown) => {
         if (cancelled) return;
-        setState({ key, value: { status: "failed", message: ipcErrorMessage(error) } });
+        setState({ key, file, value: { status: "failed", message: ipcErrorMessage(error) } });
       });
     return () => {
       cancelled = true;
     };
-  }, [sessionId, path, key]);
+  }, [sessionId, path, key, file]);
 
-  return state?.key === key ? state.value : LOADING;
+  return state?.file === file ? state.value : LOADING;
 }

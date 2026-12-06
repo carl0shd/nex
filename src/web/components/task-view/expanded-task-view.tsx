@@ -34,16 +34,16 @@ export function ExpandedTaskView({
       {header}
       {strip}
       {banner}
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div className={cn("min-w-0 flex-1 flex-col", full ? "hidden" : "flex")}>{chat}</div>
         <div
           className={cn(
-            "min-h-0 min-w-0 flex-col",
+            "flex min-h-0 min-w-0 flex-col",
             !dockOpen
-              ? "hidden"
+              ? "pointer-events-none invisible absolute inset-y-0 right-0 w-[500px]"
               : full
-                ? "flex flex-1"
-                : "flex w-[500px] shrink-0 border-l border-line-soft",
+                ? "flex-1"
+                : "w-[500px] shrink-0 border-l border-line-soft",
           )}
         >
           {dock}

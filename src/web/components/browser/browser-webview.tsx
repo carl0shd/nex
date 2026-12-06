@@ -107,7 +107,17 @@ export function BrowserWebview({
       const fail = event as FailEvent;
       if (!fail.isMainFrame || fail.errorCode === ABORTED) return;
       error = { description: fail.errorDescription, url: fail.validatedURL };
-      publish();
+      if (readyRef.current) publish();
+      else {
+        onPageChangeRef.current({
+          url: fail.validatedURL,
+          title: "",
+          canGoBack: false,
+          canGoForward: false,
+          loading: false,
+          error,
+        });
+      }
     };
     const events = [
       "did-navigate",

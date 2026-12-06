@@ -211,7 +211,7 @@ export function AddressBar({
             onKeyDown={(event) => {
               if (event.key === "Enter" && draft.trim()) {
                 onNavigate?.(draft);
-                setDraft(null);
+                if (url) setDraft(null);
               }
               if (event.key === "Escape" && url) setDraft(null);
             }}

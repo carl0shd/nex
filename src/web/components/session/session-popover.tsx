@@ -60,7 +60,7 @@ export function PopoverAction({
   icon: RowIcon;
   label: string;
   meta?: string;
-  onClick: () => void;
+  onClick?: () => void;
 }) {
   return (
     <button
