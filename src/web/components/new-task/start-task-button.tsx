@@ -4,21 +4,24 @@ import { cn } from "@/lib/utils";
 
 export function StartTaskButton({
   ready,
+  chat = false,
   starting = false,
   type = "button",
   onClick,
   className,
 }: {
   ready: boolean;
+  chat?: boolean;
   starting?: boolean;
   type?: "button" | "submit";
   onClick?: () => void;
   className?: string;
 }) {
+  const noun = chat ? "chat" : "task";
   return (
     <button
       type={type}
-      aria-label={starting ? "Starting task" : "Start task"}
+      aria-label={starting ? `Starting ${noun}` : `Start ${noun}`}
       disabled={!ready}
       onClick={onClick}
       className={cn(

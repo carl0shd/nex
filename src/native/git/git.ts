@@ -475,3 +475,19 @@ export function setupGitExclude(repo: string): void {
     appendFileSync(excludePath, additions.join("\n") + "\n");
   }
 }
+
+export async function renameBranch(
+  repoOrWorktree: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  await git(repoOrWorktree, ["branch", "-m", from, to]);
+}
+
+export async function isBranchPushed(repo: string, branch: string): Promise<boolean> {
+  const [remote, upstream] = await Promise.all([
+    refExists(repo, `refs/remotes/origin/${branch}`),
+    gitSilent(repo, ["config", "--get", `branch.${branch}.remote`]),
+  ]);
+  return remote || upstream !== "";
+}

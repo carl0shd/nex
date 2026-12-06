@@ -1,40 +1,81 @@
 import { useState } from "react";
-import { Search } from "lucide-react";
+import { MessageSquare, Search } from "lucide-react";
 import { Monogram } from "@/components/atoms/entity-chip";
-import { Menu, MenuItem, MenuLabel } from "@/components/primitives/menu";
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/primitives/menu";
 import { VirtualMenu } from "@/components/primitives/virtual-menu";
 import type { WorkspaceIconName } from "@/lib/workspace-icons";
+
+export interface PlaceWorkspace {
+  id: string;
+  name: string;
+  color: string;
+  image?: string;
+  icon?: WorkspaceIconName;
+}
 
 export interface NewTaskProject {
   id: string;
   name: string;
-  workspace: {
-    id: string;
-    name: string;
-    color: string;
-    image?: string;
-    icon?: WorkspaceIconName;
-  };
+  path?: string;
+  workspace: PlaceWorkspace;
   branches: string[];
   branchPrefix?: string;
   environment?: boolean;
 }
 
+export type PlaceChoice = { project: string | null; workspace: string };
+
+export function WorkspaceMonogram({
+  workspace,
+  size = "sm",
+}: {
+  workspace: PlaceWorkspace;
+  size?: "xs" | "sm";
+}) {
+  return (
+    <Monogram size={size} color={workspace.color} image={workspace.image} icon={workspace.icon}>
+      {workspace.name[0]}
+    </Monogram>
+  );
+}
+
 export function ProjectPicker({
   projects,
+  workspaces: allWorkspaces = [],
   value,
   onChange,
 }: {
   projects: readonly NewTaskProject[];
-  value: string;
-  onChange: (id: string) => void;
+  workspaces?: readonly PlaceWorkspace[];
+  value: PlaceChoice;
+  onChange: (choice: PlaceChoice) => void;
 }) {
   const workspaces = [
-    ...new Map(projects.map((project) => [project.workspace.id, project.workspace])).values(),
+    ...new Map(
+      [...allWorkspaces, ...projects.map((project) => project.workspace)].map((workspace) => [
+        workspace.id,
+        workspace,
+      ]),
+    ).values(),
   ];
+  const withProjects = workspaces.filter((workspace) =>
+    projects.some((project) => project.workspace.id === workspace.id),
+  );
   return (
-    <Menu width={240} maxHeight={320}>
-      {workspaces.map((workspace) => (
+    <Menu width={260} maxHeight={340}>
+      {allWorkspaces.map((workspace) => (
+        <MenuItem
+          key={workspace.id}
+          icon={MessageSquare}
+          checked={value.project === null && value.workspace === workspace.id}
+          meta={allWorkspaces.length > 1 ? workspace.name : undefined}
+          onSelect={() => onChange({ project: null, workspace: workspace.id })}
+        >
+          No project
+        </MenuItem>
+      ))}
+      {allWorkspaces.length > 0 && withProjects.length > 0 && <MenuSeparator />}
+      {withProjects.map((workspace) => (
         <div key={workspace.id} className="flex flex-col gap-0.5">
           <MenuLabel>{workspace.name}</MenuLabel>
           {projects
@@ -42,18 +83,11 @@ export function ProjectPicker({
             .map((project) => (
               <MenuItem
                 key={project.id}
-                checked={project.id === value}
-                onSelect={() => onChange(project.id)}
+                checked={project.id === value.project}
+                onSelect={() => onChange({ project: project.id, workspace: workspace.id })}
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <Monogram
-                    size="sm"
-                    color={workspace.color}
-                    image={workspace.image}
-                    icon={workspace.icon}
-                  >
-                    {workspace.name[0]}
-                  </Monogram>
+                  <WorkspaceMonogram workspace={workspace} />
                   <span title={project.name} className="truncate">
                     {project.name}
                   </span>

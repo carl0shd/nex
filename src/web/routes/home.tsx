@@ -22,12 +22,13 @@ import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { greeting, homeScenePhase, scenePhase } from "@/lib/dither-scene";
 import { memoryBudget } from "@/lib/environments";
 import { usageStats, type HomeStatsData } from "@/lib/home-stats";
-import { buildSidebar, stripSessions } from "@/lib/sidebar-model";
+import { sidebarEntries, stripSessions } from "@/lib/sidebar-model";
 import { statusCounts, taskStatusItems } from "@/lib/task-status";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 import { useNewTaskStore } from "@/stores/new-task.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
+import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useUsagePanelStore } from "@/stores/usage-panel.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
@@ -59,6 +60,7 @@ function Home(): React.JSX.Element {
   const terminals = useWorkspaceStore((s) => s.terminals);
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
   const requests = usePermissionStore((s) => s.requests);
+  const savedAgents = useSavedAgentsStore((s) => s.agents);
   const envStatus = useEnvironmentsStore((s) => s.status);
   const environments = useEnvironmentsStore((s) => s.tasks);
   const envMemory = usePreferencesStore((s) => s.prefs.envMemory);
@@ -76,15 +78,25 @@ function Home(): React.JSX.Element {
   const heroRef = useRef<HTMLDivElement>(null);
   const hour = now.getHours() + now.getMinutes() / 60;
   const stripped = stripSessions({ workspaces, projects, generalProjects, sessions });
-  const sidebar = useMemo(
-    () => buildSidebar({ workspaces, projects, sessions, terminals }),
-    [workspaces, projects, sessions, terminals],
+  const asking = useMemo(() => new Set(requests.map((request) => request.sessionId)), [requests]);
+  const entries = useMemo(
+    () =>
+      sidebarEntries({
+        workspaces,
+        projects,
+        generalProjects,
+        sessions,
+        terminals,
+        savedAgents,
+        asking,
+      }),
+    [workspaces, projects, generalProjects, sessions, terminals, savedAgents, asking],
   );
   const statusItems = useMemo(
-    () => taskStatusItems(sidebar, nowMs, new Set(requests.map((request) => request.sessionId))),
-    [sidebar, nowMs, requests],
+    () => taskStatusItems(entries, nowMs, asking),
+    [entries, nowMs, asking],
   );
-  const groups = groupByWorkspace(stripped, sidebar);
+  const groups = groupByWorkspace(stripped, entries);
   const grouped = taskGrouping === "workspace" && groups.length > 1;
   const open = grouped ? groups.flatMap((group) => group.items) : stripped;
   const waitingIds = new Set(

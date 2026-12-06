@@ -1,23 +1,32 @@
 import { useEffect, useState } from "react";
 import { agentDisplayName } from "@native/agents/agent-display";
-import type { Agent, AgentAccount, Project, Workspace } from "@native/db/types";
+import type {
+  Agent,
+  AgentAccount,
+  Project,
+  SavedAgent,
+  Session,
+  Workspace,
+} from "@native/db/types";
 import type { AccountUsage } from "@native/usage/types";
 import type { AgentKind } from "@/components/atoms/agent-logo";
 import type { Effort } from "@/components/composer/effort";
+import { resolveModel } from "@/components/composer/models";
 import type { PermissionMode } from "@/components/composer/permission-menu";
 import type { AgentOption } from "@/components/new-task/agent-picker";
-import type { NewTaskProject } from "@/components/new-task/place-pickers";
+import type { NewTaskProject, PlaceWorkspace } from "@/components/new-task/place-pickers";
 import { useAgentModels } from "@/hooks/use-agent-models";
 import type { NewTaskDraft } from "@/hooks/use-task-fields";
 import { agentMessage } from "@/lib/agent-message";
 import { ipcErrorMessage } from "@/lib/ipc-error";
 import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
-import { taskSlug, uniqueSlug, withBranchPrefix } from "@/lib/task-branch";
+import { taskSlug, taskTitle, uniqueSlug, withBranchPrefix } from "@/lib/task-branch";
 import { activeLimit, type AccountLimits } from "@/lib/usage";
 import { workspaceIcon } from "@/lib/workspace-icons";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
+import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
@@ -90,6 +99,16 @@ async function loadBranches(projects: Project[]): Promise<ProjectBranches> {
   return Object.fromEntries(entries);
 }
 
+function placeWorkspace(workspace: Workspace): PlaceWorkspace {
+  return {
+    id: workspace.id,
+    name: workspace.name,
+    color: workspace.color,
+    image: workspaceImageUrl(workspace.customImage),
+    icon: workspaceIcon(workspace.icon),
+  };
+}
+
 function toDialogProjects(
   projects: Project[],
   workspaces: Workspace[],
@@ -104,18 +123,23 @@ function toDialogProjects(
         .map((project) => ({
           id: project.id,
           name: project.name,
-          workspace: {
-            id: workspace.id,
-            name: workspace.name,
-            color: workspace.color,
-            image: workspaceImageUrl(workspace.customImage),
-            icon: workspaceIcon(workspace.icon),
-          },
+          path: project.path,
+          workspace: placeWorkspace(workspace),
           branches: branches[project.id] ?? [],
           branchPrefix: project.branchPrefix,
           environment: environmentsOn && (project.environment?.services.length ?? 0) > 0,
         })),
     );
+}
+
+type Defaults = { model: string; effort: Effort; mode: PermissionMode };
+
+function changedSettings(saved: SavedAgent, draft: NewTaskDraft, defaults: Defaults) {
+  return (
+    draft.model !== (saved.model || defaults.model) ||
+    draft.effort !== (saved.effort || defaults.effort) ||
+    draft.mode !== (saved.mode || defaults.mode)
+  );
 }
 
 export type NewTaskLauncher = NonNullable<ReturnType<typeof useNewTaskLauncher>>;
@@ -125,6 +149,9 @@ export function useNewTaskLauncher(onStarted?: () => void) {
   const projects = useWorkspaceStore((s) => s.projects);
   const sessions = useWorkspaceStore((s) => s.sessions);
   const startTask = useWorkspaceStore((s) => s.startTask);
+  const startChat = useWorkspaceStore((s) => s.startChat);
+  const openTask = useWorkspaceStore((s) => s.openTask);
+  const savedAgents = useSavedAgentsStore((s) => s.agents);
   const setAddAgentHint = useSettingsStore((s) => s.setAddAgentHint);
   const prefs = usePreferencesStore((s) => s.prefs);
   const environmentsOn = useEnvironmentsStore((s) => s.status?.enabled ?? false);
@@ -171,9 +198,14 @@ export function useNewTaskLauncher(onStarted?: () => void) {
 
   if (!data) return null;
 
-  const start = async (draft: NewTaskDraft): Promise<boolean> => {
-    const project = projects.find((item) => item.id === draft.project);
-    if (!project) return false;
+  const visible = workspaces.filter((workspace) => !workspace.archived);
+  const defaults: Defaults = {
+    model: resolveModel(models, prefs.model)?.id ?? prefs.model,
+    effort: prefs.effort as Effort,
+    mode: prefs.permissions as PermissionMode,
+  };
+
+  const branchName = (project: Project, message: string) => {
     const prefix = project.branchPrefix.replace(/\/+$/, "");
     const taken = new Set([
       ...sessions.filter((session) => session.projectId === project.id).map((s) => s.name),
@@ -181,53 +213,100 @@ export function useNewTaskLauncher(onStarted?: () => void) {
         .filter((branch) => !prefix || branch.startsWith(`${prefix}/`))
         .map((branch) => (prefix ? branch.slice(prefix.length + 1) : branch)),
     ]);
-    const name = uniqueSlug(taskSlug(draft.title), taken);
-    const agent = data.agents.find((item) => agentKind(item.slug) === draft.agent.agent);
+    return { name: uniqueSlug(taskSlug(message), taken), prefix };
+  };
 
-    setStarting(true);
-    try {
-      const prompt = draft.resume
-        ? draft.description.trim()
-        : draft.description.trim() || draft.title.trim();
-      const withAttachments = Boolean(agent) && draft.attachments.length > 0;
-      const session = await startTask({
+  const launch = async (draft: NewTaskDraft, prompt: string, title: string): Promise<Session> => {
+    const project = projects.find((item) => item.id === draft.project) ?? null;
+    const agent = data.agents.find((item) => agentKind(item.slug) === draft.agent.agent);
+    const withAttachments = Boolean(agent) && draft.attachments.length > 0;
+    const firstMessage = withAttachments ? undefined : prompt || undefined;
+    const settings = { model: draft.model, effort: draft.effort, mode: draft.mode };
+    const saved = savedAgents.find((item) => item.id === draft.savedAgent);
+
+    let session: Session;
+    if (saved) {
+      const started = await window.api.runSavedAgent({
+        agentId: saved.id,
+        message: prompt,
+        projectId: draft.project,
+      });
+      if (changedSettings(saved, draft, defaults)) {
+        void window.api.configureAgent(started.id, settings);
+      }
+      openTask(started.id);
+      session = started;
+    } else if (draft.worktree && project) {
+      const { name, prefix } = branchName(project, draft.message);
+      session = await startTask({
         projectId: project.id,
         name,
-        title: draft.title.trim(),
+        title,
         agentId: agent?.id,
         accountId: agent ? draft.agent.account : undefined,
         baseBranch: data.branches[project.id]?.length ? draft.base : undefined,
-        prompt: withAttachments ? undefined : prompt,
-        agentSettings: agent
-          ? { model: draft.model, effort: draft.effort, mode: draft.mode }
-          : undefined,
+        prompt: firstMessage,
+        agentSettings: agent ? settings : undefined,
         environment: draft.environment,
         resumeClaudeSession: draft.resume ?? undefined,
       });
-      if (withAttachments) {
-        await window.api.agentSend(session.id, await agentMessage(prompt, draft.attachments));
+      notifyCompact({ tone: "green", title: `Started on ${withBranchPrefix(name, prefix)}` });
+    } else {
+      session = await startChat({
+        workspaceId: draft.workspace,
+        projectId: project?.id,
+        title,
+        agentId: agent?.id,
+        accountId: agent ? draft.agent.account : undefined,
+        prompt: firstMessage,
+        agentSettings: settings,
+        resumeClaudeSession: draft.resume ?? undefined,
+      });
+    }
+    if (withAttachments) {
+      await window.api.agentSend(
+        session.id,
+        await agentMessage(saved ? "" : prompt, draft.attachments),
+      );
+    }
+    return session;
+  };
+
+  const start = async (draft: NewTaskDraft): Promise<boolean> => {
+    const message = draft.message.trim();
+    const title =
+      taskTitle(message) || draft.resume?.title || draft.attachments[0]?.name || "New chat";
+    const prompt = message;
+    const place = draft.project
+      ? projects.find((item) => item.id === draft.project)?.name
+      : visible.find((item) => item.id === draft.workspace)?.name;
+
+    setStarting(true);
+    try {
+      const session = await launch(draft, prompt, title);
+      if (message && !draft.resume) {
+        void window.api.refineSessionTitle(session.id, message, { branch: draft.worktree });
       }
       setAddAgentHint(false);
       setStarting(false);
       onStarted?.();
-      notifyCompact({ tone: "green", title: `Started on ${withBranchPrefix(name, prefix)}` });
       return true;
     } catch (error) {
       setStarting(false);
-      const message = ipcErrorMessage(error);
+      const detail = ipcErrorMessage(error);
       notify(
         {
           tone: "red",
           status: "Failed",
-          meta: project.name,
-          title: "Couldn’t create the task",
-          code: message,
+          meta: place,
+          title: draft.worktree ? "Couldn’t create the task" : "Couldn’t start the chat",
+          code: detail,
           actions: [
             { label: "Try again", kind: "neutral", onClick: () => void start(draft) },
             {
               label: "Copy error",
               kind: "ghost",
-              onClick: () => void navigator.clipboard.writeText(message),
+              onClick: () => void navigator.clipboard.writeText(detail),
             },
           ],
         },
@@ -239,13 +318,13 @@ export function useNewTaskLauncher(onStarted?: () => void) {
 
   return {
     projects: toDialogProjects(projects, workspaces, data.branches, environmentsOn),
+    workspaces: visible.map(placeWorkspace),
     agents: agentOptions(data.agents, data.accounts, versions, usage),
+    savedAgents: savedAgents.filter((agent) =>
+      visible.some((workspace) => workspace.id === agent.workspaceId),
+    ),
     models,
-    defaults: {
-      model: prefs.model,
-      effort: prefs.effort as Effort,
-      mode: prefs.permissions as PermissionMode,
-    },
+    defaults,
     starting,
     start,
   };

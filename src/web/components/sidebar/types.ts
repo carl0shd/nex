@@ -23,9 +23,31 @@ export type SidebarWorkspace = {
   expanded: boolean;
 };
 
-export type InboxTask = SidebarTask & {
-  workspace: Pick<SidebarWorkspace, "id" | "name" | "color" | "image" | "icon">;
-  project: string;
+export type WorkspaceMark = Pick<SidebarWorkspace, "id" | "name" | "color" | "image" | "icon">;
+
+export type SavedAgentMark = { id: string; name: string; icon: string; color: string };
+
+export type SidebarEntryKind = "task" | "chat";
+
+export type SidebarEntry = SidebarTask & {
+  kind: SidebarEntryKind;
+  workspace: WorkspaceMark;
+  project: string | null;
+  agent?: SavedAgentMark;
+  automatic?: boolean;
+  late?: boolean;
+  quiet?: boolean;
 };
 
-export type InboxGroups = Record<SidebarTaskStatus, InboxTask[]>;
+export type SidebarAgent = SavedAgentMark & {
+  workspace: WorkspaceMark;
+  running: boolean;
+  quiet: SidebarEntry[];
+};
+
+export type SidebarSections = {
+  needsYou: SidebarEntry[];
+  agents: SidebarAgent[];
+  chats: SidebarEntry[];
+  tasks: SidebarEntry[];
+};

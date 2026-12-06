@@ -1,51 +1,74 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Button } from "@/components/atoms/button";
 import { Kbd } from "@/components/atoms/kbd";
-import type { ModelOption } from "@/components/composer/model-menu";
-import type { AgentOption } from "@/components/new-task/agent-picker";
+import { AttachmentTray, type Attachment } from "@/components/composer/attachments";
+import { DropOverlay } from "@/components/composer/drop-overlay";
 import { DetailsEditor } from "@/components/new-task/details-editor";
-import type { NewTaskProject } from "@/components/new-task/place-pickers";
-import { StartTaskButton } from "@/components/new-task/start-task-button";
 import { TaskFieldPills, TaskFieldPillsMeasure } from "@/components/new-task/task-field-pills";
 import { Overlay } from "@/components/primitives/overlay";
+import { useFileDrop } from "@/hooks/use-file-drop";
 import {
   TASK_PICKERS,
   useTaskFields,
   type NewTaskDraft,
   type TaskFieldOptions,
 } from "@/hooks/use-task-fields";
+import { fileAttachment, releaseAttachment } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
 import { shortcutLabel } from "@/lib/app-shortcuts";
 
 const DIALOG_PADDING_X = 40;
 const LABEL_ROUNDING_PX = 1;
-const ACTION_ROOM = 72;
+const ACTION_ROOM = 24;
 const MIN_WIDTH = 820;
 const MAX_WIDTH = 1040;
 
+export function StartButton({
+  chat,
+  ready,
+  starting = false,
+  onClick,
+  className,
+}: {
+  chat: boolean;
+  ready: boolean;
+  starting?: boolean;
+  onClick?: () => void;
+  className?: string;
+}) {
+  const label = chat ? "Start chat" : "Start task";
+  return (
+    <Button
+      variant="primary"
+      kbd="⌘↵"
+      disabled={!ready || starting}
+      aria-busy={starting}
+      onClick={onClick}
+      className={cn("min-w-[118px]", className)}
+    >
+      {starting ? "Starting…" : label}
+    </Button>
+  );
+}
+
 export function NewTaskDialog({
-  projects,
-  agents,
-  models,
-  defaultProject,
-  defaults,
   starting = false,
   onStart,
   onClose,
-}: {
-  projects: readonly NewTaskProject[];
-  agents: readonly AgentOption[];
-  models?: readonly ModelOption[];
-  defaultProject?: string;
-  defaults?: TaskFieldOptions["defaults"];
+  ...options
+}: TaskFieldOptions & {
   starting?: boolean;
   onStart?: (draft: NewTaskDraft) => void;
   onClose?: () => void;
 }) {
-  const fields = useTaskFields({ projects, agents, models, defaultProject, defaults });
-  const { open, base, current, pills } = fields;
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const fields = useTaskFields(options);
+  const { open, base, pills } = fields;
+  const [message, setMessage] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const attach = (files: File[]) =>
+    setAttachments((previous) => [...previous, ...files.map(fileAttachment)]);
+  const { dragging, dropHandlers } = useFileDrop(attach);
   const dialogRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number>();
@@ -61,21 +84,32 @@ export function NewTaskDialog({
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [open]);
 
-  const branch = fields.branchFor(title);
-  const taskTitle = title.trim() || fields.resume?.title || "";
-  const canStart = taskTitle.length > 0 && Boolean(current) && !starting;
+  const branch = fields.branchFor(message);
+  const hasContent = message.length > 0 || attachments.length > 0 || Boolean(fields.resume);
+  const canStart = hasContent && fields.ready && !starting;
+  const chat = !fields.startsTask;
 
   const start = () => {
-    if (canStart) onStart?.(fields.draft(taskTitle, description));
+    if (canStart) onStart?.(fields.draft(message, attachments));
   };
 
+  const attachmentsRef = useRef(attachments);
+  useEffect(() => {
+    attachmentsRef.current = attachments;
+  });
+  useEffect(() => () => attachmentsRef.current.forEach(releaseAttachment), []);
+
   useHotkey("Escape", () => onClose?.(), { target: dialogRef, enabled: !open && !starting });
-  useHotkey("Mod+Enter", start, { target: dialogRef });
+  useHotkey("Mod+Enter", start, { target: dialogRef, ignoreInputs: false });
 
   const pillsKey = [
-    fields.project,
+    fields.project ?? fields.workspace,
     fields.agent.agent,
+    fields.savedAgent,
+    fields.showsWorktree,
+    fields.showsBase,
     fields.hasEnvironment,
+    chat,
     fields.sessions.length > 0 && pills.session.label,
     ...TASK_PICKERS.map((picker) => pills[picker].label),
   ].join("|");
@@ -107,60 +141,75 @@ export function NewTaskDialog({
     >
       <div
         role="dialog"
-        aria-label="New task"
+        aria-label="New"
         ref={dialogRef}
+        {...dropHandlers}
         className={cn(
-          "enter-pop relative h-fit w-[820px] max-w-[calc(100vw-64px)] rounded-sheet bg-surface-raised px-5 pt-[18px] pb-3.5 shadow-modal",
+          "enter-pop relative flex h-fit w-[820px] max-w-[calc(100vw-64px)] flex-col rounded-sheet bg-surface-raised px-5 pt-[18px] pb-3.5 shadow-modal",
           animatesWidth && "transition-[width] duration-200 ease-out-strong",
         )}
         style={{ width, transformOrigin: "top center" }}
       >
-        <div className="flex items-center gap-2 text-xs text-ink-4">
-          <span className="text-sm font-semibold text-ink">New task</span>
-          <Kbd>{shortcutLabel("new-task")}</Kbd>
-          <span className="ml-auto flex min-w-0 items-center gap-1">
-            <span title={branch} className="truncate text-2xs text-ink-3">
-              {branch}
+        <div className="flex h-5 items-center gap-2 text-xs text-ink-4">
+          <span className="text-sm font-semibold text-ink-2">New</span>
+          <Kbd>{shortcutLabel(options.mode === "chat" ? "new-chat" : "new-task")}</Kbd>
+          {fields.showsBase && (
+            <span className="enter-fade ml-auto flex min-w-0 items-center gap-1">
+              <span title={branch} className="truncate text-2xs text-ink-3">
+                {branch}
+              </span>
+              <span className="shrink-0">from</span>
+              <span title={base} className="max-w-[160px] truncate text-2xs text-ink-3">
+                {base}
+              </span>
             </span>
-            <span className="shrink-0">from</span>
-            <span title={base} className="max-w-[160px] truncate text-2xs text-ink-3">
-              {base}
-            </span>
-          </span>
+          )}
         </div>
-        <div className="mt-4 flex flex-col gap-1.5">
-          <input
-            autoFocus
-            aria-label="Task title"
-            value={title}
-            disabled={starting}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="What should Claude do?"
-            className="bg-transparent text-xl leading-7 font-semibold tracking-[-0.02em] text-ink outline-none placeholder:text-ink-5"
-          />
-          <DetailsEditor
-            disabled={starting}
-            placeholder="Add details, paste a link or an error…"
-            onChange={setDescription}
+        <div className="-mx-2.5 mt-1">
+          <AttachmentTray
+            attachments={attachments}
+            onRemove={(id) =>
+              setAttachments((previous) => {
+                previous.filter((item) => item.id === id).forEach(releaseAttachment);
+                return previous.filter((item) => item.id !== id);
+              })
+            }
           />
         </div>
+        <DetailsEditor
+          autoFocus
+          variant="message"
+          label="Message"
+          placeholder="What should Claude do?"
+          files={fields.files}
+          disabled={starting}
+          onChange={setMessage}
+          onFiles={attach}
+          className={cn(
+            "mt-4 [--editor-min-height:150px]",
+            !message && "text-xl leading-7 font-semibold tracking-[-0.02em]",
+          )}
+        />
         <div
           ref={measureRef}
           aria-hidden
           className="pointer-events-none invisible absolute top-0 left-0 flex w-max items-center gap-1.5"
         >
           <TaskFieldPillsMeasure fields={fields} />
-          <StartTaskButton ready={false} />
+          <StartButton chat={chat} ready={false} />
         </div>
-        <div className="mt-3.5 flex min-w-0 items-center gap-1.5 border-t border-line pt-3">
+        <div className="-mx-5 mt-3.5 h-px bg-line-soft" />
+        <div className="flex min-w-0 items-center gap-1.5 pt-3">
           <TaskFieldPills fields={fields} disabled={starting} />
-          <StartTaskButton
+          <StartButton
+            chat={chat}
             ready={canStart}
             starting={starting}
             onClick={start}
             className="ml-auto"
           />
         </div>
+        {dragging && <DropOverlay images={dragging.images} files={dragging.files} />}
       </div>
     </Overlay>
   );
