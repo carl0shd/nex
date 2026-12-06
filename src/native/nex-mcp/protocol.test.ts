@@ -130,6 +130,24 @@ describe("nex mcp protocol", () => {
   });
 });
 
+describe("tool results", () => {
+  it("sends screenshots as image content after the text", async () => {
+    const reply = await handleMessage(
+      request("tools/call", { name: "show", arguments: { view: "notes" } }),
+      handlers(async () => ({ text: "Page", images: [{ data: "abc", mimeType: "image/jpeg" }] })),
+    );
+    expect(reply).toMatchObject({
+      result: {
+        content: [
+          { type: "text", text: "Page" },
+          { type: "image", data: "abc", mimeType: "image/jpeg" },
+        ],
+        isError: false,
+      },
+    });
+  });
+});
+
 describe("tool input checks", () => {
   const schema = {
     type: "object" as const,

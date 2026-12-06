@@ -408,6 +408,9 @@ const api = {
   startChat: (input: unknown) => ipcRenderer.invoke(IPC.CHAT_START, input),
   getArchivedSessions: () => ipcRenderer.invoke(IPC.SESSION_GET_ARCHIVED),
   restoreSession: (id: string) => ipcRenderer.invoke(IPC.SESSION_RESTORE, id),
+  deleteChat: (id: string) => ipcRenderer.invoke(IPC.SESSION_DELETE_CHAT, id),
+  getPersonalWorkspace: () => ipcRenderer.invoke(IPC.WORKSPACE_GET_PERSONAL),
+  ensurePersonalWorkspace: () => ipcRenderer.invoke(IPC.WORKSPACE_ENSURE_PERSONAL),
   seeRun: (id: string) => ipcRenderer.invoke(IPC.SESSION_SEE_RUN, id),
   onSessionChanged: (callback: (change: unknown) => void) =>
     subscribe(IPC.SESSION_CHANGED, callback),
@@ -469,6 +472,12 @@ const api = {
 
   onNexCommand: (callback: (command: unknown) => void) => subscribe(IPC.NEX_COMMAND, callback),
   getNexMcpStatus: () => ipcRenderer.invoke(IPC.NEX_MCP_STATUS),
+  browserAttach: (sessionId: string, contentsId: number) =>
+    ipcRenderer.send(IPC.BROWSER_ATTACH, sessionId, contentsId),
+  browserDetach: (sessionId: string, contentsId: number) =>
+    ipcRenderer.send(IPC.BROWSER_DETACH, sessionId, contentsId),
+  browserScreenshot: (sessionId: string) => ipcRenderer.invoke(IPC.BROWSER_SCREENSHOT, sessionId),
+  clearBrowsingData: () => ipcRenderer.invoke(IPC.BROWSER_CLEAR_DATA),
 
   applyBackgroundPreferences: () => ipcRenderer.invoke(IPC.APP_BACKGROUND_APPLY),
 

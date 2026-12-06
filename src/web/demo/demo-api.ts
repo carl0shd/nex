@@ -20,6 +20,7 @@ const workspace: Workspace = {
   archived: false,
   collapsed: false,
   brain: null,
+  kind: "team",
   createdAt: iso(60 * 24 * 30),
 };
 
@@ -330,6 +331,7 @@ const unsubscribe = () => () => {};
 
 const overrides: Partial<NexAPI> = {
   getWorkspaces: async () => [workspace],
+  getPersonalWorkspace: async () => null,
   getProjects: async () => projects,
   getSessions: async () => sessions,
   getActiveSessions: async () => sessions,
@@ -400,6 +402,10 @@ const overrides: Partial<NexAPI> = {
   getMemoryEvents: async () => [],
   listSessionFiles: async () => [],
   getNexMcpStatus: async () => ({ running: true, port: null }),
+  browserAttach: () => {},
+  browserDetach: () => {},
+  browserScreenshot: async () => null,
+  clearBrowsingData: async () => {},
   pathForFile: () => "",
   setZoomFactor: () => {},
   ptyWrite: () => {},

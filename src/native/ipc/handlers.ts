@@ -1,4 +1,10 @@
 import { app, ipcMain, dialog, shell, BrowserWindow } from "electron";
+import {
+  attachPanel,
+  clearBrowsingData,
+  detachPanel,
+  savePanelScreenshot,
+} from "@native/browser/agent-browser";
 import { installedApps, listShells, openWith, playSound } from "@native/main/preferences";
 import { spawn } from "child_process";
 import {
@@ -167,7 +173,7 @@ import type {
   UpdateSavedAgentInput,
 } from "@native/db/types";
 import { startChat } from "@native/chats/start-chat";
-import { archiveChat } from "@native/chats/close";
+import { archiveChat, deleteChat } from "@native/chats/close";
 import { publishSession } from "@native/chats/session-events";
 import { refineSessionTitle } from "@native/chats/refine-title";
 import { listSessionFiles, readSessionFile, watchSessionFiles } from "@native/chats/chat-files";
@@ -325,6 +331,8 @@ export function registerIPCHandlers(): void {
   }));
 
   ipcMain.handle(IPC.WORKSPACE_GET_ALL, () => workspaceRepo.getAll());
+  ipcMain.handle(IPC.WORKSPACE_GET_PERSONAL, () => workspaceRepo.getPersonal());
+  ipcMain.handle(IPC.WORKSPACE_ENSURE_PERSONAL, () => workspaceRepo.ensurePersonal());
   ipcMain.handle(IPC.WORKSPACE_GET_BY_ID, (_, id) => workspaceRepo.getById(id));
   ipcMain.handle(IPC.WORKSPACE_CREATE, (_, input) => workspaceRepo.create(input));
   ipcMain.handle(IPC.WORKSPACE_UPDATE, (_, id, input) => workspaceRepo.update(id, input));
@@ -830,6 +838,10 @@ function registerChatIPC(): void {
   ipcMain.handle(IPC.CHAT_START, (_, input: StartChatInput) => startChat(input));
   ipcMain.handle(IPC.SESSION_GET_ARCHIVED, () => sessionRepo.getArchived());
   ipcMain.handle(IPC.SESSION_SEE_RUN, (_, id: string) => seeRun(id, "opened"));
+  ipcMain.handle(IPC.SESSION_DELETE_CHAT, async (_, id: string) => {
+    for (const terminal of terminalRepo.getBySession(id)) deleteAgentSessionFile(terminal);
+    await deleteChat(id);
+  });
   ipcMain.handle(IPC.SESSION_RESTORE, (_, id: string) => {
     const session = sessionRepo.restore(id);
     publishSession(id);
@@ -941,6 +953,14 @@ function registerMemoryIPC(): void {
 
 function registerNexIPC(): void {
   ipcMain.handle(IPC.NEX_MCP_STATUS, () => nexMcpStatus());
+  ipcMain.on(IPC.BROWSER_ATTACH, (_, sessionId: string, contentsId: number) =>
+    attachPanel(sessionId, contentsId),
+  );
+  ipcMain.on(IPC.BROWSER_DETACH, (_, sessionId: string, contentsId: number) =>
+    detachPanel(sessionId, contentsId),
+  );
+  ipcMain.handle(IPC.BROWSER_SCREENSHOT, (_, sessionId: string) => savePanelScreenshot(sessionId));
+  ipcMain.handle(IPC.BROWSER_CLEAR_DATA, () => clearBrowsingData());
 }
 
 function registerBackgroundIPC(): void {

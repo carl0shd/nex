@@ -1,6 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-
-export const BROWSER_PARTITION = "persist:nex-browser";
+import { BROWSER_PARTITION } from "@native/browser/partition";
 
 const ABORTED = -3;
 
@@ -15,6 +14,9 @@ type WebviewElement = HTMLElement & {
   getURL: () => string;
   getTitle: () => string;
   isLoading: () => boolean;
+  getWebContentsId: () => number;
+  openDevTools: () => void;
+  reloadIgnoringCache: () => void;
 };
 
 type FailEvent = Event & {
@@ -34,6 +36,8 @@ export interface BrowserPage {
 }
 
 export interface WebviewHandle {
+  devTools: () => void;
+  hardReload: () => void;
   back: () => void;
   forward: () => void;
   reload: () => void;
@@ -53,10 +57,12 @@ function readPage(view: WebviewElement, error: BrowserPage["error"]): BrowserPag
 }
 
 export function BrowserWebview({
+  sessionId,
   src,
   onPageChange,
   ref,
 }: {
+  sessionId: string;
   src: string;
   onPageChange: (page: BrowserPage) => void;
   ref?: Ref<WebviewHandle>;
@@ -75,6 +81,8 @@ export function BrowserWebview({
       if (view && readyRef.current) action(view);
     };
     return {
+      devTools: act((view) => view.openDevTools()),
+      hardReload: act((view) => view.reloadIgnoringCache()),
       back: act((view) => view.goBack()),
       forward: act((view) => view.goForward()),
       reload: act((view) => view.reload()),
@@ -92,11 +100,14 @@ export function BrowserWebview({
     const view = viewRef.current;
     if (!view) return;
     let error: BrowserPage["error"] = null;
+    let contentsId: number | null = null;
     const publish = () => {
       if (readyRef.current) onPageChangeRef.current(readPage(view, error));
     };
     const ready = () => {
       readyRef.current = true;
+      contentsId = view.getWebContentsId();
+      window.api.browserAttach(sessionId, contentsId);
       publish();
     };
     const started = () => {
@@ -125,17 +136,24 @@ export function BrowserWebview({
       "page-title-updated",
       "did-stop-loading",
     ] as const;
+    const attach = () => {
+      contentsId = view.getWebContentsId();
+      window.api.browserAttach(sessionId, contentsId);
+    };
+    view.addEventListener("did-attach", attach);
     view.addEventListener("dom-ready", ready);
     view.addEventListener("did-start-loading", started);
     view.addEventListener("did-fail-load", failed);
     for (const name of events) view.addEventListener(name, publish);
     return () => {
+      if (contentsId !== null) window.api.browserDetach(sessionId, contentsId);
+      view.removeEventListener("did-attach", attach);
       view.removeEventListener("dom-ready", ready);
       view.removeEventListener("did-start-loading", started);
       view.removeEventListener("did-fail-load", failed);
       for (const name of events) view.removeEventListener(name, publish);
     };
-  }, []);
+  }, [sessionId]);
 
   return (
     <webview

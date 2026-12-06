@@ -96,6 +96,50 @@ describe("describeNexTool", () => {
     ).toMatchObject({ icon: "denied", verb: "Denied", meta: "by you" });
   });
 
+  it("shows the screenshot in its row", () => {
+    const shot = call("browser_screenshot", {}, { text: "Home" });
+    if (shot.result) shot.result.images = ["data:image/jpeg;base64,abc"];
+    expect(describeNexTool(shot, "")).toMatchObject({
+      detail: { kind: "image", src: "data:image/jpeg;base64,abc" },
+      openByDefault: true,
+    });
+  });
+
+  it("names what the browser tools acted on", () => {
+    expect(
+      describeNexTool(call("browser_click", { ref: 4 }, { text: 'Clicked "Create Deal".' }), ""),
+    ).toMatchObject({ verb: "Clicked", target: "Create Deal" });
+    expect(
+      describeNexTool(
+        call("browser_type", { ref: 2, text: "Acme" }, { text: 'Typed into "Deal Name".' }),
+        "",
+      ),
+    ).toMatchObject({ verb: "Typed", target: "Acme", aside: "in Deal Name" });
+    expect(
+      describeNexTool(call("browser_eval", { script: "return 1", description: "the form" }), ""),
+    ).toMatchObject({ verb: "Checked", target: "the form" });
+    expect(
+      describeNexTool(call("browser_read", {}, { text: "Deals — http://a.nex/\n3" }), ""),
+    ).toMatchObject({ verb: "Read", target: "Deals" });
+  });
+
+  it("describes the browser tools", () => {
+    expect(
+      describeNexTool(call("browser_open", { url: "http://fix-tax.nex/login" }), ""),
+    ).toMatchObject({
+      verb: "Opened",
+      target: "fix-tax.nex",
+      aside: "in the browser",
+    });
+    expect(describeNexTool(call("browser_read", {}), "")).toMatchObject({ muted: true });
+    expect(
+      nexPermissionPrompt("mcp__nex__browser_open", { url: "https://example.com/a" }, ""),
+    ).toMatchObject({
+      title: "Claude wants to open",
+      subject: "example.com",
+    });
+  });
+
   it("leaves other tools alone", () => {
     expect(describeNexTool(call("brand_new_tool", {}), "")).toBeNull();
     expect(nexToolOf("mcp__github__create_issue")).toBeNull();

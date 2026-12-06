@@ -5,6 +5,7 @@ import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
 import { sessionPlace } from "@/lib/session-place";
 import { shownSessions } from "@/lib/sidebar-model";
 import { usePreferencesStore } from "@/stores/preferences.store";
+import { useAgentBrowserStore } from "@/stores/agent-browser.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import type { NexCommand, NexView } from "@native/nex-mcp/types";
 
@@ -35,11 +36,12 @@ function openFile({ sessionId, path, line, diff }: OpenFile) {
 }
 
 function alert(sessionId: string, message: string) {
-  const { workspaces, projects, generalProjects, sessions, openTask } = store();
+  const { workspaces, personalWorkspace, projects, generalProjects, sessions, openTask } = store();
   const session = shownSessions({ workspaces, projects, generalProjects, sessions }).find(
     (item) => item.id === sessionId,
   );
-  const place = session && sessionPlace(session, { workspaces, projects, generalProjects });
+  const place =
+    session && sessionPlace(session, { workspaces, personalWorkspace, projects, generalProjects });
   if (!session || !place) return;
   const title = session.title || session.name;
   const { sound } = usePreferencesStore.getState().prefs;
@@ -74,6 +76,16 @@ function react(command: NexCommand) {
       break;
     case "open-task":
       store().openTask(command.sessionId);
+      break;
+    case "browser-open":
+      if (!isViewing(command.sessionId, store())) break;
+      if (command.url) useAgentBrowserStore.getState().requestOpen(command.sessionId, command.url);
+      store().showInTask(command.sessionId, "browser");
+      break;
+    case "browser-activity":
+      useAgentBrowserStore
+        .getState()
+        .report(command.sessionId, command.status, command.url, command.point);
       break;
     case "notify":
       alert(command.sessionId, command.message);

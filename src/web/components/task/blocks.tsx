@@ -477,15 +477,36 @@ export function WebResults({
   );
 }
 
-export function ImagePreview({ src, alt = "" }: { src?: string; alt?: string }) {
+export function ImagePreview({
+  src,
+  alt = "",
+  onOpen,
+}: {
+  src?: string;
+  alt?: string;
+  onOpen?: () => void;
+}) {
+  const image = src && (
+    <img
+      src={src}
+      alt={alt}
+      draggable={false}
+      className="block max-h-[220px] max-w-[320px] rounded-chip object-contain shadow-[0_0_0_1px_var(--line)]"
+    />
+  );
   return (
     <BlockDetail padding="image" className="self-start">
-      {src ? (
-        <img
-          src={src}
-          alt={alt}
-          className="block max-h-[220px] max-w-[320px] rounded-chip object-contain shadow-[0_0_0_1px_var(--line)]"
-        />
+      {image && onOpen ? (
+        <button
+          type="button"
+          aria-label={alt ? `Open ${alt}` : "Open image"}
+          onClick={onOpen}
+          className="interactive press-large block cursor-pointer rounded-chip select-none"
+        >
+          {image}
+        </button>
+      ) : image ? (
+        image
       ) : (
         <div className="flex h-[136px] w-[220px] gap-2 rounded-chip bg-surface-raised p-2.5 shadow-[inset_0_0_0_1px_var(--line)]">
           <span className="w-9 rounded-[4px] bg-elevated" />

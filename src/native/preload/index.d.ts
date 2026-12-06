@@ -312,6 +312,9 @@ interface NexAPI {
   startChat: (input: StartChatInput) => Promise<Session>;
   getArchivedSessions: () => Promise<Session[]>;
   restoreSession: (id: string) => Promise<Session>;
+  deleteChat: (id: string) => Promise<void>;
+  getPersonalWorkspace: () => Promise<Workspace | null>;
+  ensurePersonalWorkspace: () => Promise<Workspace>;
   seeRun: (id: string) => Promise<void>;
   onSessionChanged: (callback: (change: SessionChange) => void) => () => void;
   refineSessionTitle: (
@@ -358,6 +361,10 @@ interface NexAPI {
 
   onNexCommand: (callback: (command: NexCommand) => void) => () => void;
   getNexMcpStatus: () => Promise<{ running: boolean; port: number | null }>;
+  browserAttach: (sessionId: string, contentsId: number) => void;
+  browserDetach: (sessionId: string, contentsId: number) => void;
+  browserScreenshot: (sessionId: string) => Promise<string | null>;
+  clearBrowsingData: () => Promise<void>;
 
   applyBackgroundPreferences: () => Promise<void>;
 

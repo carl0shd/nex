@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,11 +15,17 @@ import {
   X,
 } from "lucide-react";
 import { IconButton } from "@/components/atoms/icon-button";
-import { Orbit } from "@/components/atoms/orbit";
+import { Button } from "@/components/atoms/button";
+import { ClaudeTile } from "@/components/atoms/agent-tile";
+import { DitherField } from "@/components/atoms/dither-field";
+import { Shimmer } from "@/components/atoms/shimmer";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { BrowserMenu, type BrowserMenuProps } from "@/components/browser/browser-menu";
 import { splitUrl } from "@/components/browser/address";
+import { DITHER_COLUMN_START_PX, DITHER_COLUMN_STEP_PX, DITHER_OFFSETS } from "@/lib/dither";
 import { cn } from "@/lib/utils";
+
+const DITHER_FIELD_END_PX = DITHER_COLUMN_START_PX + DITHER_OFFSETS.length * DITHER_COLUMN_STEP_PX;
 
 export interface BrowserTab {
   id: string;
@@ -243,6 +249,20 @@ export function AddressBar({
   );
 }
 
+const BANNER_DITHER_SHARE = 0.5;
+
+function useWidth() {
+  const [width, setWidth] = useState(0);
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [node]);
+  return [width, setNode] as const;
+}
+
 export function ClaudeBrowsingBanner({
   status,
   onTakeOver,
@@ -250,24 +270,27 @@ export function ClaudeBrowsingBanner({
   status: string;
   onTakeOver?: () => void;
 }) {
+  const [width, measure] = useWidth();
+  const fieldWidth = Math.max(DITHER_FIELD_END_PX, width * BANNER_DITHER_SHARE);
+  const step = (fieldWidth - DITHER_COLUMN_START_PX) / DITHER_OFFSETS.length;
   return (
     <div
+      ref={measure}
       role="status"
-      className="enter-toast mx-2 mb-1.5 flex h-9 shrink-0 items-center gap-2.5 rounded-field bg-green/10 pr-1.5 pl-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--green)_22%,transparent)]"
+      className="enter-toast relative isolate mx-2 mb-1.5 flex h-8 shrink-0 items-center gap-2 overflow-hidden rounded-field bg-surface-raised pr-1 pl-1.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--green)_30%,transparent)]"
     >
-      <Orbit size="sm" />
-      <span className="text-xs font-medium whitespace-nowrap text-accent-ink">
-        Claude is using the browser
+      <div aria-hidden className="absolute inset-y-0 left-0" style={{ width: fieldWidth }}>
+        <DitherField column={0} family="green" step={step} className="-scale-x-100" />
+      </div>
+      <ClaudeTile size={18} className="relative" />
+      <span className="relative flex min-w-0 items-center gap-2 rounded-[5px] bg-surface-raised/88 px-1">
+        <span className="text-xs font-medium whitespace-nowrap text-ink">Claude is driving</span>
+        <Shimmer className="truncate text-xs">{status}</Shimmer>
       </span>
-      <span className="truncate text-xs text-ink-3">{status}</span>
-      <button
-        type="button"
-        onClick={onTakeOver}
-        className="interactive press ml-auto flex h-[26px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-2xs font-medium whitespace-nowrap text-ink-2 shadow-[inset_0_0_0_1px_var(--line-strong)] select-none hover:bg-hover hover:text-ink"
-      >
+      <Button variant="quiet" size="xs" onClick={onTakeOver} className="relative ml-auto shrink-0">
         <Hand width={12} height={12} strokeWidth={2} />
         Take over
-      </button>
+      </Button>
     </div>
   );
 }

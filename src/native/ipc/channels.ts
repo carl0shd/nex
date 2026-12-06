@@ -188,6 +188,9 @@ export const IPC = {
   CHAT_START: "chat:start",
   SESSION_GET_ARCHIVED: "session:get-archived",
   SESSION_RESTORE: "session:restore",
+  SESSION_DELETE_CHAT: "session:delete-chat",
+  WORKSPACE_GET_PERSONAL: "workspace:get-personal",
+  WORKSPACE_ENSURE_PERSONAL: "workspace:ensure-personal",
   SESSION_SEE_RUN: "session:see-run",
   SESSION_CHANGED: "session:changed",
   SESSION_REFINE_TITLE: "session:refine-title",
@@ -229,6 +232,10 @@ export const IPC = {
 
   NEX_COMMAND: "nex:command",
   NEX_MCP_STATUS: "nex:mcp-status",
+  BROWSER_ATTACH: "browser:attach",
+  BROWSER_DETACH: "browser:detach",
+  BROWSER_SCREENSHOT: "browser:screenshot",
+  BROWSER_CLEAR_DATA: "browser:clear-data",
 
   APP_BACKGROUND_APPLY: "app:background-apply",
 } as const;

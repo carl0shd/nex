@@ -21,6 +21,7 @@ export interface McpToolInfo {
 export interface McpToolOutcome {
   text: string;
   isError?: boolean;
+  images?: { data: string; mimeType: string }[];
 }
 
 export interface McpHandlers {
@@ -100,7 +101,10 @@ export function inputProblem(
 }
 
 const toolResult = (outcome: McpToolOutcome) => ({
-  content: [{ type: "text", text: outcome.text }],
+  content: [
+    { type: "text", text: outcome.text },
+    ...(outcome.images ?? []).map((image) => ({ type: "image", ...image })),
+  ],
   isError: outcome.isError === true,
 });
 

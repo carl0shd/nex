@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeAddress } from "@/components/browser/address";
 import { BrowserPanel } from "@/components/browser/browser-panel";
+import { ClaudeBrowsingBanner } from "@/components/browser/browser-chrome";
+import { ClaudeCursor } from "@/components/browser/browser-viewport";
 import { BrowserError, BrowserStart } from "@/components/browser/browser-states";
 import type { ViewportDevice } from "@/components/browser/browser-viewport";
 import {
@@ -9,8 +11,21 @@ import {
   type WebviewHandle,
 } from "@/components/browser/browser-webview";
 import { envAddresses, mainAddress } from "@/lib/task-environment";
-import { notifyCompact } from "@/lib/notify";
+import { notify, notifyCompact } from "@/lib/notify";
+import { useAgentBrowserStore } from "@/stores/agent-browser.store";
 import { useEnvironmentsStore } from "@/stores/environments.store";
+
+const DRIVING_MS = 4_000;
+
+function useRecent(at: number | null, ms: number): boolean {
+  const [expired, setExpired] = useState<number | null>(null);
+  useEffect(() => {
+    if (at === null) return;
+    const timer = setTimeout(() => setExpired(at), Math.max(0, at + ms - Date.now()));
+    return () => clearTimeout(timer);
+  }, [at, ms]);
+  return at !== null && expired !== at;
+}
 
 const remembered = new Map<string, { url: string; device: ViewportDevice }>();
 
@@ -18,7 +33,9 @@ function startingUrl(sessionId: string): string {
   const saved = remembered.get(sessionId)?.url;
   if (saved) return saved;
   const env = useEnvironmentsStore.getState().tasks[sessionId];
-  return (env && mainAddress(env)?.url) ?? "";
+  return (
+    (env && mainAddress(env)?.url) ?? useAgentBrowserStore.getState().activity[sessionId]?.url ?? ""
+  );
 }
 
 export interface BrowserOpenRequest {
@@ -48,6 +65,8 @@ export function AppTaskBrowser({
     error: null,
   }));
   const webview = useRef<WebviewHandle>(null);
+  const activity = useAgentBrowserStore((s) => s.activity[sessionId]);
+  const driving = useRecent(activity?.at ?? null, DRIVING_MS) && Boolean(activity);
 
   const remember = (url: string, nextDevice: ViewportDevice) =>
     remembered.set(sessionId, { url, device: nextDevice });
@@ -98,19 +117,74 @@ export function AppTaskBrowser({
           void navigator.clipboard.writeText(page.url);
           notifyCompact({ tone: "green", title: "Address copied" });
         },
+        onScreenshot: () =>
+          void window.api.browserScreenshot(sessionId).then((path) =>
+            path
+              ? notifyCompact({
+                  tone: "green",
+                  title: "Screenshot saved to Downloads",
+                  action: "Open",
+                  onAction: () => void window.api.openInFinder(path),
+                })
+              : notifyCompact({ tone: "red", title: "Nex couldn't take the screenshot" }),
+          ),
+        onHardReload: () => webview.current?.hardReload(),
+        onDevTools: () => webview.current?.devTools(),
+        onClearData: () =>
+          notify(
+            {
+              tone: "orange",
+              status: "Browser",
+              title: "Clear browsing data?",
+              body: "Signs you out of every site in Nex's browser and deletes its cookies and cache, for every task.",
+              actions: [
+                {
+                  label: "Clear",
+                  kind: "danger",
+                  onClick: () =>
+                    void window.api.clearBrowsingData().then(() => {
+                      webview.current?.reload();
+                      notifyCompact({ tone: "green", title: "Browsing data cleared" });
+                    }),
+                },
+              ],
+            },
+            { id: "clear-browsing-data" },
+          ),
       }}
-      overlay={
-        page.error && (
-          <BrowserError
-            url={page.error.url}
-            description={page.error.description}
-            onRetry={() => page.error && open(page.error.url)}
+      driving={driving}
+      banner={
+        driving && (
+          <ClaudeBrowsingBanner
+            status={activity.status}
+            onTakeOver={() => useAgentBrowserStore.getState().dismiss(sessionId)}
           />
         )
+      }
+      overlay={
+        <>
+          {page.error && (
+            <BrowserError
+              url={page.error.url}
+              description={page.error.description}
+              onRetry={() => page.error && open(page.error.url)}
+            />
+          )}
+          {activity?.point && device === "desktop" && (
+            <ClaudeCursor
+              visible={driving}
+              x={activity.point.x}
+              y={activity.point.y}
+              action={activity.status}
+              clickAt={activity.pointAt ?? 0}
+            />
+          )}
+        </>
       }
     >
       {startUrl ? (
         <BrowserWebview
+          sessionId={sessionId}
           ref={webview}
           src={startUrl}
           onPageChange={(next) => {

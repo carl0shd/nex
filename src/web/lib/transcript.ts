@@ -2,6 +2,7 @@ export interface ToolResult {
   text: string;
   isError: boolean;
   data: Record<string, unknown> | null;
+  images?: string[];
 }
 
 export interface ToolCall {
@@ -78,6 +79,16 @@ const COMMAND_NAME = /<command-name>\/?([^<]+)<\/command-name>/;
 const COMMAND_OUTPUT = /<local-command-std(?:out|err)>([\s\S]*?)<\/local-command-std(?:out|err)>/;
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 const COMMAND_ARGS = /<command-args>([^<]*)<\/command-args>/;
+
+function blockImages(content: unknown): string[] {
+  if (!Array.isArray(content)) return [];
+  return content
+    .filter((block: RawBlock) => block.type === "image" && block.source?.data)
+    .map(
+      (block: RawBlock) =>
+        `data:${block.source?.media_type ?? "image/png"};base64,${block.source?.data}`,
+    );
+}
 
 function blockText(content: unknown): string {
   if (typeof content === "string") return content;
@@ -232,7 +243,13 @@ export function buildConversation(entries: readonly unknown[]): ConversationItem
           results.length === 1 && entry.toolUseResult && typeof entry.toolUseResult === "object"
             ? (entry.toolUseResult as Record<string, unknown>)
             : null;
-        call.result = { text: blockText(block.content), isError: Boolean(block.is_error), data };
+        const images = blockImages(block.content);
+        call.result = {
+          text: blockText(block.content),
+          isError: Boolean(block.is_error),
+          data,
+          ...(images.length > 0 && { images }),
+        };
         call.endedAt = entry.timestamp;
       }
       if (results.length === 0) {

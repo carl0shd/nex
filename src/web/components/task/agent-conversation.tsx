@@ -346,7 +346,16 @@ function ToolBlock({
             {detail.kind === "web" && (
               <WebResults results={detail.results} onOpen={actions.onOpenUrl} />
             )}
-            {detail.kind === "image" && <ImagePreview src={detail.src} alt={display.target} />}
+            {detail.kind === "image" && (
+              <ImagePreview
+                src={detail.src}
+                alt={display.target}
+                onOpen={
+                  actions.onOpenImages &&
+                  (() => actions.onOpenImages?.([detail.src], 0, [display.target || undefined]))
+                }
+              />
+            )}
           </div>
         </Expand>
       )}
@@ -1032,7 +1041,7 @@ export function AgentConversation({
         style={{ maskImage: edgeMask(moreAbove, leftAt !== null) }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[18px] pt-4 pb-2.5 select-text [cursor:default]"
       >
-        <div ref={contentRef} className="mt-auto flex flex-col">
+        <div ref={contentRef} className="mx-auto mt-auto flex w-full max-w-(--chat-width) flex-col">
           {responses(items).map((group, groupIndex, groups) => {
             const rows = group.map((index) => (
               <Fragment key={items[index].id}>

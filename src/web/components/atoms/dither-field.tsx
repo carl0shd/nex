@@ -16,8 +16,6 @@ const BREATHE_STEP_MS = 400;
 export type DitherFamily = "green" | "violet";
 
 const SPARSE_COLUMN = 6;
-const columnX = (column: number) => COLUMN_START_PX + column * COLUMN_STEP_PX;
-const NONE_X = columnX(COLUMNS);
 
 const RAMP: Record<DitherFamily, { far: string; mid: string; near: string; edge: string }> = {
   green: {
@@ -76,15 +74,19 @@ function useBreathePhase() {
 export function DitherField({
   column,
   family,
+  step = COLUMN_STEP_PX,
   className,
 }: {
   column: number | null;
   family: DitherFamily;
+  step?: number;
   className?: string;
 }) {
+  const columnX = (index: number) => COLUMN_START_PX + index * step;
+  const NONE_X = columnX(COLUMNS);
   const front = useSweep(column === null ? NONE_X : columnX(column));
   const phase = useBreathePhase();
-  const leftmost = Math.max(Math.floor((front - COLUMN_START_PX) / COLUMN_STEP_PX), 0);
+  const leftmost = Math.max(Math.floor((front - COLUMN_START_PX) / step), 0);
   return (
     <div
       aria-hidden
@@ -98,6 +100,7 @@ export function DitherField({
         const x = columnX(index);
         const style = {
           "--x": `${x}px`,
+          "--step": `${step}px`,
           "--left": `${Math.max(x, front)}px`,
           "--px": `${px}px`,
           "--py": `${py}px`,
@@ -111,7 +114,7 @@ export function DitherField({
             />
             <span
               className="effort-dither-edge"
-              data-hidden={!shown || x - COLUMN_STEP_PX < front || undefined}
+              data-hidden={!shown || x - step < front || undefined}
               style={{
                 ...style,
                 color: RAMP[family].edge,

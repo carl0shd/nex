@@ -1,4 +1,5 @@
 import { sessionPlace } from "@native/chats/session-place";
+import { NEX_MCP_SERVER } from "@native/nex-mcp/server-name";
 import type { Project, Session } from "@native/db/types";
 
 export interface NexToolContext {
@@ -9,9 +10,15 @@ export interface NexToolContext {
   workspaceId: string;
 }
 
+export interface NexToolImage {
+  data: string;
+  mimeType: string;
+}
+
 export interface NexToolResult {
   text: string;
   isError?: boolean;
+  images?: NexToolImage[];
 }
 
 export type NexToolSchema = {
@@ -40,9 +47,10 @@ export type NexToolGroup =
   | "handoff"
   | "env"
   | "commands"
+  | "browser"
   | "agents";
 
-export const NEX_MCP_SERVER = "nex";
+export { NEX_MCP_SERVER };
 export const nexToolName = (name: string) => `mcp__${NEX_MCP_SERVER}__${name}`;
 
 const groups = new Map<NexToolGroup, readonly NexTool[]>();

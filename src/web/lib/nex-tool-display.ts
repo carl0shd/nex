@@ -42,6 +42,14 @@ function firstLine(value: string, max = 72): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 function shortPath(path: string, cwd: string): string {
   return cwd && path.startsWith(`${cwd}/`) ? path.slice(cwd.length + 1) : path;
 }
@@ -51,7 +59,15 @@ const row = (
   extra: Partial<NexRow> = {},
 ): NexRow => ({ verb, running, failed, ...extra });
 
-function rowFor(tool: string, input: Record<string, unknown>, cwd: string): NexRow | null {
+const quoted = (result: string | undefined, prefix: string) =>
+  result?.match(new RegExp(`^${prefix} "(.+?)"`))?.[1];
+
+function rowFor(
+  tool: string,
+  input: Record<string, unknown>,
+  cwd: string,
+  result?: string,
+): NexRow | null {
   switch (tool) {
     case "show": {
       const view = text(input.view) as NexView;
@@ -123,6 +139,61 @@ function rowFor(tool: string, input: Record<string, unknown>, cwd: string): NexR
         target: text(input.name),
         output: true,
       });
+    case "browser_open":
+      return row(["Opened", "Opening", "Open"], {
+        target: hostOf(text(input.url)),
+        aside: "in the browser",
+      });
+    case "browser_read":
+      return row(["Read", "Reading", "Read"], {
+        target: result?.split(" — ")[0] || "the page",
+        muted: true,
+      });
+    case "browser_html":
+      return row(["Read the page's HTML", "Reading the page's HTML", "Read the page's HTML"], {
+        target: text(input.selector) || undefined,
+        muted: true,
+      });
+    case "browser_eval":
+      return text(input.description)
+        ? row(["Checked", "Checking", "Check"], {
+            target: firstLine(text(input.description), 60),
+            aside: "on the page",
+            output: true,
+          })
+        : row(["Ran a script", "Running a script", "Run a script"], {
+            aside: "on the page",
+            output: true,
+          });
+    case "browser_click": {
+      const label = quoted(result, "Clicked");
+      return label
+        ? row(["Clicked", "Clicking", "Click"], { target: label })
+        : row(["Clicked on the page", "Clicking on the page", "Click on the page"]);
+    }
+    case "browser_type": {
+      const field = quoted(result, "Typed into");
+      return row(["Typed", "Typing", "Type"], {
+        target: firstLine(text(input.text), 48),
+        aside: field ? `in ${field}` : "on the page",
+      });
+    }
+    case "browser_key":
+      return row(["Pressed", "Pressing", "Press"], {
+        target: text(input.key),
+        aside: "on the page",
+      });
+    case "browser_scroll":
+      return row(["Scrolled the page", "Scrolling the page", "Scroll the page"], { muted: true });
+    case "browser_screenshot":
+      return row(["Took a screenshot", "Taking a screenshot", "Take a screenshot"], {
+        aside: "of the page",
+      });
+    case "browser_console":
+      return row(["Read the console", "Reading the console", "Read the console"], {
+        muted: true,
+        output: true,
+      });
     case "agents":
       return row(["Listed agents", "Listing agents", "List agents"], { muted: true });
     case "agent_run":
@@ -164,7 +235,7 @@ export const nexToolOf = (name: string): string | null =>
 
 export function describeNexTool(call: ToolCall, cwd: string): ToolDisplay | null {
   const tool = nexToolOf(call.name);
-  const nex = tool ? rowFor(tool, call.input, cwd) : null;
+  const nex = tool ? rowFor(tool, call.input, cwd, call.result?.text) : null;
   if (!nex) return null;
   const { result } = call;
   const base: ToolDisplay = {
@@ -200,6 +271,8 @@ export function describeNexTool(call: ToolCall, cwd: string): ToolDisplay | null
       metaTone: "red",
     };
   }
+  const image = tool === "browser_screenshot" ? result?.images?.[0] : undefined;
+  if (image) return { ...base, detail: { kind: "image", src: image }, openByDefault: true };
   return { ...base, detail: nex.output && result ? outputDetail(result.text) : undefined };
 }
 
