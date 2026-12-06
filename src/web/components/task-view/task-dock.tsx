@@ -71,11 +71,11 @@ export function TaskDock({
     label: tabLabel(value, diff, fileCount),
   }));
   return (
-    <aside className={cn("flex min-h-0 flex-col", className)}>
+    <aside className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <div
         className={cn(
-          "flex h-12 shrink-0 items-center gap-1.5 px-2.5",
-          expanded && "border-b border-line-soft",
+          "flex h-12 shrink-0 items-center gap-1.5 border-b px-2.5 transition-colors duration-200",
+          expanded ? "border-line-soft" : "border-transparent",
         )}
       >
         <Tabs value={tab} onChange={onTabChange} items={items} />

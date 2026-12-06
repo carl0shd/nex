@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { useShallow } from "zustand/react/shallow";
@@ -9,20 +9,17 @@ import { ResizeHandle } from "@/components/primitives/resize-handle";
 import { AppTaskAgent, type AgentHandle } from "@/components/task/app-task-agent";
 import { useEmptyClick } from "@/hooks/use-empty-click";
 import { AppTaskNotes } from "@/components/task/app-task-notes";
+import { AppQuickCommands } from "@/components/task/app-quick-commands";
 import { AppTaskShell } from "@/components/task/app-task-shell";
-import { QuickCommandChips } from "@/components/task/quick-command-chips";
 import { TaskCard } from "@/components/task/task-card";
 import { TaskHeader, type TaskStatus } from "@/components/task/task-header";
 import { TaskTabBar, type TaskView } from "@/components/task/task-tab-bar";
 import { stripCardMaxWidth } from "@/lib/agent-strip";
 import { prefillTerminal } from "@/lib/terminal-prefill";
-import { useAddProjectStore } from "@/stores/add-project.store";
+import { rememberCard } from "@/lib/view-morph";
 import { useWorktreeChanges } from "@/hooks/use-worktree-changes";
 import { useTaskCost } from "@/hooks/use-usage-summary";
 import { formatUsd } from "@/lib/usage";
-import { useBackgroundCommands } from "@/hooks/use-background-commands";
-import { useAgentTasks } from "@/hooks/use-agent-tasks";
-import { useTerminalRuntimes } from "@/hooks/use-terminal-runtimes";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 import { notifyCompact } from "@/lib/notify";
 import { useCloseTaskStore } from "@/stores/close-task.store";
@@ -78,17 +75,9 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   const setTaskWidth = useWorkspaceStore((s) => s.setTaskWidth);
   const { editor, terminal } = useOpenWithApps();
   const taskRef = useRef<HTMLElement>(null);
-  const runQuickCommand = useWorkspaceStore((s) => s.runQuickCommand);
   const addShell = useWorkspaceStore((s) => s.addShell);
   const setAgentRunning = useWorkspaceStore((s) => s.setAgentRunning);
-  const shells = useWorkspaceStore(
-    useShallow((s) =>
-      s.terminals.filter((item) => item.sessionId === sessionId && item.type === "shell"),
-    ),
-  );
-  const closeTerminal = useWorkspaceStore((s) => s.closeTerminal);
   const openEnvironmentLogs = useWorkspaceStore((s) => s.openEnvironmentLogs);
-  const editProject = useAddProjectStore((s) => s.edit);
   const showCloseTask = useCloseTaskStore((s) => s.show);
   const setTaskMinimized = useWorkspaceStore((s) => s.setTaskMinimized);
   const openFocus = useWorkspaceStore((s) => s.openFocus);
@@ -140,27 +129,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
     chat ? "" : (session?.worktreePath ?? ""),
     session?.baseBranch ?? "",
   );
-  const runtimes = useTerminalRuntimes();
-  const backgroundCommands = useBackgroundCommands(sessionId);
-  const agentTasks = useAgentTasks(sessionId);
-  const claudeCommands = useMemo(
-    () => [
-      ...backgroundCommands,
-      ...agentTasks
-        .filter((task) => task.background && task.status === "running")
-        .map((task) => ({
-          id: task.id,
-          command: "",
-          description: task.description || task.name,
-          startedAt: task.startedAt,
-          kind: task.kind,
-        })),
-    ],
-    [backgroundCommands, agentTasks],
-  );
-
   if (!session || !workspace) return null;
-  const quickCommands = chat ? [] : (project?.quickCommands ?? []);
 
   const openLogs = (service?: string) =>
     void openEnvironmentLogs(sessionId, service).then((id) => {
@@ -178,7 +147,11 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   return (
     <div
       className="relative flex h-full"
-      onPointerDownCapture={() => selectTask(sessionId)}
+      onPointerDownCapture={(event) => {
+        // Selecting re-centers the strip, which would slide a button away before its click lands.
+        if (event.target instanceof Element && event.target.closest("header button")) return;
+        selectTask(sessionId);
+      }}
       onClick={view === "agent" ? focusReplyOnEmptyClick : undefined}
     >
       <TaskCard
@@ -221,7 +194,10 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
                 }
               : undefined,
             onSaveAsAgent: chat ? () => fromChat(sessionId) : undefined,
-            onExpand: () => openFocus(sessionId),
+            onExpand: () => {
+              rememberCard(sessionId, taskRef.current);
+              openFocus(sessionId);
+            },
             onMinimize: () => setTaskMinimized(sessionId, true),
             onClose: () => showCloseTask(sessionId),
           }}
@@ -239,38 +215,11 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
           trailing={
             <>
               {!chat && <AppEnvButton sessionId={sessionId} onLogs={openLogs} />}
-              <QuickCommandChips
-                commands={quickCommands.map((command) => {
-                  const shell = shells.find((item) => item.name === command.name);
-                  const runtime = shell && runtimes[shell.id];
-                  return {
-                    name: command.name,
-                    command: command.command,
-                    running: Boolean(shell),
-                    port: runtime?.port,
-                    startedAt: runtime?.startedAt,
-                  };
-                })}
-                claudeCommands={claudeCommands}
-                onStopClaude={(id) => void window.api.stopAgentTask(sessionId, id)}
-                onOpenTerminal={(name) => {
-                  const shell = shells.find((item) => item.name === name);
-                  if (!shell) return;
-                  setShellFocus(shell.id);
+              <AppQuickCommands
+                sessionId={sessionId}
+                onShowShell={(id) => {
+                  setShellFocus(id);
                   setView("shell");
-                }}
-                onStop={(name) => {
-                  const shell = shells.find((item) => item.name === name);
-                  if (shell) void closeTerminal(shell.id);
-                }}
-                onEdit={project && !chat ? () => editProject(project.id) : undefined}
-                onRun={(name) => {
-                  const command = quickCommands.find((item) => item.name === name);
-                  if (!command) return;
-                  void runQuickCommand(sessionId, command).then((id) => {
-                    setShellFocus(id);
-                    setView("shell");
-                  });
                 }}
               />
             </>

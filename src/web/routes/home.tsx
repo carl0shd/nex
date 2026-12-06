@@ -21,10 +21,12 @@ import { groupByWorkspace } from "@/lib/agent-strip";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { greeting, homeScenePhase, scenePhase } from "@/lib/dither-scene";
 import { memoryBudget } from "@/lib/environments";
+import { nextRunText } from "@/lib/agent-form";
 import { usageStats, type HomeStatsData } from "@/lib/home-stats";
 import { sidebarEntries, stripSessions } from "@/lib/sidebar-model";
 import { statusCounts, taskStatusItems } from "@/lib/task-status";
 import { useEnvironmentsStore } from "@/stores/environments.store";
+import { useFocusMorphStore } from "@/stores/focus-morph.store";
 import { useNewTaskStore } from "@/stores/new-task.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
@@ -48,12 +50,14 @@ function Home(): React.JSX.Element {
   useFocusHotkey();
   const showNewTask = useNewTaskStore((s) => s.show);
   const focusedTaskId = useWorkspaceStore((s) => s.focusedTaskId);
+  const focusClosing = useFocusMorphStore((s) => s.closing);
   const openTask = useWorkspaceStore((s) => s.openTask);
   const reorderTasks = useWorkspaceStore((s) => s.reorderTasks);
   const showTasks = useWorkspaceStore((s) => s.showTasks);
   const showOverview = useWorkspaceStore((s) => s.showOverview);
   const homeView = useWorkspaceStore((s) => s.homeView);
   const workspaces = useWorkspaceStore((s) => s.workspaces);
+  const personalWorkspace = useWorkspaceStore((s) => s.personalWorkspace);
   const projects = useWorkspaceStore((s) => s.projects);
   const generalProjects = useWorkspaceStore((s) => s.generalProjects);
   const sessions = useWorkspaceStore((s) => s.sessions);
@@ -61,6 +65,7 @@ function Home(): React.JSX.Element {
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
   const requests = usePermissionStore((s) => s.requests);
   const savedAgents = useSavedAgentsStore((s) => s.agents);
+  const schedules = useSavedAgentsStore((s) => s.schedules);
   const envStatus = useEnvironmentsStore((s) => s.status);
   const environments = useEnvironmentsStore((s) => s.tasks);
   const envMemory = usePreferencesStore((s) => s.prefs.envMemory);
@@ -83,6 +88,7 @@ function Home(): React.JSX.Element {
     () =>
       sidebarEntries({
         workspaces,
+        personalWorkspace,
         projects,
         generalProjects,
         sessions,
@@ -90,7 +96,16 @@ function Home(): React.JSX.Element {
         savedAgents,
         asking,
       }),
-    [workspaces, projects, generalProjects, sessions, terminals, savedAgents, asking],
+    [
+      workspaces,
+      personalWorkspace,
+      projects,
+      generalProjects,
+      sessions,
+      terminals,
+      savedAgents,
+      asking,
+    ],
   );
   const statusItems = useMemo(
     () => taskStatusItems(entries, nowMs, asking),
@@ -132,13 +147,31 @@ function Home(): React.JSX.Element {
       phase={phase}
       focusRef={homeView === "overview" ? heroRef : undefined}
       quiet={homeView === "tasks"}
+      solidChrome={homeView === "tasks" && Boolean(focusedTaskId) && !focusClosing}
       fullWindow
     />
   );
 
   if (homeView === "overview") {
+    const kindCounts = (kind: "task" | "chat") =>
+      statusCounts(
+        taskStatusItems(
+          entries.filter((entry) => entry.kind === kind),
+          nowMs,
+          asking,
+        ),
+      );
+    const chatCounts = kindCounts("chat");
+    const nextRun = schedules
+      .filter((schedule) => schedule.enabled && schedule.nextRunAt)
+      .map((schedule) => schedule.nextRunAt as string)
+      .toSorted()[0];
     const stats: HomeStatsData = {
-      tasks: statusCounts(statusItems),
+      tasks: kindCounts("task"),
+      ...(chatCounts.working + chatCounts.waiting + chatCounts.idle > 0 && { chats: chatCounts }),
+      ...(savedAgents.length > 0 && {
+        agents: { count: savedAgents.length, next: nextRunText(nextRun ?? null, now) },
+      }),
       ...(showUsage ? usageStats(summary, now) : {}),
       ...(envStatus?.enabled && {
         environments: {
@@ -170,19 +203,11 @@ function Home(): React.JSX.Element {
     );
   }
 
-  if (focusedTaskId) {
-    return (
-      <main className="relative flex min-w-0 flex-1">
-        {backdrop}
-        <AppExpandedTask sessionId={focusedTaskId} />
-      </main>
-    );
-  }
-
+  const showStrip = !focusedTaskId || focusClosing;
   return (
     <main className="relative flex min-w-0 flex-1">
       {backdrop}
-      {open.length === 0 ? (
+      {!showStrip ? null : open.length === 0 ? (
         <TasksEmpty onNewTask={() => showNewTask()} onOverview={showOverview} />
       ) : (
         <AgentStrip
@@ -236,6 +261,7 @@ function Home(): React.JSX.Element {
           }
         />
       )}
+      {focusedTaskId && <AppExpandedTask sessionId={focusedTaskId} overlay={focusClosing} />}
     </main>
   );
 }

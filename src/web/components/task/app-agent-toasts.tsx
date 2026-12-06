@@ -27,11 +27,13 @@ const stoppedId = (sessionId: string) => `stopped:${sessionId}`;
 type ToastSession = ToastTask & { baseBranch: string; automatic: boolean };
 
 function taskOf(sessionId: string): ToastSession | null {
-  const { sessions, projects, generalProjects, workspaces } = useWorkspaceStore.getState();
+  const { sessions, projects, generalProjects, workspaces, personalWorkspace } =
+    useWorkspaceStore.getState();
   const session = shownSessions({ workspaces, projects, generalProjects, sessions }).find(
     (item) => item.id === sessionId,
   );
-  const place = session && sessionPlace(session, { workspaces, projects, generalProjects });
+  const place =
+    session && sessionPlace(session, { workspaces, personalWorkspace, projects, generalProjects });
   if (!session || !place) return null;
   return {
     title: session.title || session.name,
@@ -107,7 +109,7 @@ function showNeedsYou(request: PermissionRequest) {
 
 async function showDone(sessionId: string, event: Record<string, unknown>) {
   const task = taskOf(sessionId);
-  if (!task || task.automatic || !wants("notifyFinished")) return;
+  if (!task || !wants("notifyFinished")) return;
   const patch = task.chat
     ? ""
     : await window.api
@@ -115,11 +117,15 @@ async function showDone(sessionId: string, event: Record<string, unknown>) {
         .catch(() => "");
   if (viewing(sessionId)) return;
   const changes = changesSummary(parseWorktreePatch(patch));
-  announce(sessionId, `${task.title} is done`, changes || replySummary(event.result));
+  announce(
+    sessionId,
+    task.automatic ? `${task.title} ran` : `${task.title} is done`,
+    changes || replySummary(event.result),
+  );
   notify(
     {
       tone: "green",
-      status: "Done",
+      status: task.automatic ? "Automatic run" : "Done",
       meta: doneMeta(task, typeof event.duration_ms === "number" ? event.duration_ms : undefined),
       title: task.title,
       body: changes || replySummary(event.result) || undefined,

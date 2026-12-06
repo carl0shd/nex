@@ -11,11 +11,13 @@ export function HomeBackdrop({
   focusRef,
   fullWindow = false,
   quiet = false,
+  solidChrome = false,
 }: {
   phase: ScenePhase;
   focusRef?: RefObject<HTMLElement | null>;
   fullWindow?: boolean;
   quiet?: boolean;
+  solidChrome?: boolean;
 }) {
   const backdrop = useAppBackdrop();
   const treatment = quiet ? TASKS_SCENE_QUIET[phase] : "none";
@@ -38,7 +40,7 @@ export function HomeBackdrop({
   return createPortal(
     <>
       {scene}
-      <ChromeGlass />
+      <ChromeGlass solid={solidChrome} />
     </>,
     backdrop,
   );

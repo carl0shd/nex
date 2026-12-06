@@ -11,6 +11,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   motion: "system",
   homeScene: "time",
   taskGrouping: "none",
+  dockWidth: 600,
   notifyNeedsYou: true,
   notifyFinished: true,
   notifyErrors: true,

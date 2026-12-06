@@ -1,7 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { useHotkey, useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { useShallow } from "zustand/react/shallow";
-import { CodeXml, FolderOpen } from "lucide-react";
 import type { SessionFile } from "@native/chats/types";
 import type { Session } from "@native/db/types";
 import { AppTaskBrowser, type BrowserOpenRequest } from "@/components/browser/app-task-browser";
@@ -13,13 +19,16 @@ import { AppSessionStrip } from "@/components/session/app-session-strip";
 import { appShortName } from "@/components/settings/settings-values";
 import { AppTaskAgent, type AgentHandle } from "@/components/task/app-task-agent";
 import { AppTaskNotes } from "@/components/task/app-task-notes";
+import { AppQuickCommands } from "@/components/task/app-quick-commands";
 import { AppTaskShell } from "@/components/task/app-task-shell";
 import type { TaskStatus } from "@/components/task/task-header";
 import { DockChanges } from "@/components/task-view/dock-changes";
 import { ExpandedTaskView, TaskChat } from "@/components/task-view/expanded-task-view";
+import { useTaskCost } from "@/hooks/use-usage-summary";
+import { formatUsd } from "@/lib/usage";
 import { ChatMeta, TaskMeta, type ParentLink } from "@/components/task-view/session-meta";
 import { TaskDock } from "@/components/task-view/task-dock";
-import { TaskViewHeader, type HeaderAction } from "@/components/task-view/task-view-header";
+import { TaskViewHeader } from "@/components/task-view/task-view-header";
 import { OPEN_OVERLAY } from "@/components/task-view/use-focus-hotkey";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { useSessionFiles } from "@/hooks/use-session-files";
@@ -27,13 +36,17 @@ import { useWorktreeChanges } from "@/hooks/use-worktree-changes";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { dockFor, dockTab, dockTabsFor, type DockTab } from "@/lib/dock";
 import { notifyCompact } from "@/lib/notify";
-import { sessionPlace } from "@/lib/session-place";
+import { isAutomatic, sessionPlace } from "@/lib/session-place";
+import { growFromCard, shrinkToCard } from "@/lib/view-morph";
 import { prefillTerminal } from "@/lib/terminal-prefill";
 import { isTypingText } from "@/lib/typing";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { useCloseTaskStore } from "@/stores/close-task.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
+import { usePreferencesStore } from "@/stores/preferences.store";
+import { useAgentBrowserStore } from "@/stores/agent-browser.store";
+import { useFocusMorphStore } from "@/stores/focus-morph.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
 const STATUS: Record<"idle" | "running" | "waiting", TaskStatus> = {
@@ -150,17 +163,41 @@ function ExpandedSession({
     s.viewRequest?.sessionId === sessionId ? s.viewRequest : null,
   );
   const consumeReplyFocus = useWorkspaceStore((s) => s.consumeReplyFocus);
-  const closeFocus = useWorkspaceStore((s) => s.closeFocus);
+  const closeFocusNow = useWorkspaceStore((s) => s.closeFocus);
+  const cost = useTaskCost(sessionId);
+  const dockWidth = usePreferencesStore((s) => s.prefs.dockWidth);
+  const setPref = usePreferencesStore((s) => s.setPref);
+  const setClosing = useFocusMorphStore((s) => s.setClosing);
+  const closeFocus = () => {
+    setClosing(true);
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        shrinkToCard(sessionId, rootRef.current, () => {
+          closeFocusNow();
+          setClosing(false);
+        }),
+      ),
+    );
+  };
   const renameTask = useWorkspaceStore((s) => s.renameTask);
   const setTaskMinimized = useWorkspaceStore((s) => s.setTaskMinimized);
   const setAgentRunning = useWorkspaceStore((s) => s.setAgentRunning);
   const addShell = useWorkspaceStore((s) => s.addShell);
   const openEnvironmentLogs = useWorkspaceStore((s) => s.openEnvironmentLogs);
   const showCloseTask = useCloseTaskStore((s) => s.show);
-  const { editor } = useOpenWithApps();
+  const { editor, terminal } = useOpenWithApps();
   const agentRef = useRef<AgentHandle>(null);
   const [shellFocus, setShellFocus] = useState<string>();
   const [browserRequest, setBrowserRequest] = useState<BrowserOpenRequest | null>(null);
+  const agentOpen = useAgentBrowserStore((s) =>
+    s.openRequest?.sessionId === sessionId ? s.openRequest : null,
+  );
+  const handledAgentOpen = useRef(agentOpen?.request ?? 0);
+  useEffect(() => {
+    if (!agentOpen || agentOpen.request === handledAgentOpen.current) return;
+    handledAgentOpen.current = agentOpen.request;
+    setBrowserRequest((current) => ({ url: agentOpen.url, request: (current?.request ?? 0) + 1 }));
+  }, [agentOpen]);
   const tabs = dockTabsFor(session.kind).filter((tab) => agent || tab !== "shell");
   const activeTab = tabs.includes(dock.tab) ? dock.tab : (tabs[0] ?? dock.tab);
   const [browserMounted, setBrowserMounted] = useState(activeTab === "browser");
@@ -213,6 +250,7 @@ function ExpandedSession({
   const status: TaskStatus = asking ? "waiting" : STATUS[agent?.status ?? "idle"];
   const rootRef = useRef<HTMLElement>(null);
   useFocusEscape(rootRef, status === "idle", closeFocus);
+  useLayoutEffect(() => growFromCard(sessionId, rootRef.current), [sessionId]);
 
   if (!place.workspace) return null;
 
@@ -227,19 +265,7 @@ function ExpandedSession({
     showTab("browser");
   };
 
-  const primary: HeaderAction =
-    !chat && editor
-      ? {
-          label: `Open in ${appShortName(editor)}`,
-          icon: CodeXml,
-          onClick: () => openPath(session.worktreePath, editor),
-        }
-      : {
-          label: "Open in Finder",
-          icon: FolderOpen,
-          onClick: () => openPath(session.worktreePath),
-        };
-
+  const costLabel = cost === null ? undefined : formatUsd(cost);
   const meta: ReactNode = chat ? (
     <ChatMeta
       workspace={place.workspace}
@@ -250,12 +276,15 @@ function ExpandedSession({
           : null
       }
       parent={parent}
+      automatic={isAutomatic(session) ? (session.runLate ? "late" : "on-time") : undefined}
+      cost={costLabel}
     />
   ) : (
     <TaskMeta
       project={place.project?.name ?? place.workspace.name}
       branch={session.branch}
       base={session.baseBranch}
+      cost={costLabel}
     />
   );
 
@@ -278,13 +307,32 @@ function ExpandedSession({
       label={chat ? "Chat" : "Task"}
       dockOpen={dock.open}
       dockExpanded={dock.expanded}
+      dockWidth={dockWidth}
+      onDockWidthChange={(width) => setPref("dockWidth", width)}
       header={
         <TaskViewHeader
           title={session.title || session.name}
           status={status}
           meta={meta}
           kind={chat ? "chat" : "task"}
-          primary={primary}
+          chips={
+            <AppSessionStrip
+              sessionId={sessionId}
+              onOpenInPanel={openInPanel}
+              onLogs={() => openLogs()}
+              inline
+            />
+          }
+          tools={
+            <AppQuickCommands
+              size="md"
+              sessionId={sessionId}
+              onShowShell={(id) => {
+                setShellFocus(id);
+                showTab("shell");
+              }}
+            />
+          }
           dockOpen={dock.open}
           onToggleDock={() => setDock(sessionId, { open: !dock.open })}
           actions={{
@@ -292,17 +340,24 @@ function ExpandedSession({
             onRename: (title) => void renameTask(sessionId, title),
             onMinimize: () => setTaskMinimized(sessionId, true),
             onClose: () => showCloseTask(sessionId),
+            onOpenInFinder: () => openPath(session.worktreePath),
+            openInEditor:
+              !chat && editor
+                ? { app: appShortName(editor), run: () => openPath(session.worktreePath, editor) }
+                : undefined,
+            openInTerminal: terminal
+              ? { app: appShortName(terminal), run: () => openPath(session.worktreePath, terminal) }
+              : undefined,
+            onCopyBranch: session.branch
+              ? () => {
+                  void navigator.clipboard.writeText(session.branch);
+                  notifyCompact({ tone: "green", title: "Branch name copied" });
+                }
+              : undefined,
             onSaveAsAgent: chat
               ? () => useAgentDialogStore.getState().fromChat(sessionId)
               : undefined,
           }}
-        />
-      }
-      strip={
-        <AppSessionStrip
-          sessionId={sessionId}
-          onOpenInPanel={openInPanel}
-          onLogs={() => openLogs()}
         />
       }
       banner={
@@ -371,14 +426,6 @@ function ExpandedSession({
                     }
                   : undefined
               }
-              onCreatePullRequest={
-                agent && session.branch
-                  ? () =>
-                      send(
-                        `Commit what's left, push this branch and open a pull request${session.baseBranch ? ` against ${session.baseBranch}` : ""}.`,
-                      )
-                  : undefined
-              }
             />,
           )}
           {panel(
@@ -426,11 +473,17 @@ function ExpandedChat({ session }: { session: Session }) {
   return <ExpandedSession session={session} changes={NO_CHANGES} files={files} />;
 }
 
-export function AppExpandedTask({ sessionId }: { sessionId: string }) {
+export function AppExpandedTask({
+  sessionId,
+  overlay = false,
+}: {
+  sessionId: string;
+  overlay?: boolean;
+}) {
   const session = useWorkspaceStore((s) => s.sessions.find((item) => item.id === sessionId));
   if (!session) return null;
   return (
-    <div className="relative flex min-w-0 flex-1 px-3 pt-1 pb-3">
+    <div className={overlay ? "absolute inset-0 z-10 flex" : "relative flex min-w-0 flex-1"}>
       {session.kind === "chat" ? (
         <ExpandedChat key={sessionId} session={session} />
       ) : (

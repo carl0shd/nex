@@ -187,8 +187,10 @@ export function AppSessionStrip({
   sessionId,
   onOpenInPanel,
   onLogs,
+  inline = false,
 }: {
   sessionId: string;
+  inline?: boolean;
   onOpenInPanel: (url: string) => void;
   onLogs: () => void;
 }) {
@@ -248,7 +250,8 @@ export function AppSessionStrip({
       onManageConnectors={() => void window.api.openExternalUrl(CONNECTORS_URL)}
       onConnectorsOpen={connectors.load}
       needsAttention={needsAttention(connectors.servers)}
-      summary={stripSummary(cost, startedAt, now)}
+      summary={inline ? undefined : stripSummary(cost, startedAt, now)}
+      inline={inline}
     />
   );
 }

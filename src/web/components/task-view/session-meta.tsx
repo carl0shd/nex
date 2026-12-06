@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { GitBranch } from "lucide-react";
+import { Clock, GitBranch } from "lucide-react";
 import type { Workspace } from "@native/db/types";
 import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
+import type { AutomaticRun } from "@/components/task/task-header";
 import { workspaceMark } from "@/lib/workspace-mark";
 
 export interface ParentLink {
@@ -20,6 +21,18 @@ function Name({ children }: { children: string }) {
     <span title={children} className="min-w-0 truncate">
       {children}
     </span>
+  );
+}
+
+function CostMeta({ cost, noun }: { cost?: string; noun: string }) {
+  if (!cost) return null;
+  return (
+    <>
+      <Separator>·</Separator>
+      <span title={`Spent on this ${noun}`} className="shrink-0 tabular-nums">
+        {cost}
+      </span>
+    </>
   );
 }
 
@@ -54,10 +67,12 @@ export function TaskMeta({
   project,
   branch,
   base,
+  cost,
 }: {
   project: string;
   branch: string;
   base: string;
+  cost?: string;
 }) {
   return (
     <>
@@ -70,6 +85,7 @@ export function TaskMeta({
           {base && <span className="shrink-0">← {base}</span>}
         </>
       )}
+      <CostMeta cost={cost} noun="task" />
     </>
   );
 }
@@ -79,11 +95,15 @@ export function ChatMeta({
   project,
   agent,
   parent,
+  automatic,
+  cost,
 }: {
   workspace: Workspace;
   project: string | null;
   agent: { name: string; icon: string; color: string } | null;
   parent: ParentLink | null;
+  automatic?: AutomaticRun;
+  cost?: string;
 }) {
   return (
     <>
@@ -104,6 +124,17 @@ export function ChatMeta({
       )}
       <Separator>·</Separator>
       <span className="shrink-0">Chat</span>
+      {automatic && (
+        <span
+          title={automatic === "late" ? "Automatic run, late" : "Automatic run"}
+          className="flex shrink-0 items-center gap-1"
+        >
+          <Separator>·</Separator>
+          <Clock width={11} height={11} strokeWidth={2.25} />
+          {automatic === "late" && <span>late</span>}
+        </span>
+      )}
+      <CostMeta cost={cost} noun="chat" />
       {parent && <ParentMeta parent={parent} />}
     </>
   );

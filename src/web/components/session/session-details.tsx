@@ -55,7 +55,7 @@ function ChipPopover({
   open,
   onOpenChange,
   chip,
-  align = "start",
+  align = "end",
   children,
 }: {
   open: boolean;
@@ -226,6 +226,7 @@ export function TaskSessionStrip({
   onConnectorsOpen,
   needsAttention,
   summary,
+  inline = false,
 }: {
   leading?: ReactNode;
   environment?: ReactNode;
@@ -238,7 +239,8 @@ export function TaskSessionStrip({
   onManageConnectors: () => void;
   onConnectorsOpen: () => void;
   needsAttention: boolean;
-  summary: string;
+  summary?: string;
+  inline?: boolean;
 }) {
   const [open, setOpen] = useState<StripChip | null>(null);
   const props = (chip: StripChip) => ({
@@ -255,7 +257,7 @@ export function TaskSessionStrip({
   };
 
   return (
-    <SessionStrip summary={summary}>
+    <SessionStrip summary={summary} inline={inline}>
       {leading}
       {environment}
       {session && (

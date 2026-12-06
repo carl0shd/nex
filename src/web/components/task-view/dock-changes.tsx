@@ -1,6 +1,4 @@
 import { useState } from "react";
-import { GitPullRequest } from "lucide-react";
-import { Button } from "@/components/atoms/button";
 import { SegmentedControl } from "@/components/atoms/segmented-control";
 import { ChangedFileList } from "@/components/changes/changed-file-list";
 import type { ChangedFile, DiffLayout } from "@/components/changes/diff-file";
@@ -22,14 +20,12 @@ export function DockChanges({
   full,
   focusPath,
   onAsk,
-  onCreatePullRequest,
 }: {
   files: readonly ChangedFile[];
   base: string;
   full: boolean;
   focusPath: { path: string; request: number } | null;
   onAsk?: (question: string, lines: string, text?: string) => void;
-  onCreatePullRequest?: () => void;
 }) {
   const [layout, setLayout] = useState<DiffLayout>(
     () => usePreferencesStore.getState().prefs.diffView,
@@ -66,12 +62,6 @@ export function DockChanges({
         full ? "min-h-0 flex-1" : "max-h-[34%] shrink-0",
       )}
     />
-  );
-  const pullRequest = onCreatePullRequest && (
-    <Button size="xs" onClick={onCreatePullRequest}>
-      <GitPullRequest width={12} height={12} strokeWidth={2} />
-      Create PR
-    </Button>
   );
   const ask = label && (
     <SelectionAsk
@@ -113,7 +103,6 @@ export function DockChanges({
                 onChange={setLayout}
                 labels={LAYOUT_LABELS}
               />
-              {pullRequest}
             </span>
           </div>
           <DiffList
@@ -144,7 +133,6 @@ export function DockChanges({
       <div className="flex h-7 shrink-0 items-center gap-2 pl-1.5">
         <span className="text-xs text-ink-3 tabular-nums">{filesLabel(files.length)}</span>
         <DiffStat {...totals} className="text-2xs" />
-        <span className="ml-auto">{pullRequest}</span>
       </div>
       {list}
       {file && (
