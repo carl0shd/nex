@@ -19,12 +19,14 @@ const workspace: Workspace = {
   sortOrder: 0,
   archived: false,
   collapsed: false,
+  brain: null,
   createdAt: iso(60 * 24 * 30),
 };
 
 const project = (id: string, name: string, sortOrder: number): Project => ({
   id,
   workspaceId: workspace.id,
+  kind: "code",
   name,
   path: `/demo/${name}`,
   branchPrefix: "",
@@ -33,6 +35,7 @@ const project = (id: string, name: string, sortOrder: number): Project => ({
   setup: null,
   environment: null,
   quickCommands: [],
+  brain: null,
   sortOrder,
   createdAt: iso(60 * 24 * 30),
 });
@@ -71,6 +74,14 @@ const session = (
   envSlug: branch,
   envOff: false,
   minimized: false,
+  kind: "worktree",
+  parentId: null,
+  savedAgentId: null,
+  runTrigger: null,
+  runResult: null,
+  runLate: false,
+  archived: false,
+  archivedAt: null,
 });
 
 const sessions = [

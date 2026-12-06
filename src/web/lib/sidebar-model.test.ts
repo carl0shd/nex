@@ -20,6 +20,7 @@ const workspace = (overrides: Partial<Workspace>): Workspace => ({
   sortOrder: 0,
   archived: false,
   collapsed: false,
+  brain: null,
   createdAt: "",
   ...overrides,
 });
@@ -27,6 +28,7 @@ const workspace = (overrides: Partial<Workspace>): Workspace => ({
 const project = (overrides: Partial<Project>): Project => ({
   id: "p1",
   workspaceId: "w1",
+  kind: "code",
   name: "nex",
   path: "~/code/nex",
   branchPrefix: "feat/",
@@ -35,6 +37,7 @@ const project = (overrides: Partial<Project>): Project => ({
   setup: null,
   environment: null,
   quickCommands: [],
+  brain: null,
   sortOrder: 0,
   createdAt: "",
   ...overrides,
@@ -65,6 +68,14 @@ const session = (overrides: Partial<Session>): Session => ({
   envSlug: "",
   envOff: false,
   minimized: false,
+  kind: "worktree",
+  parentId: null,
+  savedAgentId: null,
+  runTrigger: null,
+  runResult: null,
+  runLate: false,
+  archived: false,
+  archivedAt: null,
   ...overrides,
 });
 

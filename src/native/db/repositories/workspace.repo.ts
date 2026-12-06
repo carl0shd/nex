@@ -11,6 +11,7 @@ interface WorkspaceRow {
   sort_order: number;
   archived: number;
   collapsed: number;
+  brain: string | null;
   created_at: string;
 }
 
@@ -24,6 +25,7 @@ function toWorkspace(row: WorkspaceRow): Workspace {
     sortOrder: row.sort_order,
     archived: row.archived === 1,
     collapsed: row.collapsed === 1,
+    brain: row.brain ?? null,
     createdAt: row.created_at,
   };
 }
@@ -93,6 +95,10 @@ export function update(id: string, input: UpdateWorkspaceInput): Workspace {
   if (input.collapsed !== undefined) {
     fields.push("collapsed = ?");
     values.push(input.collapsed ? 1 : 0);
+  }
+  if (input.brain !== undefined) {
+    fields.push("brain = ?");
+    values.push(input.brain);
   }
 
   if (fields.length === 0) return getById(id)!;

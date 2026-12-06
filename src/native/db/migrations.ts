@@ -185,6 +185,54 @@ const migrations: string[] = [
   `ALTER TABLE sessions ADD COLUMN env_off INTEGER NOT NULL DEFAULT 0;`,
   `ALTER TABLE sessions ADD COLUMN minimized INTEGER NOT NULL DEFAULT 0;`,
   `ALTER TABLE agent_accounts DROP COLUMN keychain_service;`,
+  `ALTER TABLE projects ADD COLUMN kind TEXT NOT NULL DEFAULT 'code' CHECK(kind IN ('code','general'));
+  ALTER TABLE projects ADD COLUMN brain TEXT;
+  ALTER TABLE workspaces ADD COLUMN brain TEXT;
+  CREATE UNIQUE INDEX idx_projects_general ON projects(workspace_id) WHERE kind = 'general';
+
+  CREATE TABLE saved_agents (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    icon TEXT NOT NULL DEFAULT 'bot',
+    color TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    effort TEXT NOT NULL DEFAULT '',
+    mode TEXT NOT NULL DEFAULT '',
+    mcp_servers TEXT,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    account_id TEXT REFERENCES agent_accounts(id) ON DELETE SET NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_saved_agents_workspace ON saved_agents(workspace_id);
+
+  CREATE TABLE agent_schedules (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL REFERENCES saved_agents(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('schedule','interval')),
+    rule TEXT NOT NULL,
+    prompt TEXT NOT NULL DEFAULT '',
+    next_run_at TEXT,
+    last_run_at TEXT,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX idx_agent_schedules_agent ON agent_schedules(agent_id);
+
+  ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'worktree' CHECK(kind IN ('worktree','folder','chat'));
+  ALTER TABLE sessions ADD COLUMN parent_id TEXT REFERENCES sessions(id) ON DELETE SET NULL;
+  ALTER TABLE sessions ADD COLUMN saved_agent_id TEXT REFERENCES saved_agents(id) ON DELETE SET NULL;
+  ALTER TABLE sessions ADD COLUMN run_trigger TEXT CHECK(run_trigger IN ('manual','schedule','interval'));
+  ALTER TABLE sessions ADD COLUMN run_result TEXT CHECK(run_result IN ('quiet','attention'));
+  ALTER TABLE sessions ADD COLUMN run_late INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE sessions ADD COLUMN archived_at TEXT;
+  UPDATE sessions SET kind = 'folder' WHERE branch = '';
+  CREATE INDEX idx_sessions_parent ON sessions(parent_id);
+  CREATE INDEX idx_sessions_saved_agent ON sessions(saved_agent_id);`,
 ];
 
 export function runMigrations(db: Database.Database): void {

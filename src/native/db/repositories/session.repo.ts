@@ -34,6 +34,14 @@ interface SessionRow {
   env_slug: string;
   env_off: number;
   minimized: number;
+  kind: string;
+  parent_id: string | null;
+  saved_agent_id: string | null;
+  run_trigger: string | null;
+  run_result: string | null;
+  run_late: number;
+  archived: number;
+  archived_at: string | null;
 }
 
 function parseLayout(value: string | null): PanelLayout | null {
@@ -71,19 +79,29 @@ function toSession(row: SessionRow): Session {
     envSlug: row.env_slug ?? "",
     envOff: row.env_off === 1,
     minimized: row.minimized === 1,
+    kind: (row.kind ?? "worktree") as Session["kind"],
+    parentId: row.parent_id ?? null,
+    savedAgentId: row.saved_agent_id ?? null,
+    runTrigger: (row.run_trigger ?? null) as Session["runTrigger"],
+    runResult: (row.run_result ?? null) as Session["runResult"],
+    runLate: row.run_late === 1,
+    archived: row.archived === 1,
+    archivedAt: row.archived_at ?? null,
   };
 }
 
 export function getAll(): Session[] {
   const rows = getDb()
-    .prepare("SELECT * FROM sessions ORDER BY sort_order ASC, created_at DESC")
+    .prepare("SELECT * FROM sessions WHERE archived = 0 ORDER BY sort_order ASC, created_at DESC")
     .all() as SessionRow[];
   return rows.map(toSession);
 }
 
 export function getByProject(projectId: string): Session[] {
   const rows = getDb()
-    .prepare("SELECT * FROM sessions WHERE project_id = ? ORDER BY sort_order ASC, created_at DESC")
+    .prepare(
+      "SELECT * FROM sessions WHERE project_id = ? AND archived = 0 ORDER BY sort_order ASC, created_at DESC",
+    )
     .all(projectId) as SessionRow[];
   return rows.map(toSession);
 }
@@ -109,7 +127,7 @@ export function getById(id: string): Session | null {
 export function getActive(): Session[] {
   const rows = getDb()
     .prepare(
-      "SELECT * FROM sessions WHERE status = 'active' ORDER BY sort_order ASC, last_opened DESC",
+      "SELECT * FROM sessions WHERE status = 'active' AND archived = 0 ORDER BY sort_order ASC, last_opened DESC",
     )
     .all() as SessionRow[];
   return rows.map(toSession);
@@ -123,11 +141,11 @@ export function create(input: CreateSessionInput): Session {
 
   const row = getDb()
     .prepare(
-      `INSERT INTO sessions (id, project_id, agent_id, account_id, name, title, branch, base_branch, worktree_path, notes_path, symlinks, sort_order, width, env_off)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+      `INSERT INTO sessions (id, project_id, agent_id, account_id, name, title, branch, base_branch, worktree_path, notes_path, symlinks, sort_order, width, env_off, kind, parent_id, saved_agent_id, run_trigger, run_late)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     )
     .get(
-      randomUUID(),
+      input.id ?? randomUUID(),
       input.projectId,
       input.agentId ?? null,
       input.accountId ?? null,
@@ -141,6 +159,11 @@ export function create(input: CreateSessionInput): Session {
       nextOrder,
       DEFAULT_SESSION_WIDTH,
       input.envOff ? 1 : 0,
+      input.kind ?? "worktree",
+      input.parentId ?? null,
+      input.savedAgentId ?? null,
+      input.runTrigger ?? null,
+      input.runLate ? 1 : 0,
     ) as SessionRow;
   return toSession(row);
 }
@@ -202,6 +225,18 @@ export function update(id: string, input: UpdateSessionInput): Session {
     fields.push("account_id = ?");
     values.push(input.accountId);
   }
+  if (input.branch !== undefined) {
+    fields.push("branch = ?");
+    values.push(input.branch);
+  }
+  if (input.runResult !== undefined) {
+    fields.push("run_result = ?");
+    values.push(input.runResult);
+  }
+  if (input.savedAgentId !== undefined) {
+    fields.push("saved_agent_id = ?");
+    values.push(input.savedAgentId);
+  }
 
   if (fields.length === 0) {
     const row = getDb().prepare("SELECT * FROM sessions WHERE id = ?").get(id) as SessionRow;
@@ -223,6 +258,40 @@ export function setEnvOff(id: string, off: boolean): void {
   getDb()
     .prepare("UPDATE sessions SET env_off = ? WHERE id = ?")
     .run(off ? 1 : 0, id);
+}
+
+export function getArchived(): Session[] {
+  const rows = getDb()
+    .prepare("SELECT * FROM sessions WHERE archived = 1 ORDER BY archived_at DESC")
+    .all() as SessionRow[];
+  return rows.map(toSession);
+}
+
+function setArchived(id: string, archived: boolean): Session {
+  const row = getDb()
+    .prepare(
+      `UPDATE sessions SET archived = ?, archived_at = ${archived ? "datetime('now')" : "NULL"} WHERE id = ? RETURNING *`,
+    )
+    .get(archived ? 1 : 0, id) as SessionRow | undefined;
+  if (!row) throw new Error(`Session not found: ${id}`);
+  return toSession(row);
+}
+
+export const archive = (id: string): Session => setArchived(id, true);
+export const restore = (id: string): Session => setArchived(id, false);
+
+export function getChildren(parentId: string): Session[] {
+  const rows = getDb()
+    .prepare("SELECT * FROM sessions WHERE parent_id = ? AND archived = 0 ORDER BY created_at ASC")
+    .all(parentId) as SessionRow[];
+  return rows.map(toSession);
+}
+
+export function getBySavedAgent(savedAgentId: string): Session[] {
+  const rows = getDb()
+    .prepare("SELECT * FROM sessions WHERE saved_agent_id = ? ORDER BY created_at DESC")
+    .all(savedAgentId) as SessionRow[];
+  return rows.map(toSession);
 }
 
 export function remove(id: string): void {

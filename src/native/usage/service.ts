@@ -209,7 +209,9 @@ interface SessionContext {
 function sessionContext(): SessionContext {
   const projects = new Map(projectRepo.getAll().map((project) => [project.id, project]));
   const workspaces = new Map(workspaceRepo.getAll().map((workspace) => [workspace.id, workspace]));
-  const sessions = new Map(sessionRepo.getAll().map((session) => [session.id, session]));
+  const sessions = new Map(
+    [...sessionRepo.getAll(), ...sessionRepo.getArchived()].map((session) => [session.id, session]),
+  );
 
   const sessionIdOf = new Map<string, string>();
   for (const terminal of terminalRepo.getAll()) {

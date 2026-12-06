@@ -7,6 +7,7 @@ export interface Workspace {
   sortOrder: number;
   archived: boolean;
   collapsed: boolean;
+  brain: string | null;
   createdAt: string;
 }
 
@@ -25,6 +26,7 @@ export interface UpdateWorkspaceInput {
   sortOrder?: number;
   archived?: boolean;
   collapsed?: boolean;
+  brain?: string | null;
 }
 
 export interface ProjectSetup {
@@ -91,9 +93,12 @@ export interface ProjectEnvironment {
   warnings: string[];
 }
 
+export type ProjectKind = "code" | "general";
+
 export interface Project {
   id: string;
   workspaceId: string;
+  kind: ProjectKind;
   name: string;
   path: string;
   branchPrefix: string;
@@ -102,6 +107,7 @@ export interface Project {
   setup: ProjectSetup | null;
   environment: ProjectEnvironment | null;
   quickCommands: QuickCommand[];
+  brain: string | null;
   sortOrder: number;
   createdAt: string;
 }
@@ -132,6 +138,7 @@ export interface UpdateProjectInput {
   setup?: ProjectSetup | null;
   environment?: ProjectEnvironment | null;
   quickCommands?: QuickCommand[];
+  brain?: string | null;
   sortOrder?: number;
 }
 
@@ -196,6 +203,9 @@ export interface UpdateAgentAccountInput {
 }
 
 export type SessionStatus = "active" | "done" | "pr";
+export type SessionKind = "worktree" | "folder" | "chat";
+export type RunTrigger = "manual" | "schedule" | "interval";
+export type RunResult = "quiet" | "attention";
 
 export type PanelLayout = Record<string, number>;
 
@@ -224,9 +234,19 @@ export interface Session {
   envSlug: string;
   envOff: boolean;
   minimized: boolean;
+  kind: SessionKind;
+  parentId: string | null;
+  savedAgentId: string | null;
+  runTrigger: RunTrigger | null;
+  runResult: RunResult | null;
+  runLate: boolean;
+  archived: boolean;
+  archivedAt: string | null;
 }
 
 export interface CreateSessionInput {
+  id?: string;
+  kind?: SessionKind;
   projectId: string;
   agentId?: string;
   accountId?: string;
@@ -238,6 +258,10 @@ export interface CreateSessionInput {
   notesPath?: string;
   symlinks?: string[];
   envOff?: boolean;
+  parentId?: string;
+  savedAgentId?: string;
+  runTrigger?: RunTrigger;
+  runLate?: boolean;
 }
 
 export interface UpdateSessionInput {
@@ -252,6 +276,9 @@ export interface UpdateSessionInput {
   horizontalLayout?: PanelLayout | null;
   width?: number;
   minimized?: boolean;
+  branch?: string;
+  runResult?: RunResult | null;
+  savedAgentId?: string | null;
 }
 
 export interface StartWorkInput {
@@ -265,6 +292,21 @@ export interface StartWorkInput {
   agentSettings?: { model: string; effort: string; mode: string };
   environment?: boolean;
   resumeClaudeSession?: { id: string; title: string; updatedAt: number; path: string };
+}
+
+export interface StartChatInput {
+  workspaceId: string;
+  projectId?: string;
+  title?: string;
+  agentId?: string;
+  accountId?: string;
+  prompt?: string;
+  agentSettings?: { model: string; effort: string; mode: string };
+  savedAgentId?: string;
+  parentId?: string;
+  runTrigger?: RunTrigger;
+  runLate?: boolean;
+  resumeClaudeSession?: StartWorkInput["resumeClaudeSession"];
 }
 
 export interface CloneAgentAccountInput {
@@ -353,4 +395,82 @@ export interface Preferences {
   envRunAtMost: string;
   envPauseAfter: string;
   envStartOnCreate: boolean;
+  keepInMenuBar: boolean;
+  openAtLogin: boolean;
+}
+
+export interface SavedAgent {
+  id: string;
+  workspaceId: string;
+  name: string;
+  icon: string;
+  color: string;
+  instructions: string;
+  model: string;
+  effort: string;
+  mode: string;
+  mcpServers: string[] | null;
+  projectId: string | null;
+  accountId: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SavedAgentFields = Pick<
+  SavedAgent,
+  | "name"
+  | "icon"
+  | "color"
+  | "instructions"
+  | "model"
+  | "effort"
+  | "mode"
+  | "mcpServers"
+  | "projectId"
+  | "accountId"
+>;
+export type CreateSavedAgentInput = {
+  workspaceId: string;
+  name: string;
+} & Partial<SavedAgentFields>;
+export type UpdateSavedAgentInput = Partial<SavedAgentFields> & { sortOrder?: number };
+export type AgentDraft = Partial<SavedAgentFields> & {
+  workspaceId?: string;
+  schedules?: AgentScheduleInput[];
+};
+
+export type ScheduleRule =
+  | { type: "weekly"; weekdays: number[]; time: string }
+  | { type: "every"; minutes: number };
+
+export interface AgentSchedule {
+  id: string;
+  agentId: string;
+  kind: "schedule" | "interval";
+  rule: ScheduleRule;
+  prompt: string;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  enabled: boolean;
+}
+
+export type AgentScheduleInput = Pick<AgentSchedule, "kind" | "rule" | "prompt" | "enabled"> & {
+  id?: string;
+};
+
+export interface RunSavedAgentInput {
+  agentId: string;
+  message: string;
+  projectId?: string | null;
+  parentId?: string;
+  trigger?: RunTrigger;
+  late?: boolean;
+}
+
+export interface MemorySettings {
+  enabled: boolean;
+  personal: string | null;
+  version: string | null;
+  ownMemory: boolean;
 }
