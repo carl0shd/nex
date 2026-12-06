@@ -1,7 +1,7 @@
 import { app, dialog } from "electron";
 import { join } from "path";
 import { electronApp, optimizer } from "@electron-toolkit/utils";
-import { createMainWindow, getMainWindow, setQuitting } from "./app-window";
+import { activateMainWindow, createMainWindow, setQuitting } from "./app-window";
 import { createApplicationMenu } from "./menu";
 import { registerIPCHandlers } from "@native/ipc/handlers";
 import { startServices } from "@native/main/services";
@@ -55,14 +55,7 @@ app.whenReady().then(() => {
   setImmediate(() => scanAllTranscripts());
   setTimeout(refreshAgentModels, MODELS_REFRESH_DELAY_MS);
 
-  app.on("activate", () => {
-    const win = getMainWindow();
-    if (win) {
-      win.show();
-    } else {
-      createMainWindow();
-    }
-  });
+  app.on("activate", activateMainWindow);
 });
 
 let quitConfirmed = false;

@@ -1,4 +1,4 @@
-import { BrowserWindow, screen, shell } from "electron";
+import { BrowserWindow, app, screen, shell } from "electron";
 import { join } from "path";
 import { is } from "@electron-toolkit/utils";
 import * as settings from "@native/db/repositories/settings.repo";
@@ -15,6 +15,21 @@ interface WindowState {
 let mainWindow: BrowserWindow | null = null;
 let quitting = false;
 let pendingMaximize = false;
+let launchHidden = false;
+const visibilityListeners = new Set<() => void>();
+
+export function setLaunchHidden(hidden: boolean): void {
+  launchHidden = hidden;
+}
+
+export function onMainWindowVisibility(listener: () => void): () => void {
+  visibilityListeners.add(listener);
+  return () => visibilityListeners.delete(listener);
+}
+
+const notifyVisibility = () => {
+  for (const listener of visibilityListeners) listener();
+};
 
 export function setQuitting(value: boolean): void {
   quitting = value;
@@ -45,7 +60,10 @@ export function createMainWindow(): BrowserWindow {
 
   mainWindow.on("closed", () => {
     mainWindow = null;
+    notifyVisibility();
   });
+  mainWindow.on("show", notifyVisibility);
+  mainWindow.on("hide", notifyVisibility);
 
   mainWindow.on("enter-full-screen", () => {
     mainWindow?.webContents.send(IPC.FULLSCREEN_CHANGE, true);
@@ -109,11 +127,32 @@ export function createMainWindow(): BrowserWindow {
 
 export function showMainWindow(): void {
   if (!mainWindow) return;
+  if (launchHidden) {
+    launchHidden = false;
+    return;
+  }
   if (pendingMaximize) {
     mainWindow.maximize();
     pendingMaximize = false;
   }
   mainWindow.show();
+}
+
+export function openMainWindow(): void {
+  launchHidden = false;
+  if (!mainWindow) {
+    createMainWindow();
+    return;
+  }
+  void app.dock?.show();
+  showMainWindow();
+  mainWindow.focus();
+  app.focus({ steal: true });
+}
+
+// macOS also sends activate while launching, so a hidden launch ignores it until the first show request.
+export function activateMainWindow(): void {
+  if (!launchHidden) openMainWindow();
 }
 
 export function getMainWindow(): BrowserWindow | null {
