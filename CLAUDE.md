@@ -28,7 +28,12 @@ src/
 │   │   ├── index.ts           # App lifecycle, menu, IPC, DB init
 │   │   ├── app-window.ts      # Window creation and management
 │   │   ├── fix-env.ts         # Restores the login shell PATH in packaged builds
+│   │   ├── services.ts        # Spawn sources and the init of MCP, memory, agents, background
 │   │   └── menu.ts            # Native app menu
+│   ├── chats/                 # Chats: start, archive, folders, session push to the renderer
+│   ├── saved-agents/          # Saved agents: run, schedules, drafts, their spawn note
+│   ├── memory/                # Memory (types and the entry points Settings and ⌘K call)
+│   ├── nex-mcp/               # Nex tools Claude calls (registry) and the commands they send
 │   ├── preload/
 │   │   ├── index.ts           # Context bridge (typed API surface)
 │   │   └── index.d.ts         # Preload types (NexAPI interface)
@@ -44,6 +49,8 @@ src/
 │           ├── project.repo.ts
 │           ├── worktree.repo.ts
 │           ├── task.repo.ts
+│           ├── saved-agent.repo.ts
+│           ├── agent-schedule.repo.ts
 │           └── settings.repo.ts  # Key-value settings (window state, preferences)
 │
 ├── web/                       # React / UI (renderer process)
@@ -119,7 +126,23 @@ pnpm changeset        # add a changeset (Claude writes them by hand, see Release
 - **Settings** use a key-value table (`settings.repo.ts`) for app preferences, window state, etc.
 - **Migrations** are incremental in `native/db/migrations.ts` using `PRAGMA user_version`. Each entry in the `migrations` array is a new version. Never modify existing migrations — always append a new one.
 - **Zustand stores** in `web/stores/` cache DB data in the renderer. Hydrated on app mount via `useAppData` hook.
+- **Sessions have a kind:** `worktree` (a task with its branch), `folder` (a task in a plain folder) or
+  `chat`. A chat's `projectId` is the project it is about, or the workspace's hidden `general` project
+  for "No project"; `workspace.store.ts` `load()` splits that one into `generalProjects`, so every list
+  reads `projects` and never sees it. Session → workspace and project goes through `lib/session-place.ts`.
+- **Main pushes sessions:** anything main creates or changes calls `publishSession` (`chats/session-events.ts`,
+  `SESSION_CHANGED`), and the store upserts it by id.
 - Data flow: `Component → window.api.* → IPC → Repository → SQLite → response → Zustand set()`
+
+### Chats
+
+A chat is a session with `kind = "chat"` and no worktree (`native/chats/`). `startChat` makes its folder
+`<nexDir>/chats/<project or workspace id>/<session id>/` and its notes `<nexDir>/notes/<session id>.md`,
+then starts the agent there like a task, with no environment, setup or quick commands. A chat about a
+project gets the project with `--add-dir` (and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`).
+Closing a chat archives it (`sessions.archived`): the folder and transcript stay, and `getAll()` leaves
+it out. ⌘N opens the new dialog for a chat. Saved agents (`saved_agents`, `agent_schedules`) start
+chats through `saved-agents/run.ts`.
 
 ### Window
 
@@ -370,8 +393,16 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   task's worktree folder and the agent starts with `--resume`.
 - **No AI credit in git or GitHub:** every agent starts with `agentFlagSettings` (`agents/attribution.ts`) in
   `--settings` (empty `attribution`, `includeCoAuthoredBy: false` and a `PreToolUse` hook that blocks a Bash
-  command crediting Claude) and `NO_ATTRIBUTION_RULE` in `--append-system-prompt`; `apply_flag_settings` resends
-  the same settings when ultracode toggles.
+  command crediting Claude) and `NO_ATTRIBUTION_RULE` first in `--append-system-prompt`; `apply_flag_settings`
+  resends the same settings, built from the running plan, when ultracode toggles.
+- **Spawn plan** (`agents/spawn-plan.ts`): every start collects the registered sources in `NOTE_ORDER`
+  (`nex`, `chat`, `nex-tools`, `environment`, `memory`, `agent`) into one note, env (null deletes), PATH
+  dirs, MCP servers (`<nexDir>/run/mcp-<session>.json`), allow rules, settings, `--add-dir` and
+  `--plugin-dir`. Its `signature` restarts the agent between turns when it changes, so sources must be
+  deterministic and notes hold only facts fixed at creation (`agents/nex-note.ts`); a source registered
+  later calls `refreshAllAgentSpawns()`. `mcp__<server>__*` allow rules are also answered in `handleControl`.
+- **Turn and stop events:** `onAgentTurnEnd` fires on each `result` line with its answer; `onAgentStopped`
+  on an interrupt or a close (`closeAgent`), never on a restart.
 - Never drive the agent through a pty or by simulating keys.
 
 ### Environments
@@ -441,8 +472,8 @@ filled from the image and traefik all behave as in compose.
 - **Logs in Shell** run `DOCKER_HOST=… docker compose -p nex-<task> logs --follow`. The failed and down banners' View log opens `EnvLogPanel` under the banner instead: the same per-service output Fix with Claude sends (`taskEnvironmentFailureLog`, up to 300 lines), falling back to the saved `compose up` output (`upLogPath`, removed once `up` succeeds and on `down`); a down service can also follow its logs in Shell.
 - **Claude's docker** points at Colima: the agent starts with `DOCKER_HOST` set (and `DOCKER_CONTEXT` dropped) while its task has an environment, so the note's commands are plain `docker compose -p …`.
 - **Claude knows its environment:** `agentEnvironmentNote` lists each service with its task address and
-  container and how to `exec` and read logs with the compose command; it goes in through
-  `--append-system-prompt` on the next agent start.
+  container and how to `exec` and read logs with the compose command; the `environment` spawn source puts it
+  in `--append-system-prompt` on the next agent start. Chats never start an environment.
 - **Uninstall** runs `down` on every Nex project, deletes the `nex` Colima profile (Colima and Docker stay
   installed) and removes `/etc/resolver/nex` plus what Apple container's setup left (`containerization.*`
   resolvers, the `pf` anchor and its LaunchDaemon) in one admin prompt. Repair writes the resolver and
