@@ -78,7 +78,10 @@ const envControl: NexTool = {
     if (blocked && blocked.isError) return blocked;
     const { sessionId } = context;
     const action = stringArg(input, "action");
+    const current = stateOf(sessionId);
+    const idle = !current || current.status === "none" || current.status === "paused";
     if (action === "pause") {
+      if (idle) return { text: "The environment isn't running." };
       await pauseTaskEnvironment(sessionId);
       return { text: "Paused the environment." };
     }
@@ -89,7 +92,6 @@ const envControl: NexTool = {
         text: `${action === "start" ? "Starting" : "Resuming"} the environment.\n${envStatusText(state)}`,
       };
     }
-    const current = stateOf(sessionId);
     if (!current || current.status === "none") {
       return { text: "The environment isn't running. env_control start starts it.", isError: true };
     }

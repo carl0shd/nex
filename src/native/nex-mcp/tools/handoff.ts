@@ -1,7 +1,7 @@
 import * as projectRepo from "@native/db/repositories/project.repo";
 import type { Project } from "@native/db/types";
 import { requestPermission } from "@native/agents/permissions";
-import { chatToTask } from "@native/chats/handoff";
+import { HANDOFF_TITLE, chatToTask } from "@native/chats/handoff";
 import { sameName, stringArg } from "@native/nex-mcp/args";
 import { nexToolName, type NexTool, type NexToolContext } from "@native/nex-mcp/registry";
 import { cleanTitle } from "@native/nex-mcp/tool-text";
@@ -36,7 +36,7 @@ const handoff: NexTool = {
   handler: async (input, context) => {
     const project = pickProject(context, stringArg(input, "project"));
     if (typeof project === "string") return { text: project, isError: true };
-    const title = cleanTitle(stringArg(input, "title")) || context.session.title;
+    const title = cleanTitle(stringArg(input, "title")) || context.session.title || HANDOFF_TITLE;
     const message = stringArg(input, "message");
     const answer = await requestPermission({
       sessionId: context.sessionId,
@@ -49,7 +49,7 @@ const handoff: NexTool = {
       return { text: `The user denied the handoff${said}.`, isError: true };
     }
     const task = await chatToTask(context.sessionId, {
-      title: title || undefined,
+      title,
       projectId: project.id,
       message: message || undefined,
     });

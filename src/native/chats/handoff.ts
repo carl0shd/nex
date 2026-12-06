@@ -13,7 +13,7 @@ import { startWork } from "@native/git/start-work";
 import { sendNexCommand } from "@native/nex-mcp/broadcast";
 import { cleanTitle, handoffSlug, nameCandidates } from "@native/nex-mcp/tool-text";
 
-const FALLBACK_TITLE = "Task from chat";
+export const HANDOFF_TITLE = "Task from chat";
 
 async function nameTaken(project: Project, name: string, git: boolean): Promise<boolean> {
   if (sessionRepo.getByName(name, project.id)) return true;
@@ -59,7 +59,7 @@ export async function chatToTask(
   if (!place) throw new Error("This chat no longer exists");
   const { session: chat, workspaceId, codeProject } = place;
   const project = targetProject(chat, workspaceId, input.projectId ?? codeProject?.id);
-  const title = cleanTitle(input.title ?? "") || chat.title || FALLBACK_TITLE;
+  const title = cleanTitle(input.title ?? "") || chat.title || HANDOFF_TITLE;
 
   const task = await startWork({
     projectId: project.id,
