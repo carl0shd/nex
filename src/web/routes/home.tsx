@@ -188,7 +188,6 @@ function Home(): React.JSX.Element {
           phase={phase ?? scenePhase(hour)}
           greeting={greeting(hour)}
           backdrop={false}
-          plain={!phase}
           contentRef={heroRef}
           stats={
             <HomeStats

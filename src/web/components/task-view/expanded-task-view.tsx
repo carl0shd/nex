@@ -51,7 +51,7 @@ export function ExpandedTaskView({
       aria-label={label}
       style={style}
       className={cn(
-        "relative flex min-w-0 flex-1 flex-col overflow-hidden bg-surface outline-none",
+        "relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-[12px] bg-surface outline-none",
         className,
       )}
     >

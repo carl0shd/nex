@@ -22,10 +22,7 @@ export function Tabs<T extends string>({
     <div
       ref={containerRef}
       role="tablist"
-      className={cn(
-        "relative flex shrink-0 gap-0.5 rounded-full bg-elevated p-0.5 shadow-track",
-        className,
-      )}
+      className={cn("relative flex shrink-0 gap-0.5 rounded-full bg-track p-0.5", className)}
     >
       <span
         ref={thumbRef}

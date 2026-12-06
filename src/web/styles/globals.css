@@ -19,13 +19,13 @@
 
 /* Nex — every value is taken from the Nex 2 wireframes; `.dark` is the wireframe palette. */
 :root {
-  --page: #f5f4f2;
-  --canvas: #f0efec;
-  --surface: #fdfdfc;
+  --page: #faf9f7;
+  --canvas: #f3f2ef;
+  --surface: #ffffff;
   --surface-raised: #ffffff;
   --elevated: #ffffff;
-  --inset: #efeeeb;
-  --backdrop: #e6e5e0;
+  --inset: #f3f2ef;
+  --backdrop: #ebeae6;
   --hover: rgb(29 29 29 / 5%);
   --hover-2: rgb(29 29 29 / 8%);
   --field: rgb(29 29 29 / 4%);
@@ -47,18 +47,18 @@
   --stripe: rgb(29 29 29 / 4%);
   --stripe-bg: var(--page);
 
-  --scene-dawn-0: #1f1527;
-  --scene-dawn-1: #94506a;
-  --scene-dawn-2: #ffe1c4;
-  --scene-day-0: #163591;
-  --scene-day-1: #2d5ee4;
-  --scene-day-2: #f2f6ff;
-  --scene-dusk-0: #200e08;
-  --scene-dusk-1: #a23f18;
-  --scene-dusk-2: #ffd7a0;
-  --scene-night-0: #0a0d22;
-  --scene-night-1: #29316c;
-  --scene-night-2: #dfe3ff;
+  --scene-dawn-0: #f6f1f1;
+  --scene-dawn-1: #ecc6cf;
+  --scene-dawn-2: #b8577a;
+  --scene-day-0: #f2f5fb;
+  --scene-day-1: #c5d5f5;
+  --scene-day-2: #3c66d8;
+  --scene-dusk-0: #f7f0e9;
+  --scene-dusk-1: #f1c6a3;
+  --scene-dusk-2: #c8582b;
+  --scene-night-0: #f0f1f7;
+  --scene-night-1: #c7cbe8;
+  --scene-night-2: #3b4290;
 
   --accent: #33843f;
   --accent-hover: #2d7537;
@@ -84,6 +84,8 @@
   --claude: #d97757;
   --claude-tile: #f6e7e0;
   --control-off: #e3e2de;
+  --track: rgb(29 29 29 / 6%);
+  --chrome-edge: color-mix(in srgb, var(--ink) 12%, var(--page));
   --island: rgb(255 255 255 / 84%);
   --line-tree: rgb(29 29 29 / 9%);
   --ring-waiting: rgb(181 125 28 / 28%);
@@ -96,10 +98,10 @@
   --shadow-task-waiting: 0 0 0 1px var(--ring-waiting), 0 18px 40px -12px rgb(0 0 0 / 18%);
   --shadow-island: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 8%);
   --glass: rgb(255 255 255 / 92%);
-  --page-glass: rgb(245 244 242 / 80%);
+  --page-glass: rgb(250 249 247 / 80%);
   --surface-glass: rgb(255 255 255 / 80%);
   --surface-glass-hover: rgb(255 255 255 / 84%);
-  --card-glass: rgb(253 253 252 / 92%);
+  --card-glass: rgb(255 255 255 / 92%);
   --ring-idle: rgb(29 29 29 / 20%);
   --knob: #fdfdfc;
 
@@ -129,6 +131,19 @@
 }
 
 .dark {
+  --scene-dawn-0: #1f1527;
+  --scene-dawn-1: #94506a;
+  --scene-dawn-2: #ffe1c4;
+  --scene-day-0: #163591;
+  --scene-day-1: #2d5ee4;
+  --scene-day-2: #f2f6ff;
+  --scene-dusk-0: #200e08;
+  --scene-dusk-1: #a23f18;
+  --scene-dusk-2: #ffd7a0;
+  --scene-night-0: #0a0d22;
+  --scene-night-1: #29316c;
+  --scene-night-2: #dfe3ff;
+
   --page: #0e0e0f;
   --canvas: #111112;
   --surface: #141415;
@@ -179,6 +194,8 @@
   --claude: #d97757;
   --claude-tile: #2a211d;
   --control-off: #262628;
+  --track: #1e1e20;
+  --chrome-edge: color-mix(in srgb, var(--ink) 6%, var(--page));
   --island: rgb(20 20 21 / 84%);
   --line-tree: rgb(237 237 240 / 8%);
   --ring-waiting: rgb(216 156 50 / 22%);
@@ -267,6 +284,7 @@
   --color-claude: var(--claude);
   --color-claude-tile: var(--claude-tile);
   --color-control-off: var(--control-off);
+  --color-track: var(--track);
   --color-island: var(--island);
   --color-line-tree: var(--line-tree);
   --color-ring-waiting: var(--ring-waiting);
@@ -1906,8 +1924,12 @@ body {
   animation: caret-blink 1.05s steps(1) infinite;
 }
 
-/* The word ultracode in a message: a violet shimmer and two pixel stars that take no layout space. */
-.ultracode-word {
+/* A word that shimmers with two pixel stars that take no layout space: ultracode in violet, Nex in ink with violet stars. */
+.sparkle-word {
+  --sparkle-ink: var(--violet-ink);
+  --sparkle-glint: var(--violet-glint);
+  --sparkle-star: var(--violet);
+  --sparkle-spark: var(--sparkle-glint);
   position: relative;
   font-weight: 500;
   white-space: nowrap;
@@ -1915,39 +1937,46 @@ body {
   caret-color: var(--ink);
   background: linear-gradient(
       90deg,
-      var(--violet-ink) 35%,
-      var(--violet-glint) 50%,
-      var(--violet-ink) 65%
+      var(--sparkle-ink) 35%,
+      var(--sparkle-glint) 50%,
+      var(--sparkle-ink) 65%
     )
     0 0 / 200% 100%;
   background-clip: text;
   animation: shimmer-text 2.4s linear infinite;
 }
 
-.ultracode-word::before,
-.ultracode-word::after {
+.sparkle-word-ink {
+  --sparkle-ink: var(--ink);
+  --sparkle-glint: color-mix(in srgb, var(--ink) 78%, var(--surface));
+  --sparkle-star: var(--violet);
+  --sparkle-spark: var(--violet-glint);
+}
+
+.sparkle-word::before,
+.sparkle-word::after {
   content: "";
   position: absolute;
   width: 2px;
   height: 2px;
   pointer-events: none;
-  background: var(--violet-glint);
+  background: var(--sparkle-spark);
   opacity: 0;
-  animation: ultracode-pixel-star 2.4s step-end infinite;
+  animation: sparkle-pixel-star 2.4s step-end infinite;
 }
 
-.ultracode-word::after {
+.sparkle-word::after {
   top: 0;
   right: 3px;
 }
 
-.ultracode-word::before {
+.sparkle-word::before {
   top: 2px;
   left: 4px;
   animation-delay: -1.2s;
 }
 
-@keyframes ultracode-pixel-star {
+@keyframes sparkle-pixel-star {
   0% {
     opacity: 0;
     box-shadow: none;
@@ -1959,30 +1988,30 @@ body {
   24% {
     opacity: 1;
     box-shadow:
-      2px 0 var(--violet-glint),
-      -2px 0 var(--violet-glint),
-      0 2px var(--violet-glint),
-      0 -2px var(--violet-glint);
+      2px 0 var(--sparkle-spark),
+      -2px 0 var(--sparkle-spark),
+      0 2px var(--sparkle-spark),
+      0 -2px var(--sparkle-spark);
   }
   36% {
     opacity: 1;
     box-shadow:
-      2px 0 var(--violet-glint),
-      -2px 0 var(--violet-glint),
-      0 2px var(--violet-glint),
-      0 -2px var(--violet-glint),
-      4px 0 color-mix(in srgb, var(--violet) 55%, transparent),
-      -4px 0 color-mix(in srgb, var(--violet) 55%, transparent),
-      0 4px color-mix(in srgb, var(--violet) 55%, transparent),
-      0 -4px color-mix(in srgb, var(--violet) 55%, transparent);
+      2px 0 var(--sparkle-spark),
+      -2px 0 var(--sparkle-spark),
+      0 2px var(--sparkle-spark),
+      0 -2px var(--sparkle-spark),
+      4px 0 color-mix(in srgb, var(--sparkle-star) 55%, transparent),
+      -4px 0 color-mix(in srgb, var(--sparkle-star) 55%, transparent),
+      0 4px color-mix(in srgb, var(--sparkle-star) 55%, transparent),
+      0 -4px color-mix(in srgb, var(--sparkle-star) 55%, transparent);
   }
   48% {
     opacity: 1;
     box-shadow:
-      2px 0 var(--violet-glint),
-      -2px 0 var(--violet-glint),
-      0 2px var(--violet-glint),
-      0 -2px var(--violet-glint);
+      2px 0 var(--sparkle-spark),
+      -2px 0 var(--sparkle-spark),
+      0 2px var(--sparkle-spark),
+      0 -2px var(--sparkle-spark);
   }
   60% {
     opacity: 1;
@@ -1996,20 +2025,20 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ultracode-word {
+  .sparkle-word {
     animation: none;
     background-position: 50% 0;
   }
 
-  .ultracode-word::before,
-  .ultracode-word::after {
+  .sparkle-word::before,
+  .sparkle-word::after {
     animation: none;
     opacity: 1;
     box-shadow:
-      2px 0 var(--violet-glint),
-      -2px 0 var(--violet-glint),
-      0 2px var(--violet-glint),
-      0 -2px var(--violet-glint);
+      2px 0 var(--sparkle-spark),
+      -2px 0 var(--sparkle-spark),
+      0 2px var(--sparkle-spark),
+      0 -2px var(--sparkle-spark);
   }
 }
 
@@ -2092,6 +2121,31 @@ body {
   transform: scale(0.88);
 }
 
+.chrome-corner {
+  --corner: 12px;
+  left: var(--sidebar);
+  top: var(--titlebar);
+  width: var(--corner);
+  height: var(--corner);
+  mask: radial-gradient(
+    circle at 100% 100%,
+    transparent calc(var(--corner) - 0.5px),
+    #000 var(--corner)
+  );
+  transition:
+    left 250ms var(--ease-out-strong),
+    background-color 200ms var(--ease-out-strong);
+}
+.chrome-edge {
+  left: calc(var(--sidebar) - 1px);
+  top: calc(var(--titlebar) - 1px);
+  border-top: 1px solid var(--chrome-edge);
+  border-left: 1px solid var(--chrome-edge);
+  border-top-left-radius: 13px;
+  transition:
+    left 250ms var(--ease-out-strong),
+    opacity 200ms var(--ease-out-strong);
+}
 .chrome-glass {
   clip-path: polygon(
     0 0,
@@ -2109,12 +2163,6 @@ body {
 .dither-scene {
   image-rendering: pixelated;
   animation: fade-in 400ms var(--ease-out-strong) both;
-}
-
-/* Stars: a canvas of dither dots; the fade keeps the left side quiet behind the label. */
-.dither-stars {
-  overflow: hidden;
-  mask-image: linear-gradient(to left, black 55%, rgb(0 0 0 / 55%));
 }
 
 .effort-dither-layer[data-hidden],
@@ -3459,6 +3507,9 @@ body[data-dragging] * {
 .scene-dim-on {
   filter: brightness(0.6) saturate(0.7);
 }
+:root:not(.dark) .scene-dim-on {
+  filter: contrast(0.7) brightness(1.1) saturate(0.6);
+}
 .scene-veil {
   position: absolute;
   inset: 0;
@@ -3470,9 +3521,7 @@ body[data-dragging] * {
   opacity: 0.6;
 }
 
-/* Listed with .dark too: the home scene forces the dark palette, which redefines the glass. */
-.reduce-transparency,
-.reduce-transparency .dark {
+.reduce-transparency {
   --glass: var(--surface-raised);
   --page-glass: var(--page);
   --surface-glass: var(--surface-raised);

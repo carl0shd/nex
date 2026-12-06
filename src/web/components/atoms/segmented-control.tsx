@@ -6,7 +6,7 @@ type Icon = ComponentType<{ width?: number; height?: number; strokeWidth?: numbe
 
 const VARIANT = {
   pill: {
-    track: "inline-flex rounded-full bg-elevated",
+    track: "inline-flex rounded-full bg-track",
     thumb: "rounded-full bg-surface-raised shadow-tab",
   },
   icons: {
