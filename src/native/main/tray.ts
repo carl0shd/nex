@@ -1,5 +1,5 @@
-import { join } from "path";
 import { Menu, Tray, app, nativeImage, type MenuItemConstructorOptions } from "electron";
+import { TRAY_ICONS, type TrayIconName } from "@native/main/tray-icons";
 import { WAITING_SHOWN, trayLabel, trayTooltip, type TrayState } from "@native/main/tray-state";
 
 export interface TrayActions {
@@ -11,9 +11,14 @@ export interface TrayActions {
 let tray: Tray | null = null;
 let shownKey = "";
 
-function trayImage(name: "trayTemplate" | "trayAttentionTemplate") {
-  const root = app.getAppPath().replace(/app\.asar$/, "app.asar.unpacked");
-  const image = nativeImage.createFromPath(join(root, "build", "tray", `${name}.png`));
+function trayImage(name: TrayIconName) {
+  const image = nativeImage.createEmpty();
+  for (const [scaleFactor, bytes] of [
+    [1, TRAY_ICONS[name].x1],
+    [2, TRAY_ICONS[name].x2],
+  ] as const) {
+    image.addRepresentation({ scaleFactor, buffer: Buffer.from(bytes, "base64") });
+  }
   image.setTemplateImage(true);
   return image;
 }

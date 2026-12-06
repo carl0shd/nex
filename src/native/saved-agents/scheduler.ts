@@ -11,10 +11,9 @@ import {
   type AgentTurnEnd,
 } from "@native/agents/agent-runner";
 import { pendingPermissions } from "@native/agents/permissions";
-import { archiveChat } from "@native/chats/close";
 import { publishSession } from "@native/chats/session-events";
 import { publishSchedules } from "@native/saved-agents/events";
-import { isAutomaticRun, staleQuietRuns } from "@native/saved-agents/quiet-runs";
+import { isAutomaticRun } from "@native/saved-agents/quiet-runs";
 import { firstRunAt, planDueRuns } from "@native/saved-agents/schedule-rule";
 import { runSavedAgent } from "@native/saved-agents/run";
 
@@ -66,18 +65,8 @@ async function tick(): Promise<void> {
         );
       }
     }
-    archiveQuietRuns(now);
   } finally {
     ticking = false;
-  }
-}
-
-function archiveQuietRuns(now: Date) {
-  for (const id of staleQuietRuns(sessionRepo.getAll(), now)) {
-    if (agentState(id) === "running") continue;
-    void archiveChat(id).catch((error: unknown) =>
-      console.warn(`Couldn't archive the quiet run ${id}:`, error),
-    );
   }
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { chainDepth, finishedMessage, firstLine, joinMessages } from "@native/saved-agents/relay";
-import { staleQuietRuns, storedTime } from "@native/saved-agents/quiet-runs";
+import { isAutomaticRun } from "@native/saved-agents/quiet-runs";
 
 describe("finishedMessage", () => {
   it("names the agent and carries its answer", () => {
@@ -52,32 +52,11 @@ describe("firstLine", () => {
   });
 });
 
-describe("staleQuietRuns", () => {
-  const now = new Date("2026-12-05T12:00:00Z");
-  const run = (id: string, createdAt: string, overrides = {}) => ({
-    id,
-    kind: "chat" as const,
-    runTrigger: "interval" as const,
-    runResult: "quiet" as const,
-    createdAt,
-    ...overrides,
-  });
-
-  it("reads the database's UTC timestamps", () => {
-    expect(storedTime("2026-12-05 11:00:00")).toBe(Date.parse("2026-12-05T11:00:00Z"));
-  });
-
-  it("lists quiet automatic runs older than a day", () => {
-    expect(
-      staleQuietRuns(
-        [
-          run("old", "2026-12-04 11:00:00"),
-          run("fresh", "2026-12-05 08:00:00"),
-          run("loud", "2026-12-01 08:00:00", { runResult: "attention" }),
-          run("manual", "2026-12-01 08:00:00", { runTrigger: "manual" }),
-        ],
-        now,
-      ),
-    ).toEqual(["old"]);
+describe("isAutomaticRun", () => {
+  it("is a run a schedule or an interval started", () => {
+    expect(isAutomaticRun({ runTrigger: "schedule" })).toBe(true);
+    expect(isAutomaticRun({ runTrigger: "interval" })).toBe(true);
+    expect(isAutomaticRun({ runTrigger: "manual" })).toBe(false);
+    expect(isAutomaticRun({ runTrigger: null })).toBe(false);
   });
 });

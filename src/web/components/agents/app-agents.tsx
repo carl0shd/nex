@@ -48,32 +48,32 @@ function useDialogOptions(keepWorkspace: string | null): AgentDialogOptions | nu
   const projects = useWorkspaceStore((s) => s.projects);
   const prefs = usePreferencesStore((s) => s.prefs);
   const models = useAgentModels();
-  const [loaded, setLoaded] = useState<Pick<AgentDialogOptions, "accounts" | "connectors"> | null>(
-    null,
-  );
+  const [accounts, setAccounts] = useState<AgentDialogOptions["accounts"] | null>(null);
+  const [connectors, setConnectors] = useState<readonly string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([window.api.getAgents(), window.api.getAgentAccounts(), connectorNames()])
-      .then(([agents, accounts, connectors]) => {
+    void Promise.all([window.api.getAgents(), window.api.getAgentAccounts()])
+      .then(([agents, all]) => {
         const cli = agents[0]?.id;
         if (cancelled) return;
-        setLoaded({
-          accounts: accounts
+        setAccounts(
+          all
             .filter((account) => account.agentId === cli)
             .map((account) => ({ id: account.id, name: account.name })),
-          connectors,
-        });
+        );
       })
-      .catch(() => !cancelled && setLoaded({ accounts: [], connectors: [] }));
+      .catch(() => !cancelled && setAccounts([]));
+    void connectorNames().then((names) => !cancelled && setConnectors(names));
     return () => {
       cancelled = true;
     };
   }, []);
 
-  if (!loaded) return null;
+  if (!accounts) return null;
   return {
-    ...loaded,
+    accounts,
+    connectors,
     workspaces: workspaces
       .filter((workspace) => !workspace.archived || workspace.id === keepWorkspace)
       .map((workspace) => ({

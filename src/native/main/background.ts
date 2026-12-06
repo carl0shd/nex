@@ -10,7 +10,7 @@ import {
   openMainWindow,
   setLaunchHidden,
 } from "@native/main/app-window";
-import { launchedAtLogin, syncLoginItem } from "@native/main/login-item";
+import { launchedAtLogin } from "@native/main/login-item";
 import { readPreferences } from "@native/main/preferences";
 import { hideTray, showTray, trayShown, updateTray } from "@native/main/tray";
 import { trayState, type TrayState } from "@native/main/tray-state";
@@ -69,7 +69,6 @@ export function initBackground(): void {
 }
 
 export function applyBackgroundPreferences(): void {
-  syncLoginItem(readPreferences().openAtLogin === true);
   syncTray();
   syncDock();
 }
