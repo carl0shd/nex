@@ -4,7 +4,9 @@ import { clearAgentExit } from "@/hooks/use-agent-live";
 import {
   changesSummary,
   doneMeta,
+  exitedBody,
   needsYouCopy,
+  placeMeta,
   replySummary,
   shipped,
   toolResultText,
@@ -15,14 +17,16 @@ import { parseWorktreePatch } from "@/lib/worktree-changes";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
-import { sessionPlace } from "@/lib/session-place";
+import { isAutomatic, isChat, sessionPlace } from "@/lib/session-place";
 import { shownSessions } from "@/lib/sidebar-model";
 
 const needsYouId = (requestId: string) => `needs-you:${requestId}`;
 const doneId = (sessionId: string) => `done:${sessionId}`;
 const stoppedId = (sessionId: string) => `stopped:${sessionId}`;
 
-function taskOf(sessionId: string): (ToastTask & { baseBranch: string }) | null {
+type ToastSession = ToastTask & { baseBranch: string; automatic: boolean };
+
+function taskOf(sessionId: string): ToastSession | null {
   const { sessions, projects, generalProjects, workspaces } = useWorkspaceStore.getState();
   const session = shownSessions({ workspaces, projects, generalProjects, sessions }).find(
     (item) => item.id === sessionId,
@@ -35,6 +39,8 @@ function taskOf(sessionId: string): (ToastTask & { baseBranch: string }) | null 
     branch: session.branch,
     worktreePath: session.worktreePath,
     baseBranch: session.baseBranch,
+    chat: isChat(session),
+    automatic: isAutomatic(session),
   };
 }
 
@@ -101,10 +107,12 @@ function showNeedsYou(request: PermissionRequest) {
 
 async function showDone(sessionId: string, event: Record<string, unknown>) {
   const task = taskOf(sessionId);
-  if (!task || !wants("notifyFinished")) return;
-  const patch = await window.api
-    .getWorktreeDiff(task.worktreePath, { baseBranch: task.baseBranch || undefined })
-    .catch(() => "");
+  if (!task || task.automatic || !wants("notifyFinished")) return;
+  const patch = task.chat
+    ? ""
+    : await window.api
+        .getWorktreeDiff(task.worktreePath, { baseBranch: task.baseBranch || undefined })
+        .catch(() => "");
   if (viewing(sessionId)) return;
   const changes = changesSummary(parseWorktreePatch(patch));
   announce(sessionId, `${task.title} is done`, changes || replySummary(event.result));
@@ -141,7 +149,7 @@ function showStopped(sessionId: string, body: string) {
     {
       tone: "red",
       status: "Stopped",
-      meta: `${task.project} · ${task.branch}`,
+      meta: placeMeta(task),
       title: task.title,
       body,
       actions: [
@@ -248,8 +256,8 @@ export function AppAgentToasts() {
       } else if (event.type === "result") {
         void showDone(sessionId, event);
       } else if (event.type === "nex_exit" && event.reason !== "missing-worktree") {
-        const code = typeof event.code === "number" ? ` with code ${event.code}` : "";
-        showStopped(sessionId, `The agent exited${code}. Your changes are still in the worktree.`);
+        const code = typeof event.code === "number" ? event.code : null;
+        showStopped(sessionId, exitedBody(code, taskOf(sessionId)?.chat));
       }
     });
 

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   changesSummary,
   doneMeta,
+  exitedBody,
   needsYouCopy,
+  placeMeta,
   replySummary,
   shipped,
   toolResultText,
@@ -95,5 +97,27 @@ describe("shipped", () => {
       ]),
     ).toBe("a\nb");
     expect(toolResultText("plain")).toBe("plain");
+  });
+});
+
+describe("placeMeta", () => {
+  it("names the branch of a task and says chat for a chat", () => {
+    expect(placeMeta(task)).toBe("nex · fix/login");
+    expect(placeMeta({ project: "Monoku", branch: "", chat: true })).toBe("Monoku · Chat");
+    expect(placeMeta({ project: "notes", branch: "" })).toBe("notes");
+  });
+
+  it("is the meta of a needs-you toast", () => {
+    const chat = { ...task, branch: "", chat: true };
+    expect(needsYouCopy(request("Bash", { command: "ls" }), chat).meta).toBe("nex · Chat");
+  });
+});
+
+describe("exitedBody", () => {
+  it("says where the work stays", () => {
+    expect(exitedBody(1)).toBe(
+      "The agent exited with code 1. Your changes are still in the worktree.",
+    );
+    expect(exitedBody(null, true)).toBe("The agent exited. Its files are still in its folder.");
   });
 });
