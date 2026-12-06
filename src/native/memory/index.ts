@@ -165,7 +165,7 @@ async function runSetup(): Promise<void> {
         : await installKioku(sendSetupProgress);
     sendSetupProgress({ step: "personal", detail: "Creating your memory…" });
     await ensurePersonal();
-    writeMemorySettings({ enabled: true, version });
+    writeMemorySettings({ version });
     await ensureWorkspaces();
     sendSetupProgress({ step: "done", detail: "Memory is ready" });
   } catch (error) {
