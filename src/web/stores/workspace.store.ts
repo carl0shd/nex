@@ -33,6 +33,8 @@ export interface FileRequest {
 
 interface WorkspaceStore {
   workspaces: Workspace[];
+  personalWorkspace: Workspace | null;
+  ensurePersonalWorkspace: () => Promise<Workspace>;
   projects: Project[];
   generalProjects: Project[];
   focusedTaskId: string | null;
@@ -47,6 +49,7 @@ interface WorkspaceStore {
   archivedChats: Session[];
   loadArchived: () => Promise<void>;
   reopenChat: (id: string) => Promise<void>;
+  deleteChat: (id: string) => Promise<void>;
   sessions: Session[];
   terminals: TerminalState[];
   runningSince: Record<string, number>;
@@ -216,6 +219,14 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
 
   return {
     workspaces: [],
+    personalWorkspace: null,
+    ensurePersonalWorkspace: async () => {
+      const known = get().personalWorkspace;
+      if (known) return known;
+      const personal = await window.api.ensurePersonalWorkspace();
+      set({ personalWorkspace: personal });
+      return personal;
+    },
     projects: [],
     generalProjects: [],
     focusedTaskId: null,
@@ -233,15 +244,18 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     loaded: false,
 
     load: async () => {
-      const [workspaces, allProjects, sessions, allTerminals] = await Promise.all([
-        window.api.getWorkspaces(),
-        window.api.getProjects(),
-        window.api.getSessions(),
-        window.api.getTerminals(),
-      ]);
+      const [workspaces, personalWorkspace, allProjects, sessions, allTerminals] =
+        await Promise.all([
+          window.api.getWorkspaces(),
+          window.api.getPersonalWorkspace(),
+          window.api.getProjects(),
+          window.api.getSessions(),
+          window.api.getTerminals(),
+        ]);
       const sessionIds = new Set(sessions.map((session) => session.id));
       set({
         workspaces,
+        personalWorkspace,
         projects: allProjects.filter((project) => project.kind !== "general"),
         generalProjects: allProjects.filter((project) => project.kind === "general"),
         sessions,
@@ -511,6 +525,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
     loadArchived: async () => {
       const archived = (await window.api.getArchivedSessions()) ?? [];
       set({ archivedChats: archived.filter((session) => session.kind === "chat") });
+    },
+    deleteChat: async (id) => {
+      await window.api.deleteChat(id);
+      set((state) => ({
+        archivedChats: state.archivedChats.filter((session) => session.id !== id),
+      }));
     },
     reopenChat: async (id) => {
       const restored = await window.api.restoreSession(id);

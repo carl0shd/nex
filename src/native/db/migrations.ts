@@ -235,6 +235,8 @@ const migrations: string[] = [
   CREATE INDEX idx_sessions_saved_agent ON sessions(saved_agent_id);`,
 
   `ALTER TABLE sessions ADD COLUMN run_seen INTEGER NOT NULL DEFAULT 0;`,
+
+  `ALTER TABLE workspaces ADD COLUMN kind TEXT NOT NULL DEFAULT 'team' CHECK(kind IN ('team','personal'));`,
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -43,6 +43,7 @@ const bySortOrder = <T extends { sortOrder: number }>(a: T, b: T) => a.sortOrder
 
 export interface SidebarSource {
   workspaces: readonly Workspace[];
+  personalWorkspace?: Workspace | null;
   projects: readonly Project[];
   generalProjects?: readonly Project[];
   sessions: readonly Session[];
@@ -144,12 +145,15 @@ const agentMark = (agent: SavedAgent): SavedAgentMark => ({
   color: agent.color,
 });
 
+const placesOf = (source: Pick<SidebarSource, "workspaces" | "personalWorkspace">) => [
+  ...(source.personalWorkspace ? [source.personalWorkspace] : []),
+  ...source.workspaces.filter((workspace) => !workspace.archived).toSorted(bySortOrder),
+];
+
 export function sidebarEntries(source: EntrySource): SidebarEntry[] {
   const agentStatuses = agentStatusesOf(source.terminals);
-  const workspaces = source.workspaces.filter((workspace) => !workspace.archived);
-  const workspaceOrder = new Map(
-    workspaces.toSorted(bySortOrder).map((workspace, index) => [workspace.id, index]),
-  );
+  const workspaces = placesOf(source);
+  const workspaceOrder = new Map(workspaces.map((workspace, index) => [workspace.id, index]));
   const marks = new Map(workspaces.map((workspace) => [workspace.id, workspaceMark(workspace)]));
   const codeProjects = new Map(source.projects.map((project) => [project.id, project]));
   const owners = new Map(
@@ -249,13 +253,11 @@ export function collapseIdle<T extends Pick<SidebarTask, "status">>(
 export const ARCHIVED_SHOWN = 10;
 
 export function archivedChats(
-  source: Pick<SidebarSource, "workspaces" | "projects" | "generalProjects">,
+  source: Pick<SidebarSource, "workspaces" | "personalWorkspace" | "projects" | "generalProjects">,
   archived: readonly Session[],
 ): ArchivedChat[] {
   const marks = new Map(
-    source.workspaces
-      .filter((workspace) => !workspace.archived)
-      .map((workspace) => [workspace.id, workspaceMark(workspace)]),
+    placesOf(source).map((workspace) => [workspace.id, workspaceMark(workspace)]),
   );
   const projects = new Map(
     [...source.projects, ...(source.generalProjects ?? [])].map((project) => [project.id, project]),

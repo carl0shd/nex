@@ -37,10 +37,14 @@ export function NewWorkspaceRow({
     setLookAbove(window.innerHeight - bottom < LOOK_ROOM);
   }, []);
 
+  const create = () => {
+    if (name.trim()) onCreate({ name: name.trim(), color, image, icon });
+  };
+
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === "Enter" && name.trim()) {
       event.preventDefault();
-      onCreate({ name: name.trim(), color, image, icon });
+      create();
     } else if (event.key === "Escape") {
       event.preventDefault();
       onCancel();
@@ -73,7 +77,16 @@ export function NewWorkspaceRow({
           onChange={(event) => setName(event.target.value)}
           className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-ink outline-none select-text placeholder:font-normal placeholder:text-ink-4"
         />
-        <Kbd>↵</Kbd>
+        <button
+          type="button"
+          aria-label="Create workspace"
+          title="Create workspace"
+          disabled={!name.trim()}
+          onClick={create}
+          className="interactive press flex cursor-pointer select-none disabled:cursor-default disabled:opacity-50"
+        >
+          <Kbd>↵</Kbd>
+        </button>
       </div>
       {lookOpen && (
         <WorkspaceLook

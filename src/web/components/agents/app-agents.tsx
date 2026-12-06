@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AgentDraft, SavedAgent } from "@native/db/types";
-import { NEX_MCP_SERVER } from "@native/nex-mcp/registry";
+import { NEX_MCP_SERVER } from "@native/nex-mcp/server-name";
 import { AgentDialog, type AgentDialogOptions } from "@/components/agents/agent-dialog";
 import { Overlay } from "@/components/primitives/overlay";
 import { useAgentModels } from "@/hooks/use-agent-models";
@@ -17,6 +17,7 @@ import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
 import { sessionPlace } from "@/lib/session-place";
 import { workspaceMark } from "@/lib/workspace-mark";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
+import { useNewTaskStore } from "@/stores/new-task.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
@@ -87,11 +88,14 @@ function useDialogOptions(keepWorkspace: string | null): AgentDialogOptions | nu
 }
 
 function currentWorkspaceId(): string {
-  const { activeTaskId, sessions, workspaces, projects, generalProjects } =
+  const { activeTaskId, sessions, workspaces, personalWorkspace, projects, generalProjects } =
     useWorkspaceStore.getState();
   const session = sessions.find((item) => item.id === activeTaskId);
-  const place = session && sessionPlace(session, { workspaces, projects, generalProjects });
-  if (place && !place.workspace.archived) return place.workspace.id;
+  const place =
+    session && sessionPlace(session, { workspaces, personalWorkspace, projects, generalProjects });
+  if (place && !place.workspace.archived && place.workspace.kind !== "personal") {
+    return place.workspace.id;
+  }
   return workspaces.find((workspace) => !workspace.archived)?.id ?? "";
 }
 
@@ -141,6 +145,7 @@ function AgentDialogLoader() {
   const draft = useAgentDialogStore((s) => s.draft);
   const sourceSessionId = useAgentDialogStore((s) => s.sourceSessionId);
   const hide = useAgentDialogStore((s) => s.hide);
+  const backTo = useAgentDialogStore((s) => s.backTo);
   const agent = useSavedAgentsStore((s) => s.agents.find((item) => item.id === agentId));
   const schedules = useSavedAgentsStore((s) => s.schedules);
   const create = useSavedAgentsStore((s) => s.create);
@@ -239,6 +244,14 @@ function AgentDialogLoader() {
         now={now}
         onSave={(form) => void save(form)}
         onCancel={hide}
+        onBack={
+          backTo
+            ? () => {
+                hide();
+                useNewTaskStore.getState().show(undefined, { mode: backTo });
+              }
+            : undefined
+        }
         onDelete={agent ? () => void deleteAgent() : undefined}
         onCreateWithClaude={agent ? undefined : (workspaceId) => void createWithClaude(workspaceId)}
         onRunNow={(scheduleId) => void runNow(scheduleId)}

@@ -31,6 +31,7 @@ export interface SectionActions {
   onMoveAgent?: (id: string, move: AgentMove) => void;
   onReopenChat?: (id: string) => void;
   onOpenChatFolder?: (id: string) => void;
+  onDeleteChat?: (id: string) => void;
 }
 
 function WorkspaceBadge({ workspace, project }: { workspace: WorkspaceMark; project?: string }) {
@@ -139,8 +140,8 @@ function ArchivedChats({
   actions: SectionActions;
 }) {
   const [open, setOpen] = useState(false);
-  const { onReopenChat, onOpenChatFolder } = actions;
-  if (chats.length === 0 || !onReopenChat || !onOpenChatFolder) return null;
+  const { onReopenChat, onOpenChatFolder, onDeleteChat } = actions;
+  if (chats.length === 0 || !onReopenChat || !onOpenChatFolder || !onDeleteChat) return null;
   return (
     <SidebarDisclosure
       label={`Archived · ${chats.length}`}
@@ -159,6 +160,7 @@ function ArchivedChats({
             }
             onReopen={() => onReopenChat(chat.id)}
             onOpenFolder={() => onOpenChatFolder(chat.id)}
+            onDelete={() => onDeleteChat(chat.id)}
           />
         ))}
       </div>
@@ -234,55 +236,61 @@ export function SidebarSections({
           ))}
         </div>
       )}
-      <div className="flex flex-col gap-px">
-        <SectionLabel
-          label="Agents"
-          count={agents.length}
-          addLabel="New agent"
-          onAdd={actions.onNewAgent}
-        />
-        {agents.map((agent, index) => (
-          <div key={agent.id} className="flex flex-col gap-px">
-            <AgentRow
-              agent={agent}
-              badge={showWorkspace && <WorkspaceBadge workspace={agent.workspace} />}
-              onOpen={actions.onOpenAgent && (() => actions.onOpenAgent?.(agent.id))}
-              onEdit={actions.onEditAgent && (() => actions.onEditAgent?.(agent.id))}
-              onMoveUp={
-                actions.onMoveAgent && agents[index - 1]?.workspace.id === agent.workspace.id
-                  ? () => actions.onMoveAgent?.(agent.id, -1)
-                  : undefined
-              }
-              onMoveDown={
-                actions.onMoveAgent && agents[index + 1]?.workspace.id === agent.workspace.id
-                  ? () => actions.onMoveAgent?.(agent.id, 1)
-                  : undefined
-              }
-              onDelete={actions.onDeleteAgent && (() => actions.onDeleteAgent?.(agent.id))}
-            />
-            {agent.quiet.length > 0 && <QuietRuns runs={agent.quiet} {...list} />}
-          </div>
-        ))}
-      </div>
-      <div className="flex flex-col gap-px">
-        <SectionLabel
-          label="Chats"
-          count={chats.length}
-          addLabel="New chat"
-          onAdd={actions.onNewChat}
-        />
-        <EntryList entries={chats} {...list} />
-        <ArchivedChats chats={archived} showWorkspace={showWorkspace} actions={actions} />
-      </div>
-      <div className="flex flex-col gap-px">
-        <SectionLabel
-          label="Tasks"
-          count={tasks.length}
-          addLabel="New task"
-          onAdd={actions.onNewTask}
-        />
-        <EntryList entries={tasks} {...list} />
-      </div>
+      {agents.length > 0 && (
+        <div className="flex flex-col gap-px">
+          <SectionLabel
+            label="Agents"
+            count={agents.length}
+            addLabel="New agent"
+            onAdd={actions.onNewAgent}
+          />
+          {agents.map((agent, index) => (
+            <div key={agent.id} className="flex flex-col gap-px">
+              <AgentRow
+                agent={agent}
+                badge={showWorkspace && <WorkspaceBadge workspace={agent.workspace} />}
+                onOpen={actions.onOpenAgent && (() => actions.onOpenAgent?.(agent.id))}
+                onEdit={actions.onEditAgent && (() => actions.onEditAgent?.(agent.id))}
+                onMoveUp={
+                  actions.onMoveAgent && agents[index - 1]?.workspace.id === agent.workspace.id
+                    ? () => actions.onMoveAgent?.(agent.id, -1)
+                    : undefined
+                }
+                onMoveDown={
+                  actions.onMoveAgent && agents[index + 1]?.workspace.id === agent.workspace.id
+                    ? () => actions.onMoveAgent?.(agent.id, 1)
+                    : undefined
+                }
+                onDelete={actions.onDeleteAgent && (() => actions.onDeleteAgent?.(agent.id))}
+              />
+              {agent.quiet.length > 0 && <QuietRuns runs={agent.quiet} {...list} />}
+            </div>
+          ))}
+        </div>
+      )}
+      {(chats.length > 0 || archived.length > 0) && (
+        <div className="flex flex-col gap-px">
+          <SectionLabel
+            label="Chats"
+            count={chats.length}
+            addLabel="New chat"
+            onAdd={actions.onNewChat}
+          />
+          <EntryList entries={chats} {...list} />
+          <ArchivedChats chats={archived} showWorkspace={showWorkspace} actions={actions} />
+        </div>
+      )}
+      {tasks.length > 0 && (
+        <div className="flex flex-col gap-px">
+          <SectionLabel
+            label="Tasks"
+            count={tasks.length}
+            addLabel="New task"
+            onAdd={actions.onNewTask}
+          />
+          <EntryList entries={tasks} {...list} />
+        </div>
+      )}
     </GlideMenu>
   );
 }

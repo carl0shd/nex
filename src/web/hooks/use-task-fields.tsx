@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { GitBranch, MessageSquare, ShieldCheck } from "lucide-react";
+import { GitBranch, House, MessageSquare, ShieldCheck } from "lucide-react";
 import type { ClaudeSessionInfo } from "@native/agents/claude-sessions";
 import type { SavedAgent } from "@native/db/types";
 import { AgentLogo } from "@/components/atoms/agent-logo";
@@ -11,6 +11,7 @@ import type { PermissionMode } from "@/components/composer/permission-menu";
 import type { AgentChoice, AgentOption } from "@/components/new-task/agent-picker";
 import type { FieldPillContent } from "@/components/new-task/field-pill";
 import {
+  PERSONAL_PLACE,
   type NewTaskProject,
   type PlaceChoice,
   type PlaceWorkspace,
@@ -44,6 +45,8 @@ export interface NewTaskDraft {
   attachments: readonly Attachment[];
   resume: ClaudeSessionInfo | null;
 }
+
+export type NewKind = "task" | "chat";
 
 export type TaskPicker = "project" | "base" | "agent" | "model" | "mode" | "session";
 
@@ -168,6 +171,7 @@ export function useTaskFields(options: TaskFieldOptions) {
   const current = projects.find((item) => item.id === project) ?? null;
   const chosenAgent = savedAgents.find((item) => item.id === savedAgent);
   const place = workspaces.find((item) => item.id === workspace) ?? current?.workspace ?? null;
+  const personal = !current && workspace === PERSONAL_PLACE;
   const isRepo = (current?.branches.length ?? 0) > 0;
   const startsTask = Boolean(current) && !chosenAgent && (!isRepo || worktree);
   const sessions = useClaudeSessions(chosenAgent ? undefined : current?.id) ?? NO_SESSIONS;
@@ -188,16 +192,18 @@ export function useTaskFields(options: TaskFieldOptions) {
   const pills: Record<TaskPicker, FieldPillContent> = {
     project: current
       ? { icon: <WorkspaceMonogram workspace={current.workspace} />, label: current.name }
-      : {
-          icon: <MessageSquare width={12} height={12} strokeWidth={2} />,
-          label: "No project",
-          trailing: place && workspaces.length > 1 && (
-            <>
-              <span className="text-ink-5">·</span>
-              <WorkspaceMonogram workspace={place} size="xs" />
-            </>
-          ),
-        },
+      : personal
+        ? { icon: <House width={12} height={12} strokeWidth={2} />, label: "Personal" }
+        : {
+            icon: <MessageSquare width={12} height={12} strokeWidth={2} />,
+            label: "No project",
+            trailing: place && workspaces.length > 1 && (
+              <>
+                <span className="text-ink-5">·</span>
+                <WorkspaceMonogram workspace={place} size="xs" />
+              </>
+            ),
+          },
     base: {
       shrink: true,
       icon: <GitBranch width={12} height={12} strokeWidth={2} />,
@@ -281,6 +287,25 @@ export function useTaskFields(options: TaskFieldOptions) {
     worktree,
     setWorktree,
     showsWorktree: isRepo && !chosenAgent,
+    kind: (startsTask ? "task" : "chat") as NewKind,
+    canStartTask: projects.length > 0,
+    setKind: (next: NewKind) => {
+      if (next === "task") {
+        setSavedAgent(null);
+        setWorktree(true);
+        if (current) return;
+        const first =
+          projects.find((item) => item.workspace.id === (place?.id ?? workspace)) ?? projects[0];
+        if (!first) return;
+        setProjectId(first.id);
+        setWorkspace(first.workspace.id);
+        setBase(first.branches[0] ?? "main");
+        setResume(null);
+        return;
+      }
+      setWorktree(false);
+      if (current && !isRepo) setProjectId(null);
+    },
     showsBase: startsTask && isRepo,
     startsTask,
     environment,
@@ -288,7 +313,7 @@ export function useTaskFields(options: TaskFieldOptions) {
     hasEnvironment: startsTask && Boolean(current?.environment),
     files: projectFiles,
     current,
-    ready: Boolean(current || place),
+    ready: Boolean(current || place || personal),
     pills,
     open,
     setOpen,

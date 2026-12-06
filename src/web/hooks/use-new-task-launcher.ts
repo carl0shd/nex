@@ -28,6 +28,7 @@ import { useEnvironmentsStore } from "@/stores/environments.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useSettingsStore } from "@/stores/settings.store";
+import { PERSONAL_PLACE } from "@/components/new-task/place-pickers";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
 type ProjectBranches = Record<string, string[]>;
@@ -146,6 +147,7 @@ export type NewTaskLauncher = NonNullable<ReturnType<typeof useNewTaskLauncher>>
 
 export function useNewTaskLauncher(onStarted?: () => void) {
   const workspaces = useWorkspaceStore((s) => s.workspaces);
+  const ensurePersonalWorkspace = useWorkspaceStore((s) => s.ensurePersonalWorkspace);
   const projects = useWorkspaceStore((s) => s.projects);
   const sessions = useWorkspaceStore((s) => s.sessions);
   const startTask = useWorkspaceStore((s) => s.startTask);
@@ -255,8 +257,10 @@ export function useNewTaskLauncher(onStarted?: () => void) {
       });
       notifyCompact({ tone: "green", title: `Started on ${withBranchPrefix(name, prefix)}` });
     } else {
+      const workspaceId =
+        draft.workspace === PERSONAL_PLACE ? (await ensurePersonalWorkspace()).id : draft.workspace;
       session = await startChat({
-        workspaceId: draft.workspace,
+        workspaceId,
         projectId: project?.id,
         title,
         agentId: agent?.id,
@@ -279,7 +283,9 @@ export function useNewTaskLauncher(onStarted?: () => void) {
     const prompt = message;
     const place = draft.project
       ? projects.find((item) => item.id === draft.project)?.name
-      : visible.find((item) => item.id === draft.workspace)?.name;
+      : draft.workspace === PERSONAL_PLACE
+        ? "Personal"
+        : visible.find((item) => item.id === draft.workspace)?.name;
 
     setStarting(true);
     try {

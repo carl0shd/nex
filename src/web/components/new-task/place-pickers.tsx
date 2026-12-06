@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MessageSquare, Search } from "lucide-react";
+import { House, MessageSquare, Search } from "lucide-react";
 import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/primitives/menu";
 import { VirtualMenu } from "@/components/primitives/virtual-menu";
@@ -25,6 +25,8 @@ export interface NewTaskProject {
 
 export type PlaceChoice = { project: string | null; workspace: string };
 
+export const PERSONAL_PLACE = "personal";
+
 export function ProjectPicker({
   projects,
   workspaces: allWorkspaces = [],
@@ -49,6 +51,14 @@ export function ProjectPicker({
   );
   return (
     <Menu width={260} maxHeight={340}>
+      <MenuItem
+        icon={House}
+        checked={value.project === null && value.workspace === PERSONAL_PLACE}
+        onSelect={() => onChange({ project: null, workspace: PERSONAL_PLACE })}
+      >
+        Personal
+      </MenuItem>
+      {allWorkspaces.length > 0 && <MenuSeparator />}
       {allWorkspaces.map((workspace) => (
         <MenuItem
           key={workspace.id}

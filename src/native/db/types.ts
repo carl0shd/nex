@@ -8,6 +8,7 @@ export interface Workspace {
   archived: boolean;
   collapsed: boolean;
   brain: string | null;
+  kind: "team" | "personal";
   createdAt: string;
 }
 
@@ -362,6 +363,7 @@ export type TerminalCursor = "block" | "bar" | "underline";
 
 export interface Preferences {
   ide: string;
+  dockWidth: number;
   terminalApp: string;
   quitWithAgents: "ask" | "quit";
   confirmClose: boolean;

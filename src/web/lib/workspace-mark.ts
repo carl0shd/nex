@@ -10,5 +10,6 @@ export function workspaceMark(workspace: Workspace): WorkspaceMark {
     color: workspace.color,
     image: workspaceImageUrl(workspace.customImage),
     icon: workspaceIcon(workspace.icon),
+    ...(workspace.kind === "personal" && { personal: true }),
   };
 }

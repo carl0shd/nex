@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from "react";
-import { FolderOpen, RotateCcw } from "lucide-react";
+import { FolderOpen, RotateCcw, Trash2 } from "lucide-react";
 import { HoverSwap } from "@/components/atoms/hover-swap";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
-import { Menu, MenuItem } from "@/components/primitives/menu";
+import { Menu, MenuItem, MenuSeparator } from "@/components/primitives/menu";
 import { SidebarAction } from "@/components/sidebar/section-label";
 import type { ArchivedChat } from "@/components/sidebar/types";
 
@@ -11,11 +11,13 @@ export function ArchivedChatRow({
   badge,
   onReopen,
   onOpenFolder,
+  onDelete,
 }: {
   chat: ArchivedChat;
   badge?: ReactNode;
   onReopen: () => void;
   onOpenFolder: () => void;
+  onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const run = (action: () => void) => () => {
@@ -70,6 +72,10 @@ export function ArchivedChatRow({
         </MenuItem>
         <MenuItem icon={FolderOpen} onSelect={run(onOpenFolder)}>
           Open in Finder
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem icon={Trash2} danger onSelect={run(onDelete)}>
+          Delete chat
         </MenuItem>
       </Menu>
     </AnchoredPopover>

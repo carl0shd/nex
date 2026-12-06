@@ -9,6 +9,7 @@ import {
   PanelLeft,
   Plus,
   SunMoon,
+  Bot,
 } from "lucide-react";
 import type { MemoryHit } from "@native/memory/types";
 import {
@@ -31,6 +32,7 @@ import { useCommandPaletteStore } from "@/stores/command-palette.store";
 import { useNewTaskStore } from "@/stores/new-task.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { useSettingsStore } from "@/stores/settings.store";
+import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { appShortName } from "@/components/settings/settings-values";
@@ -48,6 +50,7 @@ const AGENT_STATUS: Record<string, CommandTaskStatus> = {
 type ActionId =
   | "new-task"
   | "new-chat"
+  | "new-agent"
   | "new-project"
   | "ide"
   | "finder"
@@ -117,6 +120,7 @@ export function AppCommandPalette() {
   const sessions = useWorkspaceStore((s) => s.sessions);
   const projects = useWorkspaceStore((s) => s.projects);
   const generalProjects = useWorkspaceStore((s) => s.generalProjects);
+  const personalWorkspace = useWorkspaceStore((s) => s.personalWorkspace);
   const workspaces = useWorkspaceStore((s) => s.workspaces);
   const terminals = useWorkspaceStore((s) => s.terminals);
   const activeTaskId = useWorkspaceStore((s) => s.activeTaskId);
@@ -148,7 +152,7 @@ export function AppCommandPalette() {
     return AGENT_STATUS[agent?.status ?? "idle"] ?? "idle";
   };
   const placeOf = (session: (typeof sessions)[number]) =>
-    sessionPlace(session, { workspaces, projects, generalProjects });
+    sessionPlace(session, { workspaces, personalWorkspace, projects, generalProjects });
   const placeName = (session: (typeof sessions)[number]) => {
     const place = placeOf(session);
     return place?.project?.name ?? place?.workspace.name ?? "";
@@ -171,6 +175,13 @@ export function AppCommandPalette() {
       label: "New chat",
       icon: MessageSquarePlus,
       kbd: shortcutLabel("new-chat"),
+    },
+    {
+      kind: "action",
+      id: "new-agent",
+      label: "New agent",
+      icon: Bot,
+      keywords: ["agent", "saved agent", "automation", "schedule"],
     },
     ...(canRemember && !query.trim()
       ? [
@@ -212,7 +223,10 @@ export function AppCommandPalette() {
     },
   ];
 
-  const closedChats = archivedChats({ workspaces, projects, generalProjects }, archived);
+  const closedChats = archivedChats(
+    { workspaces, personalWorkspace, projects, generalProjects },
+    archived,
+  );
   const openSession = (id: string, split: boolean) => {
     if (closedChats.some((chat) => chat.id === id)) {
       reopenChat(id).catch(() => notifyCompact({ tone: "red", title: "Couldn’t reopen the chat" }));
@@ -343,6 +357,7 @@ export function AppCommandPalette() {
   const runAction = (id: ActionId) => {
     if (id === "new-task") showNewTask(activeTask?.projectId);
     if (id === "new-chat") showNewTask(undefined, { mode: "chat" });
+    if (id === "new-agent") useAgentDialogStore.getState().show();
     if (id === "memory-in-chat" && query.trim()) lookUp();
     if (id === "new-project" && workspaceForProject) showAddProject(workspaceForProject);
     if (id === "ide" && activeTask && editor) openInEditor(editor, activeTask.worktreePath);

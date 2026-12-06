@@ -23,7 +23,9 @@ export type SidebarWorkspace = {
   expanded: boolean;
 };
 
-export type WorkspaceMark = Pick<SidebarWorkspace, "id" | "name" | "color" | "image" | "icon">;
+export type WorkspaceMark = Pick<SidebarWorkspace, "id" | "name" | "color" | "image" | "icon"> & {
+  personal?: boolean;
+};
 
 export type SavedAgentMark = { id: string; name: string; icon: string; color: string };
 

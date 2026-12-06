@@ -99,6 +99,8 @@ export function AgentChip({ sessionId }: { sessionId: string }) {
       open={open}
       onOpenChange={setOpen}
       side="bottom"
+      align="end"
+      strategy="fixed"
       trigger={
         <SessionChip open={open} onClick={() => setOpen((next) => !next)}>
           <SavedAgentTile icon={agent.icon} color={agent.color} className="-ml-1" />

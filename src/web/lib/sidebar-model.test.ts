@@ -25,6 +25,7 @@ const workspace = (overrides: Partial<Workspace>): Workspace => ({
   archived: false,
   collapsed: false,
   brain: null,
+  kind: "team",
   createdAt: "",
   ...overrides,
 });
@@ -244,6 +245,23 @@ describe("sidebarEntries", () => {
       ["t", "task", "nex", "idle"],
     ]);
     expect(entries[0].workspace).toMatchObject({ id: "w1", name: "Monoku" });
+  });
+
+  it("lists personal chats first, under the personal place", () => {
+    const personal = workspace({ id: "wp", name: "Personal", kind: "personal" });
+    const entries = sidebarEntries({
+      workspaces: [workspace({})],
+      personalWorkspace: personal,
+      projects: [project({})],
+      generalProjects: [general, project({ id: "gp", kind: "general", workspaceId: "wp" })],
+      sessions: [
+        session({ id: "t", sortOrder: 0 }),
+        session({ id: "mine", kind: "chat", projectId: "gp", sortOrder: 5 }),
+      ],
+      terminals: [],
+    });
+    expect(entries.map((entry) => entry.id)).toEqual(["mine", "t"]);
+    expect(entries[0].workspace).toMatchObject({ id: "wp", personal: true });
   });
 
   it("treats sessions without a kind as tasks", () => {

@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from "react";
 import { Button } from "@/components/atoms/button";
+import { Expand } from "@/components/atoms/expand";
 import type { Phrase } from "@/lib/project-summary";
 import { cn } from "@/lib/utils";
 
@@ -53,12 +54,7 @@ export function SetupSection({
         highlight && !open && "bg-hover/40",
       )}
     >
-      <div
-        className={cn(
-          "flex min-h-10 items-center gap-3 px-3.5 transition-[padding] duration-200 ease-out",
-          open && "py-2.5",
-        )}
-      >
+      <div className="flex min-h-10 items-center gap-3 px-3.5">
         <span
           className={cn(
             "flex size-[26px] shrink-0 items-center justify-center rounded-control",
@@ -81,9 +77,9 @@ export function SetupSection({
           </Button>
         )}
       </div>
-      {open && (
-        <div className="rise-in flex flex-col gap-3 pt-0.5 pr-3.5 pb-3.5 pl-[52px]">{children}</div>
-      )}
+      <Expand open={open}>
+        <div className="flex flex-col gap-3 pt-0.5 pr-3.5 pb-3.5 pl-[52px]">{children}</div>
+      </Expand>
     </div>
   );
 }

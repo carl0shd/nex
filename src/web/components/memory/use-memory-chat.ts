@@ -16,11 +16,11 @@ export function useMemoryChat(): (chat: MemoryChat) => void {
   const startChat = useWorkspaceStore((s) => s.startChat);
   return useCallback(
     ({ title, prompt, hit }) => {
-      const { workspaces, projects, generalProjects, sessions, activeTaskId } =
+      const { workspaces, personalWorkspace, projects, generalProjects, sessions, activeTaskId } =
         useWorkspaceStore.getState();
       const active = sessions.find((session) => session.id === activeTaskId);
       const activePlace = active
-        ? sessionPlace(active, { workspaces, projects, generalProjects })
+        ? sessionPlace(active, { workspaces, personalWorkspace, projects, generalProjects })
         : null;
       const place = memoryChatPlace(hit, {
         status: useMemoryStore.getState().status,

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { GalleryHorizontalEnd, LayoutGrid, MessageSquarePlus, Plus, SquarePen } from "lucide-react";
+import { GalleryHorizontalEnd, LayoutGrid, Plus, SquarePen } from "lucide-react";
 import { Kbd } from "@/components/atoms/kbd";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { ProjectsPopover, type ProjectActions } from "@/components/sidebar/projects-popover";
@@ -8,6 +8,11 @@ import { SidebarSections, type SectionActions } from "@/components/sidebar/sideb
 import type { SidebarSections as Sections, SidebarWorkspace } from "@/components/sidebar/types";
 import { cn } from "@/lib/utils";
 import { shortcutLabel } from "@/lib/app-shortcuts";
+
+const hasPersonal = (sections: Sections) =>
+  [...sections.needsYou, ...sections.chats, ...(sections.archived ?? [])].some(
+    (entry) => entry.workspace.personal,
+  );
 
 export function Sidebar({
   workspaces,
@@ -48,16 +53,9 @@ export function Sidebar({
         <SidebarLink
           icon={SquarePen}
           accentIcon
-          label="New task"
+          label="New"
           trailing={<Kbd>{shortcutLabel("new-task")}</Kbd>}
           onClick={actions.onNewTask}
-        />
-        <SidebarLink
-          icon={MessageSquarePlus}
-          accentIcon
-          label="New chat"
-          trailing={<Kbd>{shortcutLabel("new-chat")}</Kbd>}
-          onClick={actions.onNewChat}
         />
         <SidebarLink
           icon={LayoutGrid}
@@ -80,7 +78,7 @@ export function Sidebar({
         <SidebarSections
           sections={sections}
           activeTaskId={activeTaskId}
-          showWorkspace={workspaces.length > 1}
+          showWorkspace={workspaces.length > 1 || hasPersonal(sections)}
           actions={actions}
         />
       </div>

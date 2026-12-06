@@ -61,7 +61,7 @@ const placeholders = new WeakMap<Editor, string>();
 const VARIANT = {
   details: "details-editor max-h-48 text-base leading-[22px] text-ink-3",
   prompt: "max-h-40 text-lg leading-7 text-ink",
-  message: "max-h-[280px] text-md leading-[23px] text-ink",
+  message: "max-h-[280px] text-[18px] leading-7 text-ink",
 };
 
 type PickerState = { query: string; left: number; top: number };

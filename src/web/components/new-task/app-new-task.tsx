@@ -4,6 +4,7 @@ import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { useClaudeSessions } from "@/hooks/use-claude-sessions";
 import { useNewTaskLauncher } from "@/hooks/use-new-task-launcher";
 import { notifyCompact } from "@/lib/notify";
+import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { useNewTaskStore, type NewTaskMode } from "@/stores/new-task.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
@@ -38,6 +39,16 @@ function NewTaskLoader({
       defaults={launcher.defaults}
       starting={launcher.starting}
       onStart={(draft) => void launcher.start(draft)}
+      onNewAgent={(draft) => {
+        onClose();
+        useAgentDialogStore.getState().show(
+          {
+            workspaceId: draft.workspaceId,
+            ...(draft.instructions && { instructions: draft.instructions }),
+          },
+          { backTo: draft.from },
+        );
+      }}
       onClose={onClose}
     />
   );

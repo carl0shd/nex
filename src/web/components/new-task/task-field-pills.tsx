@@ -9,7 +9,12 @@ import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { TASK_PICKERS, type TaskFields, type TaskPicker } from "@/hooks/use-task-fields";
 import { cn } from "@/lib/utils";
 
-type PillProps = { fields: TaskFields; disabled?: boolean; onAddProject?: () => void };
+type PillProps = {
+  fields: TaskFields;
+  disabled?: boolean;
+  onAddProject?: () => void;
+  worktreeToggle?: boolean;
+};
 
 function usePillPopovers({ fields, disabled = false }: PillProps) {
   const { open, setOpen, pills } = fields;
@@ -37,7 +42,7 @@ function usePillPopovers({ fields, disabled = false }: PillProps) {
 }
 
 function TaskPlacePills(props: PillProps) {
-  const { fields, disabled = false, onAddProject } = props;
+  const { fields, disabled = false, onAddProject, worktreeToggle = true } = props;
   const { popover, trigger, choose } = usePillPopovers(props);
   if (!fields.ready) {
     return onAddProject ? (
@@ -59,7 +64,7 @@ function TaskPlacePills(props: PillProps) {
           onChange={choose(fields.setPlace)}
         />
       </AnchoredPopover>
-      {fields.showsWorktree && (
+      {fields.showsWorktree && worktreeToggle && (
         <FieldToggle
           icon={<GitFork width={12} height={12} strokeWidth={2} />}
           label="Worktree"
@@ -156,13 +161,19 @@ export function TaskFieldPills(props: PillProps) {
   );
 }
 
-export function TaskFieldPillsMeasure({ fields }: { fields: TaskFields }) {
+export function TaskFieldPillsMeasure({
+  fields,
+  worktreeToggle = true,
+}: {
+  fields: TaskFields;
+  worktreeToggle?: boolean;
+}) {
   return (
     <>
       {TASK_PICKERS.filter((picker) => picker !== "base" || fields.showsBase).map((picker) => (
         <FieldPill key={picker} {...fields.pills[picker]} animate={false} />
       ))}
-      {fields.showsWorktree && (
+      {fields.showsWorktree && worktreeToggle && (
         <FieldToggle
           icon={<GitFork width={12} height={12} strokeWidth={2} />}
           label="Worktree"

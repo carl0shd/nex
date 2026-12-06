@@ -54,7 +54,7 @@ export function HomePrompt({
       {...dropHandlers}
       style={style}
       className={cn(
-        "rise-in-glass-fade relative flex w-full flex-col rounded-sheet bg-surface-glass px-3.5 pt-4 pb-3.5 text-left shadow-modal backdrop-blur-[28px] backdrop-saturate-[1.2]",
+        "rise-in-glass-fade relative flex w-full flex-col rounded-sheet bg-surface-glass px-3.5 pt-3 pb-3.5 text-left shadow-modal backdrop-blur-[28px] backdrop-saturate-[1.2]",
         className,
       )}
     >
@@ -78,7 +78,7 @@ export function HomePrompt({
         onChange={setText}
         onSubmit={() => void submit()}
         onFiles={attach}
-        className="min-h-12 px-1.5 py-2.5"
+        className="min-h-12 px-1.5 pt-1 pb-2.5"
       />
       <TaskFieldRows
         fields={fields}

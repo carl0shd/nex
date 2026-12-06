@@ -1,7 +1,7 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/atoms/button";
-import { Kbd } from "@/components/atoms/kbd";
+import { SegmentedControl } from "@/components/atoms/segmented-control";
 import { AttachmentTray, type Attachment } from "@/components/composer/attachments";
 import { DropOverlay } from "@/components/composer/drop-overlay";
 import { DetailsEditor } from "@/components/new-task/details-editor";
@@ -11,12 +11,12 @@ import { useFileDrop } from "@/hooks/use-file-drop";
 import {
   TASK_PICKERS,
   useTaskFields,
+  type NewKind,
   type NewTaskDraft,
   type TaskFieldOptions,
 } from "@/hooks/use-task-fields";
 import { fileAttachment, releaseAttachment } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
-import { shortcutLabel } from "@/lib/app-shortcuts";
 import { hotkeyLabel } from "@/lib/shortcut";
 
 const DIALOG_PADDING_X = 40;
@@ -54,14 +54,20 @@ export function StartButton({
   );
 }
 
+type DialogKind = "task" | "chat" | "agent";
+
+const KIND_LABELS: Record<DialogKind, string> = { task: "Task", chat: "Chat", agent: "Agent" };
+
 export function NewTaskDialog({
   starting = false,
   onStart,
+  onNewAgent,
   onClose,
   ...options
 }: TaskFieldOptions & {
   starting?: boolean;
   onStart?: (draft: NewTaskDraft) => void;
+  onNewAgent?: (draft: { instructions: string; workspaceId: string; from: NewKind }) => void;
   onClose?: () => void;
 }) {
   const fields = useTaskFields(options);
@@ -90,6 +96,11 @@ export function NewTaskDialog({
   const hasContent = message.length > 0 || attachments.length > 0 || Boolean(fields.resume);
   const canStart = hasContent && fields.ready && !starting;
   const chat = !fields.startsTask;
+  const kinds: DialogKind[] = [
+    ...(fields.canStartTask ? (["task"] as const) : []),
+    "chat",
+    ...(onNewAgent ? (["agent"] as const) : []),
+  ];
 
   const start = () => {
     if (canStart) onStart?.(fields.draft(message, attachments));
@@ -153,8 +164,24 @@ export function NewTaskDialog({
         style={{ width, transformOrigin: "top center" }}
       >
         <div className="flex h-5 items-center gap-2 text-xs text-ink-4">
-          <span className="text-sm font-semibold text-ink-2">New</span>
-          <Kbd>{shortcutLabel(options.mode === "chat" ? "new-chat" : "new-task")}</Kbd>
+          <SegmentedControl
+            size="sm"
+            options={kinds}
+            labels={KIND_LABELS}
+            value={fields.kind}
+            onChange={(kind) => {
+              if (kind === "agent") {
+                onNewAgent?.({
+                  instructions: message.trim(),
+                  workspaceId: fields.workspace,
+                  from: fields.kind,
+                });
+                return;
+              }
+              fields.setKind(kind);
+            }}
+            className="-ml-1"
+          />
           {fields.showsBase && (
             <span className="enter-fade ml-auto flex min-w-0 items-center gap-1">
               <span title={branch} className="truncate text-2xs text-ink-3">
@@ -178,31 +205,41 @@ export function NewTaskDialog({
             }
           />
         </div>
-        <DetailsEditor
-          autoFocus
-          variant="message"
-          label="Message"
-          placeholder="What should Claude do?"
-          files={fields.files}
-          disabled={starting}
-          onChange={setMessage}
-          onFiles={attach}
-          className={cn(
-            "mt-4 [--editor-min-height:150px]",
-            !message && "text-xl leading-7 font-semibold tracking-[-0.02em]",
+        <div className="relative mt-4">
+          <DetailsEditor
+            autoFocus
+            variant="message"
+            label="Message"
+            placeholder="What should Claude do?"
+            files={fields.files}
+            disabled={starting}
+            onChange={setMessage}
+            onFiles={attach}
+            className={cn(
+              "[--editor-min-height:116px]",
+              !message && "text-xl leading-7 font-semibold tracking-[-0.02em]",
+            )}
+          />
+          {!hasContent && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-[34px] left-0 text-sm text-ink-5 select-none"
+            >
+              Describe it in your own words. Type @ to add a file, or paste a screenshot or link.
+            </span>
           )}
-        />
+        </div>
         <div
           ref={measureRef}
           aria-hidden
           className="pointer-events-none invisible absolute top-0 left-0 flex w-max items-center gap-1.5"
         >
-          <TaskFieldPillsMeasure fields={fields} />
+          <TaskFieldPillsMeasure fields={fields} worktreeToggle={false} />
           <StartButton chat={chat} ready={false} />
         </div>
         <div className="-mx-5 mt-3.5 h-px bg-line-soft" />
         <div className="flex min-w-0 items-center gap-1.5 pt-3">
-          <TaskFieldPills fields={fields} disabled={starting} />
+          <TaskFieldPills fields={fields} disabled={starting} worktreeToggle={false} />
           <StartButton
             chat={chat}
             ready={canStart}

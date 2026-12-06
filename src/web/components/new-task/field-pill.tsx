@@ -12,32 +12,63 @@ export interface FieldPillContent {
 
 const LONG_LABEL_PX = 180;
 
-function AnimatedLabel({ label, shrink }: { label: string; shrink: boolean }) {
+function PillContent({
+  icon,
+  label,
+  trailing,
+  truncate,
+}: Pick<FieldPillContent, "icon" | "label" | "trailing"> & { truncate: boolean }) {
+  return (
+    <>
+      {icon && <span className="flex shrink-0">{icon}</span>}
+      <span
+        className={cn("min-w-0 overflow-hidden", truncate && "truncate")}
+        style={{ maxWidth: LONG_LABEL_PX }}
+      >
+        {label}
+      </span>
+      {trailing && <span className="flex shrink-0 items-center gap-[5px]">{trailing}</span>}
+    </>
+  );
+}
+
+function AnimatedContent({ shrink, ...content }: FieldPillContent & { shrink: boolean }) {
   const naturalRef = useRef<HTMLSpanElement>(null);
-  const measured = useRef<number>(undefined);
   const [width, setWidth] = useState<number>();
   const [resizing, setResizing] = useState(false);
   useLayoutEffect(() => {
+    const natural = naturalRef.current;
+    if (!natural) return;
     // offsetWidth ignores the dialog's entrance scale; +1 covers its rounding of fractional text.
-    const natural = naturalRef.current?.offsetWidth;
-    const next = natural === undefined ? undefined : natural + 1;
-    if (measured.current !== undefined && measured.current !== next) setResizing(true);
-    measured.current = next;
-    setWidth(next);
-  }, [label]);
+    const measure = () => {
+      const next = natural.offsetWidth + 1;
+      setWidth((current) => {
+        if (current !== undefined && current !== next) setResizing(true);
+        return next;
+      });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(natural);
+    return () => observer.disconnect();
+  }, []);
   return (
     <span
       onTransitionEnd={() => setResizing(false)}
       className={cn(
-        "relative flex overflow-hidden transition-[width] duration-200 ease-out-strong",
+        "relative flex items-center gap-[7px] overflow-hidden transition-[width] duration-200 ease-out-strong",
         shrink ? "min-w-0 shrink" : "shrink-0",
       )}
-      style={{ width, maxWidth: shrink ? undefined : LONG_LABEL_PX }}
+      style={{ width }}
     >
-      <span ref={naturalRef} aria-hidden className="invisible absolute left-0 w-max">
-        {label}
+      <span
+        ref={naturalRef}
+        aria-hidden
+        className="invisible absolute top-0 left-0 flex w-max items-center gap-[7px]"
+      >
+        <PillContent {...content} truncate />
       </span>
-      <span className={cn("min-w-0", resizing ? "overflow-hidden" : "truncate")}>{label}</span>
+      <PillContent {...content} truncate={!resizing} />
     </span>
   );
 }
@@ -74,13 +105,11 @@ export function FieldPill({
         "disabled:pointer-events-none disabled:opacity-50",
       )}
     >
-      {icon && <span className="flex shrink-0">{icon}</span>}
       {animate ? (
-        <AnimatedLabel label={label} shrink={shrink} />
+        <AnimatedContent icon={icon} label={label} trailing={trailing} shrink={shrink} />
       ) : (
-        <span className="truncate">{label}</span>
+        <PillContent icon={icon} label={label} trailing={trailing} truncate />
       )}
-      {trailing && <span className="flex shrink-0 items-center gap-[5px]">{trailing}</span>}
       <ChevronDown width={10} height={10} strokeWidth={2.5} className="shrink-0 text-ink-4" />
     </button>
   );

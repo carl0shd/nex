@@ -80,6 +80,7 @@ export async function ensurePersonal(): Promise<string> {
 }
 
 export function workspaceMemoryName(workspace: Workspace): string | null {
+  if (workspace.kind === "personal") return null;
   if (workspace.brain) return workspace.brain;
   const owner = memoryOwner();
   if (!owner || workspacesTurnedOff().has(workspace.id)) return null;

@@ -2,6 +2,7 @@ import * as agentScheduleRepo from "@native/db/repositories/agent-schedule.repo"
 import * as projectRepo from "@native/db/repositories/project.repo";
 import * as savedAgentRepo from "@native/db/repositories/saved-agent.repo";
 import * as terminalRepo from "@native/db/repositories/terminal.repo";
+import * as workspaceRepo from "@native/db/repositories/workspace.repo";
 import type { AgentDraft, Session } from "@native/db/types";
 import { readAgentSettings } from "@native/agents/agent-settings";
 import { readTranscript } from "@native/agents/transcript";
@@ -42,8 +43,9 @@ export async function draftAgentFromChat(sessionId: string): Promise<AgentDraft>
   const { session, workspaceId, codeProject } = place;
   const { model, effort, mode } = readAgentSettings(sessionId);
   const base = session.savedAgentId ? savedAgentRepo.getById(session.savedAgentId) : null;
+  const personal = workspaceRepo.getById(workspaceId)?.kind === "personal";
   const draft: AgentDraft = {
-    workspaceId,
+    workspaceId: personal ? workspaceRepo.getAll()[0]?.id : workspaceId,
     name: session.title || session.name,
     model,
     effort,
