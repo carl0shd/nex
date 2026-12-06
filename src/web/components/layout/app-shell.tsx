@@ -48,7 +48,8 @@ function AppShell(): React.JSX.Element {
       const opened =
         state.activeTaskId !== previous.activeTaskId ||
         state.replyFocus !== previous.replyFocus ||
-        state.viewRequest !== previous.viewRequest;
+        state.viewRequest !== previous.viewRequest ||
+        (state.focusedTaskId !== null && state.focusedTaskId !== previous.focusedTaskId);
       if (opened && state.activeTaskId) navigate("/");
     });
   }, [pathname, navigate]);

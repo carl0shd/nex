@@ -208,7 +208,7 @@ export function AppTaskCard({
               void navigator.clipboard.writeText(session.branch);
               notifyCompact({ tone: "green", title: "Branch name copied" });
             },
-            onExpand: () => openFocus(sessionId),
+            onExpand: layout === "strip" ? () => openFocus(sessionId) : undefined,
             onMinimize: () => setTaskMinimized(sessionId, true),
             onClose: () => showCloseTask(sessionId),
           }}
