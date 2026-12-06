@@ -11,7 +11,7 @@ import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { notifyCompact } from "@/lib/notify";
 import { repoAt } from "@/lib/repo-at";
 import { environmentsUsage, memoryBudget } from "@/lib/environments";
-import { buildSidebar, sidebarSections } from "@/lib/sidebar-model";
+import { buildSidebar, isQuietRun, sidebarSections } from "@/lib/sidebar-model";
 import { idleCount, machineEnvironments } from "@/lib/task-environment";
 import { useAddProjectStore } from "@/stores/add-project.store";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
@@ -199,7 +199,9 @@ export function AppSidebar() {
         actions={{
           onSelectTask: (id) => {
             navigate("/");
-            openTask(id);
+            const session = sessions.find((item) => item.id === id);
+            if (session && isQuietRun(session)) openFocus(id);
+            else openTask(id);
           },
           onFocusTask: (id) => {
             navigate("/");

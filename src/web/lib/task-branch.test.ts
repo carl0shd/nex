@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { taskBranchName, taskTitle, uniqueSlug, withBranchPrefix } from "@/lib/task-branch";
+import {
+  takenSlugs,
+  taskBranchName,
+  taskTitle,
+  uniqueSlug,
+  withBranchPrefix,
+} from "@/lib/task-branch";
 
 describe("taskBranchName", () => {
   it.each([
@@ -32,5 +38,28 @@ describe("uniqueSlug", () => {
   it("adds the first free number", () => {
     expect(uniqueSlug("fix-login", new Set())).toBe("fix-login");
     expect(uniqueSlug("fix-login", new Set(["fix-login", "fix-login-2"]))).toBe("fix-login-3");
+  });
+});
+
+describe("takenSlugs", () => {
+  it("counts task names, renamed task branches and existing branches under the prefix", () => {
+    const taken = takenSlugs(
+      "feat/",
+      [
+        { name: "fix-login", branch: "feat/fix-login-redirect" },
+        { name: "chat-1234", branch: "" },
+      ],
+      ["main", "feat/add-pricing", "fix/other"],
+    );
+    expect([...taken].toSorted()).toEqual([
+      "add-pricing",
+      "chat-1234",
+      "fix-login",
+      "fix-login-redirect",
+    ]);
+  });
+
+  it("takes every branch when the project has no prefix", () => {
+    expect([...takenSlugs("", [], ["main", "feat/x"])]).toEqual(["main", "feat/x"]);
   });
 });

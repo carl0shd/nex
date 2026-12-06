@@ -485,9 +485,9 @@ export async function renameBranch(
 }
 
 export async function isBranchPushed(repo: string, branch: string): Promise<boolean> {
-  const [remote, upstream] = await Promise.all([
+  const [onOrigin, merge] = await Promise.all([
     refExists(repo, `refs/remotes/origin/${branch}`),
-    gitSilent(repo, ["config", "--get", `branch.${branch}.remote`]),
+    gitSilent(repo, ["config", "--get", `branch.${branch}.merge`]),
   ]);
-  return remote || upstream !== "";
+  return onOrigin || merge === `refs/heads/${branch}`;
 }

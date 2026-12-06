@@ -17,12 +17,14 @@ import {
 import { fileAttachment, releaseAttachment } from "@/lib/attachments";
 import { cn } from "@/lib/utils";
 import { shortcutLabel } from "@/lib/app-shortcuts";
+import { hotkeyLabel } from "@/lib/shortcut";
 
 const DIALOG_PADDING_X = 40;
 const LABEL_ROUNDING_PX = 1;
 const ACTION_ROOM = 24;
 const MIN_WIDTH = 820;
 const MAX_WIDTH = 1040;
+const START_HOTKEY = "Mod+Enter";
 
 export function StartButton({
   chat,
@@ -41,7 +43,7 @@ export function StartButton({
   return (
     <Button
       variant="primary"
-      kbd="⌘↵"
+      kbd={hotkeyLabel(START_HOTKEY)}
       disabled={!ready || starting}
       aria-busy={starting}
       onClick={onClick}
@@ -100,7 +102,7 @@ export function NewTaskDialog({
   useEffect(() => () => attachmentsRef.current.forEach(releaseAttachment), []);
 
   useHotkey("Escape", () => onClose?.(), { target: dialogRef, enabled: !open && !starting });
-  useHotkey("Mod+Enter", start, { target: dialogRef, ignoreInputs: false });
+  useHotkey(START_HOTKEY, start, { target: dialogRef, ignoreInputs: false });
 
   const pillsKey = [
     fields.project ?? fields.workspace,

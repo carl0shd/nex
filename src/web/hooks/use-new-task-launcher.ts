@@ -20,7 +20,7 @@ import type { NewTaskDraft } from "@/hooks/use-task-fields";
 import { agentMessage } from "@/lib/agent-message";
 import { ipcErrorMessage } from "@/lib/ipc-error";
 import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
-import { taskSlug, taskTitle, uniqueSlug, withBranchPrefix } from "@/lib/task-branch";
+import { takenSlugs, taskSlug, taskTitle, uniqueSlug, withBranchPrefix } from "@/lib/task-branch";
 import { activeLimit, type AccountLimits } from "@/lib/usage";
 import { workspaceIcon } from "@/lib/workspace-icons";
 import { workspaceImageUrl } from "@/lib/workspace-image";
@@ -151,6 +151,7 @@ export function useNewTaskLauncher(onStarted?: () => void) {
   const startTask = useWorkspaceStore((s) => s.startTask);
   const startChat = useWorkspaceStore((s) => s.startChat);
   const openTask = useWorkspaceStore((s) => s.openTask);
+  const renameTask = useWorkspaceStore((s) => s.renameTask);
   const savedAgents = useSavedAgentsStore((s) => s.agents);
   const setAddAgentHint = useSettingsStore((s) => s.setAddAgentHint);
   const prefs = usePreferencesStore((s) => s.prefs);
@@ -206,14 +207,15 @@ export function useNewTaskLauncher(onStarted?: () => void) {
   };
 
   const branchName = (project: Project, message: string) => {
-    const prefix = project.branchPrefix.replace(/\/+$/, "");
-    const taken = new Set([
-      ...sessions.filter((session) => session.projectId === project.id).map((s) => s.name),
-      ...(data.branches[project.id] ?? [])
-        .filter((branch) => !prefix || branch.startsWith(`${prefix}/`))
-        .map((branch) => (prefix ? branch.slice(prefix.length + 1) : branch)),
-    ]);
-    return { name: uniqueSlug(taskSlug(message), taken), prefix };
+    const taken = takenSlugs(
+      project.branchPrefix,
+      sessions.filter((session) => session.projectId === project.id),
+      data.branches[project.id] ?? [],
+    );
+    return {
+      name: uniqueSlug(taskSlug(message), taken),
+      prefix: project.branchPrefix.replace(/\/+$/, ""),
+    };
   };
 
   const launch = async (draft: NewTaskDraft, prompt: string, title: string): Promise<Session> => {
@@ -228,9 +230,10 @@ export function useNewTaskLauncher(onStarted?: () => void) {
     if (saved) {
       const started = await window.api.runSavedAgent({
         agentId: saved.id,
-        message: prompt,
+        message: firstMessage ?? "",
         projectId: draft.project,
       });
+      if (withAttachments) await renameTask(started.id, title);
       if (changedSettings(saved, draft, defaults)) {
         void window.api.configureAgent(started.id, settings);
       }
@@ -264,10 +267,7 @@ export function useNewTaskLauncher(onStarted?: () => void) {
       });
     }
     if (withAttachments) {
-      await window.api.agentSend(
-        session.id,
-        await agentMessage(saved ? "" : prompt, draft.attachments),
-      );
+      await window.api.agentSend(session.id, await agentMessage(prompt, draft.attachments));
     }
     return session;
   };
