@@ -11,6 +11,7 @@ import {
   ensureWorkspaceMemory,
   folderOf,
   pageCount,
+  workspaceMemoryName,
 } from "@native/memory/brains";
 import { memoryChanged, sendSetupProgress } from "@native/memory/events";
 import { InstallError, installKioku, isInstalled, writeLauncher } from "@native/memory/install";
@@ -132,7 +133,7 @@ export async function memoryStatus(): Promise<MemoryStatus> {
   const countOf = (name: string | null) => (name ? pageCount(name) : Promise.resolve(0));
   const [personalCount, workspaceCounts, projectCounts] = await Promise.all([
     pageCount(settings.personal),
-    Promise.all(shown.map((workspace) => countOf(workspace.brain))),
+    Promise.all(shown.map((workspace) => countOf(workspaceMemoryName(workspace)))),
     Promise.all(projects.map((project) => countOf(project.brain))),
   ]);
   return {
@@ -144,7 +145,7 @@ export async function memoryStatus(): Promise<MemoryStatus> {
     },
     workspaces: shown.map((workspace, index) => ({
       workspaceId: workspace.id,
-      name: workspace.brain,
+      name: workspaceMemoryName(workspace),
       count: workspaceCounts[index],
     })),
     projects: projects.map((project, index) => ({
