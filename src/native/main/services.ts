@@ -1,0 +1,37 @@
+import * as workspaceRepo from "@native/db/repositories/workspace.repo";
+import { nexNote } from "@native/agents/nex-note";
+import { registerSpawnSource } from "@native/agents/spawn-plan";
+import { initBackground } from "@native/main/background";
+import { initMemory } from "@native/memory";
+import { initNexMcp } from "@native/nex-mcp";
+import { initSavedAgents } from "@native/saved-agents";
+import { savedAgentSpawn } from "@native/saved-agents/spawn";
+
+const workspaceNames = new Map<string, string>();
+
+function workspaceNameFor(sessionId: string, workspaceId: string): string | undefined {
+  const known = workspaceNames.get(sessionId);
+  if (known !== undefined) return known;
+  const name = workspaceRepo.getById(workspaceId)?.name;
+  if (name !== undefined) workspaceNames.set(sessionId, name);
+  return name;
+}
+
+export function startServices(): void {
+  registerSpawnSource("nex", (context) => ({
+    note: nexNote(context, workspaceNameFor(context.session.id, context.workspaceId)),
+  }));
+  registerSpawnSource("chat", ({ session, codeProject }) =>
+    session.kind === "chat" && codeProject
+      ? {
+          addDirs: [codeProject.path],
+          env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+        }
+      : null,
+  );
+  registerSpawnSource("agent", savedAgentSpawn);
+  initNexMcp();
+  initMemory();
+  initSavedAgents();
+  initBackground();
+}

@@ -4,6 +4,7 @@ import { electronApp, optimizer } from "@electron-toolkit/utils";
 import { createMainWindow, getMainWindow, setQuitting } from "./app-window";
 import { createApplicationMenu } from "./menu";
 import { registerIPCHandlers } from "@native/ipc/handlers";
+import { startServices } from "@native/main/services";
 import { initDatabase, closeDatabase } from "@native/db/database";
 import { scanAllTranscripts } from "@native/usage/ingest";
 import { registerScheme, registerHandler } from "@native/protocol/nex-file";
@@ -42,6 +43,7 @@ app.whenReady().then(() => {
   resetAllStatus();
   sweepOrphanBuffers(new Set(getAllIds()));
   registerIPCHandlers();
+  startServices();
   removeLegacyHooks();
   initSpeech();
   createApplicationMenu();
