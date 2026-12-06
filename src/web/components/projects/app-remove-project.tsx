@@ -18,6 +18,7 @@ export function AppRemoveProject() {
   const remove = async () => {
     setRemoving(true);
     try {
+      if (project.brain) await window.api.setProjectMemory(project.id, false).catch(() => null);
       await removeProject(project.id);
       notifyCompact({ tone: "neutral", title: `${project.name} removed` });
     } catch {

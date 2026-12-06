@@ -14,6 +14,7 @@ import { projectConfig } from "@/lib/project-detect";
 import { repoAt } from "@/lib/repo-at";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 import { useAddProjectStore } from "@/stores/add-project.store";
+import { memoryReady, useMemoryStore } from "@/stores/memory.store";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import { workspaceIcon } from "@/lib/workspace-icons";
@@ -122,6 +123,18 @@ function useEnvironmentSupport() {
   };
 }
 
+async function applyProjectMemory(projectId: string, on: boolean, name: string) {
+  try {
+    const project = await window.api.setProjectMemory(projectId, on);
+    useWorkspaceStore.setState((state) => ({
+      projects: state.projects.map((item) => (item.id === project.id ? project : item)),
+    }));
+  } catch {
+    notifyCompact({ tone: "red", title: `Couldn’t change ${name}’s memory` });
+  }
+  void useMemoryStore.getState().refresh();
+}
+
 export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) {
   const projectId = useAddProjectStore((s) => s.projectId);
   const editing = useWorkspaceStore((s) => s.projects.find((item) => item.id === projectId));
@@ -139,9 +152,17 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
   const updateProject = useWorkspaceStore((s) => s.updateProject);
   const editingReady = useInspected(editing?.path);
   const local = useLocalRepos(!editing && Boolean(workspace));
+  const memoryStatus = useMemoryStore((s) => s.status);
   if (!workspace || (editing && !editingReady)) return null;
-  const shown = (config: ProjectConfig): ProjectConfig =>
-    environments.supported ? config : { ...config, environment: undefined };
+  const remembers = memoryReady(memoryStatus);
+  const editingMemory = Boolean(
+    editing && memoryStatus?.projects.find((project) => project.projectId === editing.id)?.name,
+  );
+  const shown = (config: ProjectConfig): ProjectConfig => ({
+    ...config,
+    environment: environments.supported ? config.environment : undefined,
+    memory: remembers ? (editing ? editingMemory : true) : undefined,
+  });
 
   const save = async ({ config }: NewProject) => {
     if (!editing) return;
@@ -153,6 +174,9 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
           .filter((command) => command.on)
           .map(({ name, command }) => ({ name, command })),
       });
+      if (config.memory !== undefined && config.memory !== editingMemory) {
+        await applyProjectMemory(editing.id, config.memory, editing.name);
+      }
       notifyCompact({ tone: "green", title: `${editing.name} saved` });
     } catch {
       notifyCompact({ tone: "red", title: `Couldn’t save ${editing.name}` });
@@ -162,7 +186,7 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
   const add = async ({ repo, config }: NewProject) => {
     hide();
     try {
-      await createProject({
+      const project = await createProject({
         workspaceId: workspace.id,
         name: repo.name,
         path: repo.path,
@@ -171,6 +195,7 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
           .filter((command) => command.on)
           .map(({ name, command }) => ({ name, command })),
       });
+      if (config.memory) await applyProjectMemory(project.id, true, repo.name);
       notifyCompact({ tone: "green", title: `${repo.name} added to ${workspace.name}` });
     } catch {
       notifyCompact({ tone: "red", title: `Couldn’t add ${repo.name}` });
@@ -218,6 +243,7 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
         }}
         onChooseFolder={chooseFolder}
         onDropFolder={dropFolder}
+        memory={remembers ? { workspace: workspace.name, isNew: !editing } : undefined}
         onAdd={(project) => void (editing ? save(project) : add(project))}
         onCancel={hide}
       />

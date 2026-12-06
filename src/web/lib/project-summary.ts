@@ -44,3 +44,8 @@ export function commandsPhrase(names: readonly string[]): Phrase {
 }
 
 export const phraseText = (phrase: Phrase) => phrase.map((part) => part.text).join("");
+
+export function memoryPhrase(on: boolean, projectName: string): Phrase {
+  if (!on) return [{ text: "Tasks and chats here keep no memory of their own" }];
+  return [{ text: "Tasks and chats here share " }, { text: `${projectName} memory`, name: true }];
+}
