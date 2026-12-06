@@ -188,6 +188,7 @@ export const IPC = {
   CHAT_START: "chat:start",
   SESSION_GET_ARCHIVED: "session:get-archived",
   SESSION_RESTORE: "session:restore",
+  SESSION_SEE_RUN: "session:see-run",
   SESSION_CHANGED: "session:changed",
   SESSION_REFINE_TITLE: "session:refine-title",
   SESSION_FILES: "session:files",

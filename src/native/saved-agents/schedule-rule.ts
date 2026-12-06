@@ -107,3 +107,22 @@ export function planDueRuns(
     ),
   };
 }
+
+function sameRule(a: ScheduleRule, b: ScheduleRule): boolean {
+  if (a.type === "every") return b.type === "every" && a.minutes === b.minutes;
+  if (b.type === "every") return false;
+  const days = (rule: { weekdays: number[] }) => [...rule.weekdays].sort().join(",");
+  return a.time === b.time && days(a) === days(b);
+}
+
+export function keepsNextRun(
+  before: Pick<AgentSchedule, "rule" | "enabled"> | undefined,
+  after: Pick<AgentSchedule, "rule" | "enabled" | "nextRunAt">,
+): boolean {
+  return Boolean(
+    before &&
+    after.nextRunAt &&
+    before.enabled === after.enabled &&
+    sameRule(before.rule, after.rule),
+  );
+}

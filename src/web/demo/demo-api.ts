@@ -80,6 +80,7 @@ const session = (
   runTrigger: null,
   runResult: null,
   runLate: false,
+  runSeen: false,
   archived: false,
   archivedAt: null,
 });
@@ -397,7 +398,7 @@ const overrides: Partial<NexAPI> = {
   searchMemory: async () => [],
   getMemoryEvents: async () => [],
   listSessionFiles: async () => [],
-  getNexMcpStatus: async () => ({ running: false, port: null }),
+  getNexMcpStatus: async () => ({ running: true, port: null }),
   pathForFile: () => "",
   setZoomFactor: () => {},
   ptyWrite: () => {},

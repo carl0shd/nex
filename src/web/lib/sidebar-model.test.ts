@@ -77,6 +77,7 @@ const session = (overrides: Partial<Session>): Session => ({
   runTrigger: null,
   runResult: null,
   runLate: false,
+  runSeen: false,
   archived: false,
   archivedAt: null,
   ...overrides,
@@ -214,9 +215,10 @@ describe("stripSessions", () => {
       session({ id: "q", kind: "chat", runTrigger: "schedule", runResult: "quiet" }),
       session({ id: "m", kind: "chat", runTrigger: "manual", runResult: "quiet" }),
       session({ id: "n", kind: "chat", runTrigger: "interval", runResult: "attention" }),
+      session({ id: "r", kind: "chat", runTrigger: "interval", runResult: "quiet", runSeen: true }),
     ];
     const strip = stripSessions({ workspaces: [workspace({})], projects: [project({})], sessions });
-    expect(strip.map((item) => item.id)).toEqual(["s1", "m", "n"]);
+    expect(strip.map((item) => item.id)).toEqual(["s1", "m", "n", "r"]);
   });
 });
 
@@ -267,6 +269,23 @@ describe("sidebarEntries", () => {
       asking: new Set(["asks"]),
     });
     expect(entries.map((entry) => entry.status)).toEqual(["waiting", "waiting", "idle"]);
+  });
+
+  it("lets an automatic run leave Needs you once the user has seen it", () => {
+    const [entry] = sidebarEntries({
+      workspaces: [workspace({})],
+      projects: [project({})],
+      sessions: [
+        session({
+          kind: "chat",
+          runTrigger: "schedule",
+          runResult: "attention",
+          runSeen: true,
+        }),
+      ],
+      terminals: [],
+    });
+    expect(entry.status).toBe("idle");
   });
 
   it("carries the saved agent and the automatic run marks", () => {

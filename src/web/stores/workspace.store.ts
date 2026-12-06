@@ -16,6 +16,7 @@ import type { SessionChange } from "@native/chats/types";
 import type { NexView } from "@native/nex-mcp/types";
 import { placeSubset } from "@/lib/agent-strip";
 import { DEFAULT_DOCK, type DockState, type DockTab } from "@/lib/dock";
+import { runAwaitsUser } from "@/lib/sidebar-model";
 import { badgeFields, storedWorkspaceIcon, type WorkspaceIconName } from "@/lib/workspace-icons";
 
 type TerminalState = Pick<Terminal, "id" | "sessionId" | "type" | "status" | "name" | "isPrimary">;
@@ -175,6 +176,11 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
   const syncRunning = async (sessionId: string) => {
     const states = await window.api.agentStates();
     get().setAgentRunning(sessionId, states[sessionId] === "running");
+  };
+
+  const seeRun = (id: string) => {
+    const session = get().sessions.find((item) => item.id === id);
+    if (session && runAwaitsUser(session)) void window.api.seeRun(id);
   };
 
   const leaveFocusFor = (id: string) => {
@@ -460,10 +466,12 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       if (workspace) setCollapsed(id, !workspace.collapsed);
     },
     selectTask: (id) => {
+      seeRun(id);
       setMinimized(id, false);
       set({ activeTaskId: id, homeView: "tasks", focusedTaskId: leaveFocusFor(id) });
     },
     openTask: (id, insert) => {
+      seeRun(id);
       setMinimized(id, false);
       set((state) => ({
         activeTaskId: id,
@@ -490,6 +498,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       set((state) => (state.replyFocus?.request === request ? { replyFocus: null } : state)),
     showOverview: () => set({ activeTaskId: null, homeView: "overview", focusedTaskId: null }),
     openFocus: (id) => {
+      seeRun(id);
       setMinimized(id, false);
       set({ activeTaskId: id, homeView: "tasks", focusedTaskId: id });
     },

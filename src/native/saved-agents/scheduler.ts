@@ -6,20 +6,30 @@ import * as workspaceRepo from "@native/db/repositories/workspace.repo";
 import type { AgentSchedule, Session } from "@native/db/types";
 import {
   agentState,
+  onAgentStopped,
   onAgentTurnEnd,
   stopAgent,
   type AgentTurnEnd,
 } from "@native/agents/agent-runner";
-import { pendingPermissions } from "@native/agents/permissions";
 import { publishSession } from "@native/chats/session-events";
 import { publishSchedules } from "@native/saved-agents/events";
-import { isAutomaticRun } from "@native/saved-agents/quiet-runs";
-import { firstRunAt, planDueRuns } from "@native/saved-agents/schedule-rule";
+import {
+  awaitsUser,
+  isAutomaticRun,
+  seesRun,
+  type RunSeenBy,
+} from "@native/saved-agents/quiet-runs";
+import {
+  firstRunAt,
+  keepsNextRun,
+  planDueRuns,
+  type ScheduleAdvance,
+} from "@native/saved-agents/schedule-rule";
 import { runSavedAgent } from "@native/saved-agents/run";
 
 const TICK_MS = 30_000;
 const FIRST_TICK_MS = 5_000;
-const STOP_QUIET_RUN_MS = 1_000;
+const STOP_JUDGED_RUN_MS = 1_000;
 const DEFAULT_CHECK = "Run your check.";
 
 let ticking = false;
@@ -31,13 +41,17 @@ function canRun(agentId: string): boolean {
   return Boolean(agent && workspace && !workspace.archived);
 }
 
-const stillChecking = (agentId: string) =>
-  sessionRepo
-    .getBySavedAgent(agentId)
+function stillChecking(schedule: AgentSchedule): boolean {
+  return sessionRepo
+    .getBySavedAgent(schedule.agentId)
     .some(
       (session) =>
-        !session.archived && isAutomaticRun(session) && agentState(session.id) === "running",
+        !session.archived &&
+        isAutomaticRun(session) &&
+        (agentState(session.id) === "running" ||
+          (schedule.kind === "interval" && awaitsUser(session))),
     );
+}
 
 function startRun(schedule: AgentSchedule, late: boolean): Promise<Session> {
   return runSavedAgent({
@@ -48,6 +62,14 @@ function startRun(schedule: AgentSchedule, late: boolean): Promise<Session> {
   });
 }
 
+function recordRun(advance: ScheduleAdvance, at: Date) {
+  agentScheduleRepo.setRun(advance.id, {
+    lastRunAt: at.toISOString(),
+    nextRunAt: advance.nextRunAt,
+  });
+  publishSchedules();
+}
+
 async function tick(): Promise<void> {
   if (ticking) return;
   ticking = true;
@@ -56,13 +78,19 @@ async function tick(): Promise<void> {
     const due = agentScheduleRepo.getDue(now.toISOString());
     if (due.length > 0) {
       const { runs, advances } = planDueRuns(due, now);
-      for (const advance of advances) agentScheduleRepo.setRun(advance.id, advance);
+      for (const advance of advances) {
+        agentScheduleRepo.setRun(advance.id, { nextRunAt: advance.nextRunAt });
+      }
       publishSchedules();
       for (const run of runs) {
-        if (!canRun(run.schedule.agentId) || stillChecking(run.schedule.agentId)) continue;
-        await startRun(run.schedule, run.late).catch((error: unknown) =>
-          console.warn(`Couldn't start the scheduled run of ${run.schedule.agentId}:`, error),
-        );
+        const { schedule } = run;
+        if (!canRun(schedule.agentId) || stillChecking(schedule)) continue;
+        const advance = advances.find((item) => item.id === schedule.id);
+        await startRun(schedule, run.late)
+          .then(() => advance && recordRun(advance, now))
+          .catch((error: unknown) =>
+            console.warn(`Couldn't start the scheduled run of ${schedule.agentId}:`, error),
+          );
       }
     }
   } finally {
@@ -73,21 +101,29 @@ async function tick(): Promise<void> {
 function judgeFirstTurn(sessionId: string, turn: AgentTurnEnd) {
   if (judged.has(sessionId)) return;
   const session = sessionRepo.getById(sessionId);
-  if (!session || !isAutomaticRun(session) || session.runResult !== null) return;
+  if (!session || !isAutomaticRun(session) || session.runSeen) return;
   judged.add(sessionId);
-  const asking = pendingPermissions().some((request) => request.sessionId === sessionId);
-  const result = turn.isError || asking ? "attention" : "quiet";
-  sessionRepo.update(sessionId, { runResult: result });
-  publishSession(sessionId);
-  if (result !== "quiet") return;
+  if (session.runResult === null) {
+    sessionRepo.update(sessionId, { runResult: turn.isError ? "attention" : "quiet" });
+    publishSession(sessionId);
+  }
   setTimeout(() => {
     if (agentState(sessionId) === "idle") stopAgent(sessionId);
-  }, STOP_QUIET_RUN_MS);
+  }, STOP_JUDGED_RUN_MS);
 }
 
-export function rescheduleAgent(agentId: string): void {
+export function seeRun(sessionId: string, by: RunSeenBy): void {
+  const session = sessionRepo.getById(sessionId);
+  if (!session || !seesRun(session, by)) return;
+  sessionRepo.update(sessionId, { runSeen: true });
+  publishSession(sessionId);
+}
+
+export function rescheduleAgent(agentId: string, before: readonly AgentSchedule[] = []): void {
   const now = new Date();
   for (const schedule of agentScheduleRepo.getByAgent(agentId)) {
+    const saved = before.find((item) => item.id === schedule.id);
+    if (keepsNextRun(saved, schedule)) continue;
     agentScheduleRepo.setRun(schedule.id, { nextRunAt: firstRunAt(schedule, now) });
   }
   publishSchedules();
@@ -96,12 +132,10 @@ export function rescheduleAgent(agentId: string): void {
 export async function runScheduleNow(scheduleId: string): Promise<Session | null> {
   const schedule = agentScheduleRepo.getAll().find((item) => item.id === scheduleId);
   if (!schedule || !canRun(schedule.agentId)) return null;
-  agentScheduleRepo.setRun(schedule.id, {
-    lastRunAt: new Date().toISOString(),
-    nextRunAt: schedule.nextRunAt,
-  });
-  publishSchedules();
-  return startRun(schedule, false);
+  const now = new Date();
+  const session = await startRun(schedule, false);
+  recordRun({ id: schedule.id, nextRunAt: schedule.nextRunAt }, now);
+  return session;
 }
 
 export function initScheduler(): void {
@@ -112,6 +146,9 @@ export function initScheduler(): void {
     }
   }
   onAgentTurnEnd(judgeFirstTurn);
+  onAgentStopped((sessionId, reason) => {
+    if (reason === "closed") judged.delete(sessionId);
+  });
   powerMonitor.on("resume", () => void tick());
   setTimeout(() => void tick(), FIRST_TICK_MS);
   setInterval(() => void tick(), TICK_MS);

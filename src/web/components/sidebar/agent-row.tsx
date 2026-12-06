@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Ellipsis, MessageSquarePlus, PenLine, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Ellipsis, MessageSquarePlus, PenLine, Trash2 } from "lucide-react";
 import { HoverSwap } from "@/components/atoms/hover-swap";
 import { StatusDot } from "@/components/atoms/status-dot";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
@@ -13,12 +13,16 @@ export function AgentRow({
   badge,
   onOpen,
   onEdit,
+  onMoveUp,
+  onMoveDown,
   onDelete,
 }: {
   agent: SidebarAgent;
   badge?: ReactNode;
   onOpen?: () => void;
   onEdit?: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
   onDelete?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -81,6 +85,16 @@ export function AgentRow({
         {onEdit && (
           <MenuItem icon={PenLine} onSelect={run(onEdit)}>
             Edit agent
+          </MenuItem>
+        )}
+        {onMoveUp && (
+          <MenuItem icon={ArrowUp} onSelect={run(onMoveUp)}>
+            Move up
+          </MenuItem>
+        )}
+        {onMoveDown && (
+          <MenuItem icon={ArrowDown} onSelect={run(onMoveDown)}>
+            Move down
           </MenuItem>
         )}
         {onDelete && (

@@ -57,5 +57,7 @@ export function initInbox(): void {
       setTimeout(() => flush(sessionId), DELIVER_DELAY_MS),
     );
   });
-  onAgentStopped((sessionId) => dropInbox(sessionId));
+  onAgentStopped((sessionId, reason) => {
+    if (reason === "closed") dropInbox(sessionId);
+  });
 }

@@ -346,9 +346,9 @@ export function AppTaskAgent({
     !items
       .slice(interruptedAt)
       .some((item) => item.kind === "divider" && INTERRUPTED_LABEL === item.label);
-  const interrupt = () => {
+  const interrupt = (reason: "interrupt" | "stop" = "stop") => {
     if (working) setInterruptedAt(items.length);
-    void window.api.agentInterrupt(sessionId);
+    void window.api.agentInterrupt(sessionId, reason);
     setAgentRunning(sessionId, false);
   };
   const busyCompacting = Boolean(live.compacting);
@@ -496,7 +496,7 @@ export function AppTaskAgent({
           context={context}
           sending={sending}
           queued={queued}
-          onQueuedSend={interrupt}
+          onQueuedSend={() => interrupt("interrupt")}
           onQueuedEdit={(id) => {
             const message = queued.find((item) => item.id === id);
             setQueued((current) => current.filter((item) => item.id !== id));
@@ -668,7 +668,7 @@ export function AppTaskAgent({
             }
             void content.then((message) => window.api.agentSend(sessionId, message));
           }}
-          onStop={interrupt}
+          onStop={() => interrupt()}
         />
       )}
     </div>

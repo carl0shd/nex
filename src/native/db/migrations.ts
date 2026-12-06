@@ -233,6 +233,8 @@ const migrations: string[] = [
   UPDATE sessions SET kind = 'folder' WHERE branch = '';
   CREATE INDEX idx_sessions_parent ON sessions(parent_id);
   CREATE INDEX idx_sessions_saved_agent ON sessions(saved_agent_id);`,
+
+  `ALTER TABLE sessions ADD COLUMN run_seen INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -81,6 +81,7 @@ export function AppSidebar() {
   const showNewTask = useNewTaskStore((s) => s.show);
   const openFocus = useWorkspaceStore((s) => s.openFocus);
   const savedAgents = useSavedAgentsStore((s) => s.agents);
+  const moveAgent = useSavedAgentsStore((s) => s.move);
   const requests = usePermissionStore((s) => s.requests);
   const showAgentDialog = useAgentDialogStore((s) => s.show);
   const editAgent = useAgentDialogStore((s) => s.edit);
@@ -215,6 +216,7 @@ export function AppSidebar() {
           onOpenAgent: (id) => showNewTask(undefined, { mode: "chat", savedAgentId: id }),
           onEditAgent: editAgent,
           onDeleteAgent: setDeletingAgent,
+          onMoveAgent: (id, move) => void moveAgent(id, move),
         }}
         onOverview={openOverview}
         onTasks={openTasks}

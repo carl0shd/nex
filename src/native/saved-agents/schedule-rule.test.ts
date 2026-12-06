@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { AgentSchedule, ScheduleRule } from "@native/db/types";
 import {
   firstRunAt,
+  keepsNextRun,
   lastOccurrence,
   nextRun,
   parseTime,
@@ -146,5 +147,23 @@ describe("planDueRuns", () => {
       runs: [],
       advances: [{ id: "s1", nextRunAt: null }],
     });
+  });
+});
+
+describe("keepsNextRun", () => {
+  const saved = schedule("s1", "a1", weekly([MONDAY]), at(7, 9));
+
+  it("keeps the next run, a missed one too, when the rule and switch stay the same", () => {
+    expect(keepsNextRun(saved, { ...saved })).toBe(true);
+    expect(keepsNextRun(saved, { ...saved, rule: weekly([MONDAY]) })).toBe(true);
+    const twice = { ...saved, rule: weekly([WEDNESDAY, MONDAY]) };
+    expect(keepsNextRun(twice, { ...twice, rule: weekly([MONDAY, WEDNESDAY]) })).toBe(true);
+  });
+
+  it("recomputes a new, changed or never planned schedule", () => {
+    expect(keepsNextRun(undefined, saved)).toBe(false);
+    expect(keepsNextRun(saved, { ...saved, rule: weekly([WEDNESDAY]) })).toBe(false);
+    expect(keepsNextRun(saved, { ...saved, enabled: false })).toBe(false);
+    expect(keepsNextRun(saved, { ...saved, nextRunAt: null })).toBe(false);
   });
 });

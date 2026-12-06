@@ -128,8 +128,13 @@ export function shownSessions(
   );
 }
 
-export const isQuietRun = (session: Pick<Session, "runTrigger" | "runResult">) =>
-  isAutomatic(session) && session.runResult === "quiet";
+type RunFields = Pick<Session, "runTrigger" | "runResult" | "runSeen">;
+
+export const isQuietRun = (session: RunFields) =>
+  isAutomatic(session) && session.runResult === "quiet" && !session.runSeen;
+
+export const runAwaitsUser = (session: RunFields) =>
+  isAutomatic(session) && session.runResult === "attention" && !session.runSeen;
 
 export const stripSessions = (
   source: Pick<SidebarSource, "workspaces" | "projects" | "generalProjects" | "sessions">,
@@ -178,7 +183,7 @@ export function sidebarEntries(source: EntrySource): SidebarEntry[] {
     )
     .map(({ session, workspace }) => {
       const agent = session.savedAgentId ? agents.get(session.savedAgentId) : undefined;
-      const waiting = source.asking?.has(session.id) || session.runResult === "attention";
+      const waiting = source.asking?.has(session.id) || runAwaitsUser(session);
       const status = waiting ? "waiting" : taskStatus(agentStatuses.get(session.id) ?? []);
       const env = sidebarEnv(source.environments?.[session.id]);
       const automatic = isAutomatic(session);

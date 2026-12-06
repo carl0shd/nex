@@ -172,7 +172,7 @@ import { publishSession } from "@native/chats/session-events";
 import { refineSessionTitle } from "@native/chats/refine-title";
 import { listSessionFiles, readSessionFile, watchSessionFiles } from "@native/chats/chat-files";
 import { runSavedAgent } from "@native/saved-agents/run";
-import { rescheduleAgent, runScheduleNow } from "@native/saved-agents/scheduler";
+import { rescheduleAgent, runScheduleNow, seeRun } from "@native/saved-agents/scheduler";
 import { draftAgentFromChat, startAgentInterview } from "@native/saved-agents/drafts";
 import {
   forgetMemory,
@@ -538,13 +538,16 @@ export function registerIPCHandlers(): void {
     event.sender.once("destroyed", () => stopWorktreeWatchersFor(event.sender.id));
   });
 
-  ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) =>
-    sendToAgent(sessionId, content),
-  );
+  ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) => {
+    seeRun(sessionId, "answered");
+    sendToAgent(sessionId, content);
+  });
   ipcMain.handle(IPC.AGENT_SWITCH_ACCOUNT, (_, sessionId: string, accountId: string) =>
     switchAgentAccount(sessionId, accountId),
   );
-  ipcMain.handle(IPC.AGENT_INTERRUPT, (_, sessionId: string) => interruptAgent(sessionId));
+  ipcMain.handle(IPC.AGENT_INTERRUPT, (_, sessionId: string, reason: "interrupt" | "stop") =>
+    interruptAgent(sessionId, reason === "interrupt" ? "interrupt" : "stop"),
+  );
   ipcMain.handle(IPC.AGENT_STATES, () => agentStates());
   ipcMain.handle(IPC.AGENT_BACKGROUND_ALL, () => backgroundCommands());
   ipcMain.handle(IPC.AGENT_TASKS_ALL, () => agentTasks());
@@ -812,6 +815,7 @@ function sendToWindows(channel: string, payload?: unknown): void {
 }
 
 const sessionFileWatchers = new Map<string, { stop: () => void; count: number }>();
+const sessionFileSenders = new Set<number>();
 
 function stopSessionFileWatchersFor(senderId: number): void {
   const prefix = `${senderId}:`;
@@ -825,6 +829,7 @@ function stopSessionFileWatchersFor(senderId: number): void {
 function registerChatIPC(): void {
   ipcMain.handle(IPC.CHAT_START, (_, input: StartChatInput) => startChat(input));
   ipcMain.handle(IPC.SESSION_GET_ARCHIVED, () => sessionRepo.getArchived());
+  ipcMain.handle(IPC.SESSION_SEE_RUN, (_, id: string) => seeRun(id, "opened"));
   ipcMain.handle(IPC.SESSION_RESTORE, (_, id: string) => {
     const session = sessionRepo.restore(id);
     publishSession(id);
@@ -851,7 +856,17 @@ function registerChatIPC(): void {
       event.sender.send(IPC.SESSION_FILES_CHANGED, { sessionId });
     });
     sessionFileWatchers.set(key, { stop, count: 1 });
-    event.sender.once("destroyed", () => stopSessionFileWatchersFor(event.sender.id));
+    const sender = event.sender;
+    if (sessionFileSenders.has(sender.id)) return;
+    sessionFileSenders.add(sender.id);
+    const senderId = sender.id;
+    sender.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) stopSessionFileWatchersFor(senderId);
+    });
+    sender.once("destroyed", () => {
+      stopSessionFileWatchersFor(senderId);
+      sessionFileSenders.delete(senderId);
+    });
   });
   ipcMain.handle(IPC.SESSION_FILES_WATCH_STOP, (event, sessionId: string) => {
     const key = `${event.sender.id}:${sessionId}`;
@@ -883,9 +898,10 @@ function registerSavedAgentIPC(): void {
     changed();
     rescheduleAgent(id);
   });
-  ipcMain.handle(IPC.SAVED_AGENT_REORDER, (_, workspaceId: string, orderedIds: string[]) =>
-    savedAgentRepo.reorder(workspaceId, orderedIds),
-  );
+  ipcMain.handle(IPC.SAVED_AGENT_REORDER, (_, workspaceId: string, orderedIds: string[]) => {
+    savedAgentRepo.reorder(workspaceId, orderedIds);
+    changed();
+  });
   ipcMain.handle(IPC.SAVED_AGENT_RUN, (_, input: RunSavedAgentInput) => runSavedAgent(input));
   ipcMain.handle(IPC.SAVED_AGENT_INTERVIEW, (_, workspaceId: string) =>
     startAgentInterview(workspaceId),
@@ -895,8 +911,9 @@ function registerSavedAgentIPC(): void {
   );
   ipcMain.handle(IPC.SCHEDULE_GET_ALL, () => agentScheduleRepo.getAll());
   ipcMain.handle(IPC.SCHEDULE_SAVE, (_, agentId: string, schedules: AgentScheduleInput[]) => {
+    const before = agentScheduleRepo.getByAgent(agentId);
     agentScheduleRepo.replaceForAgent(agentId, schedules);
-    rescheduleAgent(agentId);
+    rescheduleAgent(agentId, before);
     return agentScheduleRepo.getByAgent(agentId);
   });
   ipcMain.handle(IPC.SCHEDULE_RUN_NOW, (_, scheduleId: string) => runScheduleNow(scheduleId));

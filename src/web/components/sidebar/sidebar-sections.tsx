@@ -12,6 +12,7 @@ import type {
   SidebarSections as Sections,
   WorkspaceMark,
 } from "@/components/sidebar/types";
+import type { AgentMove } from "@/lib/agent-order";
 import { collapseIdle } from "@/lib/sidebar-model";
 import { cn } from "@/lib/utils";
 
@@ -26,6 +27,7 @@ export interface SectionActions {
   onOpenAgent?: (id: string) => void;
   onEditAgent?: (id: string) => void;
   onDeleteAgent?: (id: string) => void;
+  onMoveAgent?: (id: string, move: AgentMove) => void;
 }
 
 function WorkspaceBadge({ workspace, project }: { workspace: WorkspaceMark; project?: string }) {
@@ -219,13 +221,23 @@ export function SidebarSections({
           addLabel="New agent"
           onAdd={actions.onNewAgent}
         />
-        {agents.map((agent) => (
+        {agents.map((agent, index) => (
           <div key={agent.id} className="flex flex-col gap-px">
             <AgentRow
               agent={agent}
               badge={showWorkspace && <WorkspaceBadge workspace={agent.workspace} />}
               onOpen={actions.onOpenAgent && (() => actions.onOpenAgent?.(agent.id))}
               onEdit={actions.onEditAgent && (() => actions.onEditAgent?.(agent.id))}
+              onMoveUp={
+                actions.onMoveAgent && agents[index - 1]?.workspace.id === agent.workspace.id
+                  ? () => actions.onMoveAgent?.(agent.id, -1)
+                  : undefined
+              }
+              onMoveDown={
+                actions.onMoveAgent && agents[index + 1]?.workspace.id === agent.workspace.id
+                  ? () => actions.onMoveAgent?.(agent.id, 1)
+                  : undefined
+              }
               onDelete={actions.onDeleteAgent && (() => actions.onDeleteAgent?.(agent.id))}
             />
             {agent.quiet.length > 0 && <QuietRuns runs={agent.quiet} {...list} />}

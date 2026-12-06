@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "child_process";
 import { extraAgentArgs } from "@native/main/preferences";
 import { randomUUID } from "crypto";
-import { existsSync, mkdirSync, writeFileSync } from "fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
 import { BrowserWindow, shell } from "electron";
 import * as agentRepo from "@native/db/repositories/agent.repo";
@@ -87,11 +87,21 @@ const CONTROL_TIMEOUT_MS = 15_000;
 const STDERR_LINES = 40;
 let latestCommands: AgentCommand[] = [];
 
+const runDir = () => join(getNexDir(), "run");
+const mcpConfigFile = (sessionId: string) => join(runDir(), `mcp-${sessionId}.json`);
+
+function dropMcpConfig(sessionId: string) {
+  rmSync(mcpConfigFile(sessionId), { force: true });
+}
+
+export function clearAgentRunFiles(): void {
+  rmSync(runDir(), { recursive: true, force: true });
+}
+
 function planMcpConfig(sessionId: string, plan: SpawnPlan): string[] {
   if (Object.keys(plan.mcpServers).length === 0) return [];
-  const dir = join(getNexDir(), "run");
-  const file = join(dir, `mcp-${sessionId}.json`);
-  mkdirSync(dir, { recursive: true });
+  const file = mcpConfigFile(sessionId);
+  mkdirSync(runDir(), { recursive: true });
   writeFileSync(file, JSON.stringify({ mcpServers: plan.mcpServers }), { mode: 0o600 });
   return [file];
 }
@@ -124,7 +134,7 @@ export interface AgentTurnEnd {
   isError: boolean;
 }
 
-export type AgentStopReason = "interrupt" | "closed";
+export type AgentStopReason = "interrupt" | "stop" | "closed";
 
 const turnEndListeners = new Set<(sessionId: string, turn: AgentTurnEnd) => void>();
 const stoppedListeners = new Set<(sessionId: string, reason: AgentStopReason) => void>();
@@ -443,6 +453,7 @@ function start(sessionId: string): RunningAgent {
   const ended = (code: number | null) => {
     if (agents.get(sessionId) !== entry) return;
     agents.delete(sessionId);
+    dropMcpConfig(sessionId);
     dropPermissionsFor(sessionId);
     clearBackground(sessionId);
     endTrackedAgentTasks(sessionId);
@@ -483,11 +494,11 @@ export function agentCommands(sessionId: string): AgentCommand[] {
   return commandsBySession.get(sessionId) ?? latestCommands;
 }
 
-export function interruptAgent(sessionId: string): void {
+export function interruptAgent(sessionId: string, reason: "interrupt" | "stop" = "stop"): void {
   if (!agents.has(sessionId)) return;
   control(sessionId, { subtype: "interrupt" });
   setState(sessionId, "idle");
-  notifyAll(stoppedListeners, sessionId, "interrupt");
+  notifyAll(stoppedListeners, sessionId, reason);
 }
 
 export async function stopAgentTask(sessionId: string, taskId: string): Promise<boolean> {
@@ -627,12 +638,14 @@ export function stopAgent(sessionId: string): void {
   if (!agent) return;
   agents.delete(sessionId);
   agent.child.kill();
+  dropMcpConfig(sessionId);
   dropPermissionsFor(sessionId);
   clearBackground(sessionId);
 }
 
 export function closeAgent(sessionId: string): void {
   stopAgent(sessionId);
+  dropMcpConfig(sessionId);
   notifyAll(stoppedListeners, sessionId, "closed");
 }
 

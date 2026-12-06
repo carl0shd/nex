@@ -240,6 +240,7 @@ export interface Session {
   runTrigger: RunTrigger | null;
   runResult: RunResult | null;
   runLate: boolean;
+  runSeen: boolean;
   archived: boolean;
   archivedAt: string | null;
 }
@@ -278,6 +279,7 @@ export interface UpdateSessionInput {
   minimized?: boolean;
   branch?: string;
   runResult?: RunResult | null;
+  runSeen?: boolean;
   savedAgentId?: string | null;
 }
 
@@ -462,6 +464,9 @@ export type AgentScheduleInput = Pick<AgentSchedule, "kind" | "rule" | "prompt" 
 export interface RunSavedAgentInput {
   agentId: string;
   message: string;
+  content?: string | Record<string, unknown>[];
+  title?: string;
+  agentSettings?: { model: string; effort: string; mode: string };
   projectId?: string | null;
   parentId?: string;
   trigger?: RunTrigger;

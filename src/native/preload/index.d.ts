@@ -178,7 +178,7 @@ interface NexAPI {
   onAgentModels: (callback: () => void) => () => void;
   onAgentCommands: (callback: (info: { sessionId: string }) => void) => () => void;
   countUncommitted: (worktreePath: string) => Promise<number>;
-  agentInterrupt: (sessionId: string) => Promise<void>;
+  agentInterrupt: (sessionId: string, reason: "interrupt" | "stop") => Promise<void>;
   agentStates: () => Promise<Record<string, AgentRunState>>;
   getBackgroundCommands: () => Promise<Record<string, BackgroundCommand[]>>;
   onBackgroundCommands: (
@@ -312,6 +312,7 @@ interface NexAPI {
   startChat: (input: StartChatInput) => Promise<Session>;
   getArchivedSessions: () => Promise<Session[]>;
   restoreSession: (id: string) => Promise<Session>;
+  seeRun: (id: string) => Promise<void>;
   onSessionChanged: (callback: (change: SessionChange) => void) => () => void;
   refineSessionTitle: (
     sessionId: string,

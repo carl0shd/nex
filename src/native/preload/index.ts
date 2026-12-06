@@ -194,7 +194,8 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.AGENT_COMMANDS, handler);
   },
   countUncommitted: (worktreePath: string) => ipcRenderer.invoke(IPC.GIT_UNCOMMITTED, worktreePath),
-  agentInterrupt: (sessionId: string) => ipcRenderer.invoke(IPC.AGENT_INTERRUPT, sessionId),
+  agentInterrupt: (sessionId: string, reason: "interrupt" | "stop") =>
+    ipcRenderer.invoke(IPC.AGENT_INTERRUPT, sessionId, reason),
   agentStates: () => ipcRenderer.invoke(IPC.AGENT_STATES),
   getBackgroundCommands: () => ipcRenderer.invoke(IPC.AGENT_BACKGROUND_ALL),
   getAgentTasks: () => ipcRenderer.invoke(IPC.AGENT_TASKS_ALL),
@@ -407,6 +408,7 @@ const api = {
   startChat: (input: unknown) => ipcRenderer.invoke(IPC.CHAT_START, input),
   getArchivedSessions: () => ipcRenderer.invoke(IPC.SESSION_GET_ARCHIVED),
   restoreSession: (id: string) => ipcRenderer.invoke(IPC.SESSION_RESTORE, id),
+  seeRun: (id: string) => ipcRenderer.invoke(IPC.SESSION_SEE_RUN, id),
   onSessionChanged: (callback: (change: unknown) => void) =>
     subscribe(IPC.SESSION_CHANGED, callback),
   refineSessionTitle: (sessionId: string, message: string, options: { branch: boolean }) =>

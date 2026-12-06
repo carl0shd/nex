@@ -25,7 +25,10 @@ export function trayTooltip(state: TrayState): string {
 }
 
 export function trayState(input: {
-  sessions: readonly Pick<Session, "id" | "title" | "name" | "projectId" | "runResult">[];
+  sessions: readonly Pick<
+    Session,
+    "id" | "title" | "name" | "projectId" | "runResult" | "runSeen"
+  >[];
   projects: readonly Pick<Project, "id" | "workspaceId">[];
   workspaces: readonly Pick<Workspace, "id" | "archived">[];
   asking: readonly string[];
@@ -40,7 +43,10 @@ export function trayState(input: {
   const running = new Set(input.running);
   return {
     waiting: shown
-      .filter((session) => asking.has(session.id) || session.runResult === "attention")
+      .filter(
+        (session) =>
+          asking.has(session.id) || (session.runResult === "attention" && !session.runSeen),
+      )
       .map((session) => ({ id: session.id, title: session.title || session.name })),
     working: shown.filter((session) => running.has(session.id)).length,
   };

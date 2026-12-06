@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { AgentDraft } from "@native/db/types";
+import { useEffect, useRef, useState } from "react";
+import type { AgentDraft, SavedAgent } from "@native/db/types";
 import { NEX_MCP_SERVER } from "@native/nex-mcp/registry";
 import { AgentDialog, type AgentDialogOptions } from "@/components/agents/agent-dialog";
 import { Overlay } from "@/components/primitives/overlay";
@@ -159,6 +159,7 @@ function AgentDialogLoader() {
   const chatDraft = useChatDraft(sourceSessionId, hide);
   const [saving, setSaving] = useState(false);
   const [now] = useState(() => new Date());
+  const created = useRef<SavedAgent | null>(null);
 
   useEffect(() => {
     if (agentId && !agent) hide();
@@ -177,9 +178,11 @@ function AgentDialogLoader() {
     setSaving(true);
     try {
       const fields = formFields(form);
-      const saved = agent
-        ? await update(agent.id, fields)
+      const existing = agent ?? created.current;
+      const saved = existing
+        ? await update(existing.id, fields)
         : await create({ workspaceId: form.workspaceId, ...fields });
+      if (!agent) created.current = saved;
       await saveSchedules(saved.id, formSchedules(form));
       hide();
       notifyCompact({

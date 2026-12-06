@@ -12,7 +12,12 @@ import {
   type NexToolResult,
 } from "@native/nex-mcp/registry";
 import { AGENT_COLOR_NAMES, AGENT_ICON_NAMES } from "@native/saved-agents/agent-looks";
-import { agentNameOf, childAnswer, runningChildren } from "@native/saved-agents/children";
+import {
+  agentNameOf,
+  childAnswer,
+  launchChild,
+  workingChildren,
+} from "@native/saved-agents/children";
 import {
   AGENT_EFFORTS,
   AGENT_MODES,
@@ -34,6 +39,8 @@ const NO_PROJECT = new Set(["", "none", "no project"]);
 
 const json = (value: unknown): NexToolResult => ({ text: JSON.stringify(value, null, 2) });
 const failure = (text: string): NexToolResult => ({ text, isError: true });
+const tooMany = () =>
+  failure(`${MAX_RUNNING_CHILDREN} of your runs are already working. Wait for one to finish.`);
 const stringInput = (input: Record<string, unknown>, key: string) =>
   typeof input[key] === "string" ? input[key].trim() : "";
 
@@ -115,11 +122,7 @@ const agentRunTool: NexTool = {
     if (chainDepth(context.sessionId, parentOf) >= MAX_CHAIN_DEPTH) {
       return failure(`Runs can only start other runs ${MAX_CHAIN_DEPTH} levels deep.`);
     }
-    if (runningChildren(context.sessionId).length >= MAX_RUNNING_CHILDREN) {
-      return failure(
-        `${MAX_RUNNING_CHILDREN} of your runs are already working. Wait for one to finish.`,
-      );
-    }
+    if (workingChildren(context.sessionId) >= MAX_RUNNING_CHILDREN) return tooMany();
     let projectId: string | null | undefined;
     let projectName: string | undefined;
     if (typeof input.project === "string") {
@@ -135,17 +138,20 @@ const agentRunTool: NexTool = {
       }
     }
     const asked = { agent: agent.name, message, ...(projectName && { project: projectName }) };
-    if (!(await allowed(context, "agent_run", asked))) {
-      return failure(`The user didn't let you start ${agent.name}.`);
-    }
-    const run = await runSavedAgent({
-      agentId: agent.id,
-      message,
-      projectId,
-      parentId: context.sessionId,
-      trigger: "manual",
+    return launchChild(context.sessionId, async () => {
+      if (!(await allowed(context, "agent_run", asked))) {
+        return failure(`The user didn't let you start ${agent.name}.`);
+      }
+      if (workingChildren(context.sessionId) > MAX_RUNNING_CHILDREN) return tooMany();
+      const run = await runSavedAgent({
+        agentId: agent.id,
+        message,
+        projectId,
+        parentId: context.sessionId,
+        trigger: "manual",
+      });
+      return json({ run: run.id, agent: agent.name, state: "working" });
     });
-    return json({ run: run.id, agent: agent.name, state: "working" });
   },
 };
 

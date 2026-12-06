@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { isViewing, quietPlacement } from "@/components/nex/nex-reaction";
 import { reloadSessionNotes } from "@/lib/session-notes";
-import { URGENT_TOAST_MS, notify } from "@/lib/notify";
+import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
 import { sessionPlace } from "@/lib/session-place";
 import { shownSessions } from "@/lib/sidebar-model";
 import { usePreferencesStore } from "@/stores/preferences.store";
@@ -84,7 +84,26 @@ function react(command: NexCommand) {
   }
 }
 
+const MCP_SETTLE_MS = 20_000;
+
+function useNexToolsWarning() {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void window.api
+        .getNexMcpStatus()
+        .then((status) => {
+          if (status && !status.running) {
+            notifyCompact({ tone: "red", title: "Claude can’t control Nex right now" });
+          }
+        })
+        .catch(() => {});
+    }, MCP_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, []);
+}
+
 export function AppNexCommands() {
   useEffect(() => window.api.onNexCommand(react), []);
+  useNexToolsWarning();
   return null;
 }

@@ -151,7 +151,6 @@ export function useNewTaskLauncher(onStarted?: () => void) {
   const startTask = useWorkspaceStore((s) => s.startTask);
   const startChat = useWorkspaceStore((s) => s.startChat);
   const openTask = useWorkspaceStore((s) => s.openTask);
-  const renameTask = useWorkspaceStore((s) => s.renameTask);
   const savedAgents = useSavedAgentsStore((s) => s.agents);
   const setAddAgentHint = useSettingsStore((s) => s.setAddAgentHint);
   const prefs = usePreferencesStore((s) => s.prefs);
@@ -226,20 +225,21 @@ export function useNewTaskLauncher(onStarted?: () => void) {
     const settings = { model: draft.model, effort: draft.effort, mode: draft.mode };
     const saved = savedAgents.find((item) => item.id === draft.savedAgent);
 
-    let session: Session;
     if (saved) {
       const started = await window.api.runSavedAgent({
         agentId: saved.id,
-        message: firstMessage ?? "",
+        message: prompt,
+        content: withAttachments ? await agentMessage(prompt, draft.attachments) : undefined,
+        title,
+        agentSettings: changedSettings(saved, draft, defaults) ? settings : undefined,
         projectId: draft.project,
       });
-      if (withAttachments) await renameTask(started.id, title);
-      if (changedSettings(saved, draft, defaults)) {
-        void window.api.configureAgent(started.id, settings);
-      }
       openTask(started.id);
-      session = started;
-    } else if (draft.worktree && project) {
+      return started;
+    }
+
+    let session: Session;
+    if (draft.worktree && project) {
       const { name, prefix } = branchName(project, draft.message);
       session = await startTask({
         projectId: project.id,

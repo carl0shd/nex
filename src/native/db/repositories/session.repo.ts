@@ -40,6 +40,7 @@ interface SessionRow {
   run_trigger: string | null;
   run_result: string | null;
   run_late: number;
+  run_seen: number;
   archived: number;
   archived_at: string | null;
 }
@@ -85,6 +86,7 @@ function toSession(row: SessionRow): Session {
     runTrigger: (row.run_trigger ?? null) as Session["runTrigger"],
     runResult: (row.run_result ?? null) as Session["runResult"],
     runLate: row.run_late === 1,
+    runSeen: row.run_seen === 1,
     archived: row.archived === 1,
     archivedAt: row.archived_at ?? null,
   };
@@ -232,6 +234,10 @@ export function update(id: string, input: UpdateSessionInput): Session {
   if (input.runResult !== undefined) {
     fields.push("run_result = ?");
     values.push(input.runResult);
+  }
+  if (input.runSeen !== undefined) {
+    fields.push("run_seen = ?");
+    values.push(input.runSeen ? 1 : 0);
   }
   if (input.savedAgentId !== undefined) {
     fields.push("saved_agent_id = ?");

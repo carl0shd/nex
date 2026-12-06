@@ -70,6 +70,26 @@ function nexToolsSpawn({ session }: SpawnContext) {
   };
 }
 
+const START_TRIES = 3;
+const RETRY_MS = 5_000;
+
+function startServer(triesLeft: number) {
+  const created = createNexMcpServer({ sessionFor: liveSession, handlersFor });
+  server = created;
+  listenOnLoopback(created)
+    .then((listening) => {
+      port = listening;
+      created.on("error", (error) => console.warn("The Nex MCP server failed:", error));
+      registerSpawnSource("nex-tools", nexToolsSpawn);
+      refreshAllAgentSpawns();
+    })
+    .catch((error: unknown) => {
+      server = null;
+      console.warn("The Nex MCP server couldn't start:", error);
+      if (triesLeft > 1) setTimeout(() => startServer(triesLeft - 1), RETRY_MS);
+    });
+}
+
 export function initNexMcp(): void {
   if (server) return;
   registerNexTools("view", viewTools);
@@ -83,19 +103,7 @@ export function initNexMcp(): void {
     if (reason === "closed") dropToken(sessionId);
   });
 
-  const created = createNexMcpServer({ sessionFor: liveSession, handlersFor });
-  server = created;
-  listenOnLoopback(created)
-    .then((listening) => {
-      port = listening;
-      created.on("error", (error) => console.warn("The Nex MCP server failed:", error));
-      registerSpawnSource("nex-tools", nexToolsSpawn);
-      refreshAllAgentSpawns();
-    })
-    .catch((error: unknown) => {
-      server = null;
-      console.warn("The Nex MCP server couldn't start:", error);
-    });
+  startServer(START_TRIES);
 }
 
 export function nexMcpStatus(): { running: boolean; port: number | null } {

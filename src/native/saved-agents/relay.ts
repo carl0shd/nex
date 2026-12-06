@@ -37,3 +37,7 @@ export function firstLine(value: string, max = 80): string {
   const line = value.trim().split("\n")[0]?.trim() ?? "";
   return clamp(line, max);
 }
+
+export function sqliteTimeMs(value: string): number {
+  return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(value) ? value : `${value.replace(" ", "T")}Z`);
+}

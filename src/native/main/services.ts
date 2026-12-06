@@ -1,4 +1,5 @@
 import * as workspaceRepo from "@native/db/repositories/workspace.repo";
+import { clearAgentRunFiles, onAgentStopped } from "@native/agents/agent-runner";
 import { nexNote } from "@native/agents/nex-note";
 import { registerSpawnSource } from "@native/agents/spawn-plan";
 import { initBackground } from "@native/main/background";
@@ -18,6 +19,10 @@ function workspaceNameFor(sessionId: string, workspaceId: string): string | unde
 }
 
 export function startServices(): void {
+  clearAgentRunFiles();
+  onAgentStopped((sessionId, reason) => {
+    if (reason === "closed") workspaceNames.delete(sessionId);
+  });
   registerSpawnSource("nex", (context) => ({
     note: nexNote(context, workspaceNameFor(context.session.id, context.workspaceId)),
   }));

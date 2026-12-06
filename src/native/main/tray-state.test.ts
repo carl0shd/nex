@@ -5,12 +5,14 @@ const session = (
   id: string,
   projectId: string,
   runResult: "quiet" | "attention" | null = null,
+  runSeen = false,
 ) => ({
   id,
   title: `Task ${id}`,
   name: id,
   projectId,
   runResult,
+  runSeen,
 });
 
 describe("trayState", () => {
@@ -21,6 +23,7 @@ describe("trayState", () => {
       session("s3", "p2"),
       session("s4", "p2", "attention"),
       session("s5", "p1", "quiet"),
+      session("s6", "p1", "attention", true),
     ],
     projects: [
       { id: "p1", workspaceId: "w1" },

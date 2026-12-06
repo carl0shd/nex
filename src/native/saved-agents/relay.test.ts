@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { chainDepth, finishedMessage, firstLine, joinMessages } from "@native/saved-agents/relay";
+import {
+  chainDepth,
+  finishedMessage,
+  firstLine,
+  joinMessages,
+  sqliteTimeMs,
+} from "@native/saved-agents/relay";
 import { isAutomaticRun } from "@native/saved-agents/quiet-runs";
 
 describe("finishedMessage", () => {
@@ -58,5 +64,12 @@ describe("isAutomaticRun", () => {
     expect(isAutomaticRun({ runTrigger: "interval" })).toBe(true);
     expect(isAutomaticRun({ runTrigger: "manual" })).toBe(false);
     expect(isAutomaticRun({ runTrigger: null })).toBe(false);
+  });
+});
+
+describe("sqliteTimeMs", () => {
+  it("reads SQLite's UTC times and ISO times alike", () => {
+    expect(sqliteTimeMs("2026-12-05 10:00:00")).toBe(Date.UTC(2026, 11, 5, 10));
+    expect(sqliteTimeMs("2026-12-05T10:00:00.000Z")).toBe(Date.UTC(2026, 11, 5, 10));
   });
 });
