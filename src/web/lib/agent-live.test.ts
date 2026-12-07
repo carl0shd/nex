@@ -1,13 +1,33 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   EMPTY_LIVE,
+  LIVE_TOOL_FIELDS,
   applyLiveEvent,
   mergeEntries,
   partialField,
   turnTokens,
+  type LiveState,
 } from "@/lib/agent-live";
 
 const stream = (event: object) => ({ type: "stream_event", event });
+const startTool = (name: string) =>
+  applyLiveEvent(
+    EMPTY_LIVE,
+    stream({ type: "content_block_start", index: 0, content_block: { type: "tool_use", name } }),
+  );
+const jsonDelta = (state: LiveState, partial: string) =>
+  applyLiveEvent(
+    state,
+    stream({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "input_json_delta", partial_json: partial },
+    }),
+  );
+const toolInput = (state: LiveState) => {
+  const block = state.blocks[0];
+  return block?.kind === "tool" ? block.input : null;
+};
 
 describe("applyLiveEvent", () => {
   it("builds the text Claude is writing from its deltas", () => {
@@ -56,6 +76,26 @@ describe("applyLiveEvent", () => {
     expect(state.entries).toHaveLength(1);
   });
 
+  it("keeps the same blocks while thinking streams in", () => {
+    let state = applyLiveEvent(
+      EMPTY_LIVE,
+      stream({ type: "content_block_start", index: 0, content_block: { type: "thinking" } }),
+    );
+    const blocks = state.blocks;
+    state = applyLiveEvent(
+      state,
+      stream({
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "thinking_delta", thinking: "Let me see" },
+      }),
+    );
+    expect(state.blocks).toBe(blocks);
+    expect(applyLiveEvent(state, stream({ type: "content_block_stop", index: 3 })).blocks).toBe(
+      blocks,
+    );
+  });
+
   it("ignores what subagents stream", () => {
     const state = applyLiveEvent(EMPTY_LIVE, { type: "assistant", parent_tool_use_id: "t1" });
     expect(state).toBe(EMPTY_LIVE);
@@ -90,6 +130,53 @@ describe("mergeEntries", () => {
   it("adds live messages the transcript has not written yet", () => {
     const merged = mergeEntries([{ uuid: "a" }], [{ uuid: "a" }, { uuid: "b" }]);
     expect(merged).toEqual([{ uuid: "a" }, { uuid: "b" }]);
+  });
+});
+
+describe("live tool input", () => {
+  const sample =
+    '{"command": "echo \\"hi\\" caf\\u00e9 \\\\ done", "description": "Run it", "timeout": 5,' +
+    ' "file_path": "/a/b.ts", "pattern" : "x\\ny", "url": "https://a.dev", "query": ""}';
+
+  it("reads every field as it arrives, wherever a chunk ends", () => {
+    for (let split = 0; split <= sample.length; split++) {
+      let state = startTool("Bash");
+      for (const chunk of [sample.slice(0, split), sample.slice(split)]) {
+        state = jsonDelta(state, chunk);
+      }
+      const prefix = sample.slice(0, split);
+      const byPrefix = jsonDelta(startTool("Bash"), prefix);
+      for (const field of LIVE_TOOL_FIELDS) {
+        expect(toolInput(byPrefix)?.[field]).toBe(partialField(prefix, field));
+        expect(toolInput(state)?.[field]).toBe(partialField(sample, field));
+      }
+    }
+  });
+
+  it("matches the whole JSON at every character", () => {
+    let state = startTool("Bash");
+    for (let end = 1; end <= sample.length; end++) {
+      state = jsonDelta(state, sample[end - 1]);
+      for (const field of LIVE_TOOL_FIELDS) {
+        expect(toolInput(state)?.[field]).toBe(partialField(sample.slice(0, end), field));
+      }
+    }
+    expect(toolInput(state)?.command).toBe('echo "hi" café \\ done');
+  });
+
+  it("only reads top-level fields", () => {
+    const state = jsonDelta(
+      startTool("Write"),
+      '{"content": "{\\"command\\": \\"rm\\"}", "options": {"url": "x"}, "url": "y',
+    );
+    expect(toolInput(state)).toMatchObject({ command: "", url: "y" });
+  });
+
+  it("keeps the same input while unread fields stream in", () => {
+    let state = jsonDelta(startTool("Write"), '{"file_path": "/a.ts", "content": "');
+    const input = toolInput(state);
+    state = jsonDelta(state, "const a = 1;");
+    expect(toolInput(state)).toBe(input);
   });
 });
 

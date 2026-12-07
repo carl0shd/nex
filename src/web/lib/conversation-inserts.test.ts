@@ -95,6 +95,28 @@ describe("insertsAfterItems", () => {
     expect(ids(after)).toEqual({ 0: ["start", "end"] });
   });
 
+  it("keeps an end insert after the step that started before it while the turn goes on", () => {
+    const turn = [
+      { kind: "user", at: "2026-01-01T10:00:00Z" },
+      {
+        kind: "tool",
+        call: { startedAt: "2026-01-01T10:01:00Z", endedAt: "2026-01-01T10:01:05Z" },
+      },
+      {
+        kind: "tool",
+        call: { startedAt: "2026-01-01T10:02:00Z", endedAt: "2026-01-01T10:02:09Z" },
+      },
+      { kind: "text", at: "2026-01-01T10:03:00Z" },
+      { kind: "reads", calls: [{ startedAt: "2026-01-01T10:04:00Z" }] },
+    ];
+    const saved = insert("saved", "2026-01-01T10:02:04Z", "end");
+    expect(ids(insertsAfterItems([saved], turn))).toEqual({ 2: ["saved"] });
+    expect(ids(insertsAfterItems([saved], turn.slice(0, 3)))).toEqual({ 2: ["saved"] });
+    expect(ids(insertsAfterItems([insert("early", "2026-01-01T10:00:30Z", "end")], turn))).toEqual({
+      0: ["early"],
+    });
+  });
+
   it("places nothing without items", () => {
     expect(insertsAfterItems([insert("a", "2026-01-01T10:00:00Z")], []).size).toBe(0);
   });

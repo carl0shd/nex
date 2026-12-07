@@ -3,7 +3,7 @@ import { extraAgentArgs } from "@native/main/preferences";
 import { randomUUID } from "crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
-import { BrowserWindow, shell } from "electron";
+import { shell } from "electron";
 import * as agentRepo from "@native/db/repositories/agent.repo";
 import * as agentAccountRepo from "@native/db/repositories/agent-account.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
@@ -46,7 +46,10 @@ import {
 import { sessionPlace } from "@native/chats/session-place";
 import { sharedMcpArgs } from "@native/agents/shared-mcp";
 import { rememberPastClaudeSession } from "@native/agents/agent-history";
-import { carryTranscript, transcriptPath } from "@native/agents/transcript";
+import { carryTranscript, slim, transcriptPath } from "@native/agents/transcript";
+import { STREAM_FLUSH_MS, StreamGate, type StreamLine } from "@native/agents/stream-gate";
+import { isSessionLive, onAttentionChange } from "@native/agents/attention";
+import { getMainWindow } from "@native/main/app-window";
 import { requestPermission, dropPermissionsFor } from "@native/agents/permissions";
 import { clearBackground, trackBackground } from "@native/agents/background-tracker";
 import { endTrackedAgentTasks, trackAgentTasks } from "@native/agents/agent-task-tracker";
@@ -64,6 +67,7 @@ interface RunningAgent {
   child: ChildProcessWithoutNullStreams;
   state: AgentRunState;
   buffer: string;
+  scanned: number;
   settings: AgentSettings;
   restartWhenIdle: boolean;
   plan: SpawnPlan;
@@ -124,7 +128,67 @@ const FORWARDED = new Set(["stream_event", "assistant", "user", "result", "syste
 const agents = new Map<string, RunningAgent>();
 
 function broadcast(channel: string, payload: unknown) {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
+  const window = getMainWindow();
+  if (window && !window.isDestroyed()) window.webContents.send(channel, payload);
+}
+
+const gates = new Map<string, StreamGate>();
+const gateTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function sendAgentEvents(sessionId: string, events: readonly StreamLine[]) {
+  for (const event of events) {
+    broadcast(IPC.AGENT_EVENT, { sessionId, event } satisfies AgentLiveEvent);
+  }
+}
+
+function gateFor(sessionId: string): StreamGate {
+  let gate = gates.get(sessionId);
+  if (!gate) {
+    gate = new StreamGate(isSessionLive(sessionId));
+    gates.set(sessionId, gate);
+  }
+  return gate;
+}
+
+function flushStream(sessionId: string) {
+  const timer = gateTimers.get(sessionId);
+  if (timer) clearTimeout(timer);
+  gateTimers.delete(sessionId);
+  const gate = gates.get(sessionId);
+  if (gate) sendAgentEvents(sessionId, gate.flush());
+}
+
+function endStream(sessionId: string) {
+  flushStream(sessionId);
+  gates.get(sessionId)?.reset();
+}
+
+function forwardEvent(sessionId: string, event: StreamLine) {
+  const gate = gateFor(sessionId);
+  sendAgentEvents(sessionId, gate.push(event));
+  if (!gate.hasPending || gateTimers.has(sessionId)) return;
+  gateTimers.set(
+    sessionId,
+    setTimeout(() => {
+      gateTimers.delete(sessionId);
+      sendAgentEvents(sessionId, gate.flush());
+    }, STREAM_FLUSH_MS),
+  );
+}
+
+onAttentionChange(() => {
+  for (const [sessionId, gate] of gates) {
+    const live = isSessionLive(sessionId);
+    if (!live) flushStream(sessionId);
+    sendAgentEvents(sessionId, gate.setLive(live));
+  }
+});
+
+// The toasts read the whole tool_result text (a PR url can sit anywhere in it), so only the result is clipped.
+function slimLive(event: StreamLine): StreamLine {
+  if (!("tool_use_result" in event)) return event;
+  const { toolUseResult } = slim({ toolUseResult: event.tool_use_result });
+  return { ...event, tool_use_result: toolUseResult };
 }
 
 const activityListeners = new Set<(sessionId: string, state: AgentRunState) => void>();
@@ -200,6 +264,7 @@ export function onAgentActivity(
 }
 
 function setState(sessionId: string, state: AgentRunState) {
+  flushStream(sessionId);
   const agent = agents.get(sessionId);
   if (agent) agent.state = state;
   broadcast(IPC.AGENT_STATE, { sessionId, state });
@@ -338,6 +403,7 @@ function handleLine(sessionId: string, line: string) {
     handleControlResponse(sessionId, message);
     return;
   }
+  if (message.type !== "stream_event") flushStream(sessionId);
   const claudeSessionId = message.session_id;
   if (typeof claudeSessionId === "string") rememberClaudeSession(sessionId, claudeSessionId);
   if (
@@ -360,9 +426,8 @@ function handleLine(sessionId: string, line: string) {
   }
   trackBackground(sessionId, message);
   trackAgentTasks(sessionId, message);
-  if (FORWARDED.has(message.type as string)) {
-    broadcast(IPC.AGENT_EVENT, { sessionId, event: message } satisfies AgentLiveEvent);
-  }
+  if (message.type === "user") forwardEvent(sessionId, slimLive(message));
+  else if (FORWARDED.has(message.type as string)) forwardEvent(sessionId, message);
 }
 
 function rememberMode(sessionId: string, cli: string) {
@@ -382,8 +447,10 @@ function start(sessionId: string): RunningAgent {
   const terminal = agentTerminal(sessionId);
   if (!session || !agent || !terminal) throw new Error("This task has no agent to run");
   if (!existsSync(session.worktreePath)) {
-    const event = { type: "nex_exit", code: null, log: "", reason: "missing-worktree" };
-    broadcast(IPC.AGENT_EVENT, { sessionId, event } satisfies AgentLiveEvent);
+    endStream(sessionId);
+    sendAgentEvents(sessionId, [
+      { type: "nex_exit", code: null, log: "", reason: "missing-worktree" },
+    ]);
     throw new Error("This task's worktree no longer exists");
   }
   const account = session.accountId ? agentAccountRepo.getById(session.accountId) : null;
@@ -421,6 +488,7 @@ function start(sessionId: string): RunningAgent {
     child,
     state: "idle",
     buffer: "",
+    scanned: 0,
     settings,
     restartWhenIdle: false,
     plan,
@@ -437,13 +505,20 @@ function start(sessionId: string): RunningAgent {
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
     entry.buffer += chunk;
-    let newline = entry.buffer.indexOf("\n");
+    let from = 0;
+    let newline = entry.buffer.indexOf("\n", entry.scanned);
     while (newline >= 0) {
-      const line = entry.buffer.slice(0, newline).trim();
-      entry.buffer = entry.buffer.slice(newline + 1);
-      if (line) handleLine(sessionId, line);
-      newline = entry.buffer.indexOf("\n");
+      const line = entry.buffer.slice(from, newline).trim();
+      from = newline + 1;
+      try {
+        if (line) handleLine(sessionId, line);
+      } catch (error) {
+        console.warn("An agent line failed:", error);
+      }
+      newline = entry.buffer.indexOf("\n", from);
     }
+    entry.buffer = entry.buffer.slice(from);
+    entry.scanned = entry.buffer.length;
   });
   child.stderr.setEncoding("utf8");
   child.stderr.on("data", (chunk: string) => {
@@ -457,10 +532,10 @@ function start(sessionId: string): RunningAgent {
     dropPermissionsFor(sessionId);
     clearBackground(sessionId);
     endTrackedAgentTasks(sessionId);
+    endStream(sessionId);
     setState(sessionId, "idle");
     if (code === 0) return;
-    const event = { type: "nex_exit", code, log: entry.stderr.join("\n") };
-    broadcast(IPC.AGENT_EVENT, { sessionId, event } satisfies AgentLiveEvent);
+    sendAgentEvents(sessionId, [{ type: "nex_exit", code, log: entry.stderr.join("\n") }]);
   };
   child.on("error", () => ended(null));
   child.on("exit", (code) => ended(code));
@@ -638,6 +713,7 @@ export function stopAgent(sessionId: string): void {
   if (!agent) return;
   agents.delete(sessionId);
   agent.child.kill();
+  endStream(sessionId);
   dropMcpConfig(sessionId);
   dropPermissionsFor(sessionId);
   clearBackground(sessionId);
@@ -645,6 +721,8 @@ export function stopAgent(sessionId: string): void {
 
 export function closeAgent(sessionId: string): void {
   stopAgent(sessionId);
+  endStream(sessionId);
+  gates.delete(sessionId);
   dropMcpConfig(sessionId);
   notifyAll(stoppedListeners, sessionId, "closed");
 }

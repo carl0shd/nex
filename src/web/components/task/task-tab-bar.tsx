@@ -6,17 +6,35 @@ import { cn } from "@/lib/utils";
 
 export type TaskView = "agent" | "changes" | "notes" | "shell";
 
+export interface DiffSummary {
+  added: number;
+  removed: number;
+  tooLarge?: boolean;
+}
+
+const TOO_LARGE_HINT =
+  "More new files than Nex counts. Add the ones you don’t need to .gitignore to see the totals.";
+
 export function DiffStat({
   added,
   removed,
+  tooLarge = false,
   zeros = true,
   className,
-}: {
-  added: number;
-  removed: number;
+}: DiffSummary & {
   zeros?: boolean;
   className?: string;
 }) {
+  if (tooLarge) {
+    return (
+      <span
+        className={cn("text-2xs whitespace-nowrap text-ink-4", className)}
+        title={TOO_LARGE_HINT}
+      >
+        too large to count
+      </span>
+    );
+  }
   return (
     <span className={cn("text-2xs tabular-nums whitespace-nowrap", className)}>
       {(zeros || added > 0) && <span className="text-green">+{added}</span>}
@@ -39,7 +57,7 @@ export function TaskTabBar({
   agentWaiting?: boolean;
   hasAgent?: boolean;
   hasChanges?: boolean;
-  diff: { added: number; removed: number };
+  diff: DiffSummary;
   trailing?: ReactNode;
 }) {
   return (

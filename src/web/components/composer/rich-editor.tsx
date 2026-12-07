@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import { memo, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import {
   EditorContent,
   Extension,
@@ -203,11 +203,14 @@ export interface RichEditorHandle {
   append: (text: string) => void;
 }
 
-export function RichEditor({
+const NO_FILES: readonly WorktreeFile[] = [];
+const NO_COMMANDS: readonly SlashCommand[] = [];
+
+export const RichEditor = memo(function RichEditor({
   placeholder,
   defaultContent,
-  files = [],
-  commands = [],
+  files = NO_FILES,
+  commands = NO_COMMANDS,
   onSubmit,
   onAttachFiles,
   onPasteText,
@@ -333,32 +336,35 @@ export function RichEditor({
     [bridge],
   );
 
+  const [content] = useState(defaultContent);
+  const [editorProps] = useState(() => ({
+    handlePaste(view: EditorView, event: ClipboardEvent) {
+      const data = event.clipboardData;
+      if (!data) return false;
+      if (data.files.length) {
+        callbacks.current.onAttachFiles?.([...data.files]);
+        return true;
+      }
+      const text = data.getData("text/plain");
+      if (text.split("\n").length > PASTED_CARD_LINES && callbacks.current.onPasteText) {
+        callbacks.current.onPasteText(text);
+        return true;
+      }
+      return pasteLinks(view, text.trim());
+    },
+    handleDrop(_view: EditorView, event: DragEvent) {
+      return Boolean(event.dataTransfer?.files.length);
+    },
+  }));
+
   const editor = useEditor({
     extensions,
-    content: defaultContent,
+    content,
+    editorProps,
     onCreate: ({ editor: current }) => callbacks.current.onTextChange?.(serialize(current)),
     onUpdate: ({ editor: current }) => {
       callbacks.current.onTextChange?.(serialize(current));
       callbacks.current.onContentChange?.(current.getJSON());
-    },
-    editorProps: {
-      handlePaste(view: EditorView, event: ClipboardEvent) {
-        const data = event.clipboardData;
-        if (!data) return false;
-        if (data.files.length) {
-          callbacks.current.onAttachFiles?.([...data.files]);
-          return true;
-        }
-        const text = data.getData("text/plain");
-        if (text.split("\n").length > PASTED_CARD_LINES && callbacks.current.onPasteText) {
-          callbacks.current.onPasteText(text);
-          return true;
-        }
-        return pasteLinks(view, text.trim());
-      },
-      handleDrop(_view: EditorView, event: DragEvent) {
-        return Boolean(event.dataTransfer?.files.length);
-      },
     },
   });
 
@@ -370,32 +376,36 @@ export function RichEditor({
     if (editor && !editor.isDestroyed) editor.commands.setGhostText(ghostText);
   }, [ghostText, editor]);
 
-  useImperativeHandle(ref, () => ({
-    submit: () => {
-      if (!editor) return;
-      const text = serialize(editor);
-      if (!text) return;
-      callbacks.current.onSubmit?.(text);
-      editor.commands.clearContent(true);
-    },
-    insert: (text, at = "cursor") => {
-      editor
-        ?.chain()
-        .focus(at === "start" ? "start" : undefined)
-        .insertContent(text)
-        .run();
-    },
-    focus: () => editor?.commands.focus("end", { scrollIntoView: false }),
-    append: (text) => {
-      if (!editor) return;
-      const current = serialize(editor);
-      const spacer = current && !/\s$/.test(current) ? " " : "";
-      editor.chain().focus("end").insertContent(`${spacer}${text}`).run();
-    },
-    replace: (text) => {
-      editor?.chain().clearContent().insertContent(text).focus("end").run();
-    },
-  }));
+  useImperativeHandle(
+    ref,
+    () => ({
+      submit: () => {
+        if (!editor) return;
+        const text = serialize(editor);
+        if (!text) return;
+        callbacks.current.onSubmit?.(text);
+        editor.commands.clearContent(true);
+      },
+      insert: (text, at = "cursor") => {
+        editor
+          ?.chain()
+          .focus(at === "start" ? "start" : undefined)
+          .insertContent(text)
+          .run();
+      },
+      focus: () => editor?.commands.focus("end", { scrollIntoView: false }),
+      append: (text) => {
+        if (!editor) return;
+        const current = serialize(editor);
+        const spacer = current && !/\s$/.test(current) ? " " : "";
+        editor.chain().focus("end").insertContent(`${spacer}${text}`).run();
+      },
+      replace: (text) => {
+        editor?.chain().clearContent().insertContent(text).focus("end").run();
+      },
+    }),
+    [editor],
+  );
 
   const insertFile = (entry: FileEntry) =>
     suggestion.current?.command({ id: entry.path, label: entry.path });
@@ -506,4 +516,4 @@ export function RichEditor({
       )}
     </div>
   );
-}
+});

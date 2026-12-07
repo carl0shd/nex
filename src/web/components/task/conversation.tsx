@@ -6,7 +6,7 @@ import { BlockDetail, BlockRow, DiffLines, type NumberedDiffLine } from "@/compo
 
 export function UserBubble({ children }: { children: ReactNode }) {
   return (
-    <div className="max-w-[460px] min-w-0 self-end rounded-[16px_16px_4px_16px] bg-elevated px-3.5 py-2.5 text-sm leading-[19px] [overflow-wrap:anywhere] text-ink">
+    <div className="user-bubble max-w-[460px] min-w-0 self-end rounded-[16px_16px_4px_16px] bg-elevated px-3.5 py-2.5 text-sm leading-[19px] [overflow-wrap:anywhere] text-ink">
       {children}
     </div>
   );

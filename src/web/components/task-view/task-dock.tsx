@@ -2,17 +2,13 @@ import type { ReactNode } from "react";
 import { Globe, Maximize2, MessageSquare, X } from "lucide-react";
 import { IconButton } from "@/components/atoms/icon-button";
 import { Tabs, type TabItem } from "@/components/atoms/tabs";
-import { DiffStat } from "@/components/task/task-tab-bar";
+import { DiffStat, type DiffSummary } from "@/components/task/task-tab-bar";
 import type { DockTab } from "@/lib/dock";
 import { cn } from "@/lib/utils";
 
 export type { DockTab } from "@/lib/dock";
 
-function tabLabel(
-  tab: DockTab,
-  diff: { added: number; removed: number },
-  fileCount: number | null,
-): ReactNode {
+function tabLabel(tab: DockTab, diff: DiffSummary, fileCount: number | null): ReactNode {
   switch (tab) {
     case "changes":
       return (
@@ -58,7 +54,7 @@ export function TaskDock({
   tabs: readonly DockTab[];
   tab: DockTab;
   onTabChange: (tab: DockTab) => void;
-  diff: { added: number; removed: number };
+  diff: DiffSummary;
   fileCount: number | null;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;

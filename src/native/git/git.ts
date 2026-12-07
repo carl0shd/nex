@@ -1,47 +1,72 @@
 import { execFile } from "child_process";
-import { existsSync, readFileSync, appendFileSync, mkdirSync, rmSync, statSync } from "fs";
+import { existsSync, readFileSync, appendFileSync, mkdirSync, rmSync } from "fs";
+import { lstat, readFile, readlink } from "fs/promises";
 import { join } from "path";
+import {
+  countAddedLines,
+  parseRawNumstat,
+  sumTotals,
+  type WorktreeFileTotals,
+  type WorktreeTotals,
+} from "@native/git/diff-totals";
+import { gitQuotes, untrackedPatch, type UntrackedFile } from "@native/git/untracked-patch";
+import { nudgeWorktree, worktreeVersion } from "@native/git/watcher";
+import { runJob, type JobTier } from "@native/jobs/jobs";
+import { lowPriority } from "@native/jobs/qos";
+import { worktreeTier } from "@native/jobs/tiers";
 
-function git(cwd: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile("git", args, { cwd }, (err, stdout, stderr) => {
-      if (err) reject(new Error(stderr.trim() || err.message));
-      else resolve(stdout.trim());
-    });
+export type { WorktreeFileTotals, WorktreeTotals } from "@native/git/diff-totals";
+
+const RAW_MAX_BUFFER = 64 * 1024 * 1024;
+const READ_TIMEOUT_MS = 60_000;
+
+interface GitRun {
+  error: Error | null;
+  stdout: string;
+  stderr: string;
+}
+
+interface GitRunOptions {
+  maxBuffer?: number;
+  timeout?: number;
+}
+
+function runGit(cwd: string, args: string[], options: GitRunOptions = {}): Promise<GitRun> {
+  const [command, argv] = lowPriority("git", args);
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      argv,
+      { cwd, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" }, ...options },
+      (error, stdout, stderr) => resolve({ error, stdout: stdout || "", stderr: stderr || "" }),
+    );
   });
 }
 
-export function gitSilent(cwd: string, args: string[]): Promise<string> {
-  return new Promise((resolve) => {
-    execFile("git", args, { cwd }, (_err, stdout) => {
-      resolve((stdout || "").trim());
-    });
-  });
+async function git(cwd: string, args: string[]): Promise<string> {
+  const { error, stdout, stderr } = await runGit(cwd, args);
+  if (error) throw new Error(stderr.trim() || error.message);
+  return stdout.trim();
+}
+
+export async function gitSilent(cwd: string, args: string[]): Promise<string> {
+  return (await runGit(cwd, args)).stdout.trim();
 }
 
 // Returns stdout regardless of exit code or trimming. Used for `git diff`,
 // where `--no-index` exits non-zero by design and trailing newlines matter.
-function gitDiffRaw(cwd: string, args: string[]): Promise<string> {
-  return new Promise((resolve) => {
-    execFile("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (_err, stdout) => {
-      resolve(stdout || "");
-    });
-  });
+async function gitDiffRaw(cwd: string, args: string[]): Promise<string> {
+  return (await runGit(cwd, args, { maxBuffer: RAW_MAX_BUFFER, timeout: READ_TIMEOUT_MS })).stdout;
 }
 
 // Trailing newlines are preserved: they are part of the file contents.
-function gitReadRaw(cwd: string, args: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    execFile("git", args, { cwd, maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
-      resolve(err ? null : stdout);
-    });
-  });
+async function gitReadRaw(cwd: string, args: string[]): Promise<string | null> {
+  const { error, stdout } = await runGit(cwd, args, { maxBuffer: RAW_MAX_BUFFER });
+  return error ? null : stdout;
 }
 
-function gitOk(cwd: string, args: string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    execFile("git", args, { cwd }, (err) => resolve(err == null));
-  });
+async function gitOk(cwd: string, args: string[]): Promise<boolean> {
+  return (await runGit(cwd, args)).error == null;
 }
 
 /** Reads a NUL-separated path list, which is the only form safe for odd filenames. */
@@ -259,16 +284,31 @@ export interface WorktreeEntry {
   type: "file" | "folder";
 }
 
-export async function listWorktreeFiles(repo: string): Promise<WorktreeEntry[]> {
-  const output = await gitSilent(repo, ["ls-files", "--cached", "--others", "--exclude-standard"]);
-  if (!output) return [];
+const FOLDER_CHUNK = 5000;
+const UNWATCHED_LIST_KEPT_MS = 2000;
 
-  const files = output.split("\n").filter(Boolean);
+const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+async function readWorktreeEntries(repo: string): Promise<WorktreeEntry[]> {
+  const files = await listPaths(repo, [
+    "-c",
+    "core.quotepath=false",
+    "ls-files",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ]);
   const folders = new Set<string>();
-  for (const file of files) {
-    const parts = file.split("/");
-    for (let i = 1; i < parts.length; i++) {
-      folders.add(parts.slice(0, i).join("/"));
+  for (let index = 0; index < files.length; index++) {
+    if (index > 0 && index % FOLDER_CHUNK === 0) await yieldToEventLoop();
+    const file = files[index];
+    let slash = file.lastIndexOf("/");
+    while (slash > 0) {
+      const folder = file.slice(0, slash);
+      if (folders.has(folder)) break;
+      folders.add(folder);
+      slash = folder.lastIndexOf("/");
     }
   }
 
@@ -278,14 +318,58 @@ export async function listWorktreeFiles(repo: string): Promise<WorktreeEntry[]> 
   return entries;
 }
 
+interface FileList {
+  version: number | undefined;
+  entries: Promise<WorktreeEntry[]>;
+}
+
+const fileLists = new Map<string, FileList>();
+
+// Kept while the worktree's watcher reports no file event since the listing started.
+export function listWorktreeFiles(repo: string): Promise<WorktreeEntry[]> {
+  const version = worktreeVersion(repo);
+  const known = fileLists.get(repo);
+  if (known && known.version === version) return known.entries;
+  for (const [path, list] of fileLists) {
+    if (list.version !== undefined && list.version !== worktreeVersion(path))
+      fileLists.delete(path);
+  }
+
+  const entries = runJob({
+    key: `files\0${repo}`,
+    kind: "awaited",
+    tier: () => "focused",
+    run: () => readWorktreeEntries(repo),
+  });
+  const list: FileList = { version, entries };
+  fileLists.set(repo, list);
+  if (version === undefined) {
+    const forget = () =>
+      setTimeout(() => {
+        if (fileLists.get(repo) === list) fileLists.delete(repo);
+      }, UNWATCHED_LIST_KEPT_MS);
+    list.entries.then(forget, forget);
+  }
+  return list.entries;
+}
+
 export interface WorktreeDiffOptions {
   baseBranch?: string;
   ignoreWhitespace?: boolean;
 }
 
+export interface WorktreePatch {
+  patch: string;
+  tooLarge: boolean;
+}
+
 // Anything bigger is almost always a build artifact that escaped .gitignore,
 // and rendering it would stall the viewer for no benefit.
 const MAX_UNTRACKED_BYTES = 2 * 1024 * 1024;
+// A stray package store (22k files in .pnpm-store) once kept Nex at 100% CPU: past these,
+// the worktree is too large to count and the breaker holds that answer.
+const MAX_UNTRACKED_FILES = 200;
+const UNTRACKED_BUDGET_BYTES = 16 * 1024 * 1024;
 const UNTRACKED_CONCURRENCY = 8;
 
 async function pushedBase(worktreePath: string): Promise<string> {
@@ -311,36 +395,8 @@ async function resolveDiffBase(worktreePath: string, baseBranch?: string): Promi
   return "HEAD";
 }
 
-// One patch covering commits, staged, unstaged and untracked work. The renderer
-// parses it once to derive both the file list and the rendered diff.
-export async function getWorktreeDiff(
-  worktreePath: string,
-  options: WorktreeDiffOptions = {},
-): Promise<string> {
-  const base = await resolveDiffBase(worktreePath, options.baseBranch);
-  const whitespace = options.ignoreWhitespace ? ["-w"] : [];
-
-  const tracked = await gitDiffRaw(worktreePath, [
-    "-c",
-    "core.quotepath=false",
-    "diff",
-    ...whitespace,
-    base,
-  ]);
-
-  // A path staged as deleted and then recreated shows up in both passes; the
-  // renderer keys files by path, so it has to appear exactly once.
-  const changed = new Set(
-    await listPaths(worktreePath, [
-      "-c",
-      "core.quotepath=false",
-      "diff",
-      "--name-only",
-      "-z",
-      base,
-    ]),
-  );
-  const untracked = await listPaths(worktreePath, [
+function untrackedPaths(worktreePath: string): Promise<string[]> {
+  return listPaths(worktreePath, [
     "-c",
     "core.quotepath=false",
     "ls-files",
@@ -348,34 +404,203 @@ export async function getWorktreeDiff(
     "--exclude-standard",
     "-z",
   ]);
-  const files = untracked.filter((file) => !changed.has(file));
+}
 
-  const patches = await mapWithConcurrency(files, UNTRACKED_CONCURRENCY, async (file) => {
-    try {
-      if (statSync(join(worktreePath, file)).size > MAX_UNTRACKED_BYTES) return "";
-    } catch {
-      return "";
-    }
+interface UntrackedEntry {
+  path: string;
+  size: number;
+  link: boolean;
+  executable: boolean;
+}
+
+interface UntrackedPick {
+  entries: UntrackedEntry[];
+  tooLarge: boolean;
+}
+
+async function untrackedEntry(worktreePath: string, path: string): Promise<UntrackedEntry | null> {
+  try {
+    const info = await lstat(join(worktreePath, path));
+    if (!info.isFile() && !info.isSymbolicLink()) return null;
+    return {
+      path,
+      size: info.size,
+      link: info.isSymbolicLink(),
+      executable: (info.mode & 0o100) !== 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// A path staged as deleted and then recreated shows up in both passes; the
+// renderer keys files by path, so it has to appear exactly once.
+async function pickUntracked(
+  worktreePath: string,
+  untracked: string[],
+  changed: ReadonlySet<string>,
+): Promise<UntrackedPick> {
+  const outside = untracked.filter((file) => !changed.has(file));
+  const entries = await mapWithConcurrency(
+    outside.slice(0, MAX_UNTRACKED_FILES),
+    UNTRACKED_CONCURRENCY,
+    (file) => untrackedEntry(worktreePath, file),
+  );
+  let budget = UNTRACKED_BUDGET_BYTES;
+  const picked: UntrackedEntry[] = [];
+  for (const entry of entries) {
+    if (!entry || entry.size > MAX_UNTRACKED_BYTES) continue;
+    if (entry.size > budget) return { entries: picked, tooLarge: true };
+    budget -= entry.size;
+    picked.push(entry);
+  }
+  return { entries: picked, tooLarge: outside.length > MAX_UNTRACKED_FILES };
+}
+
+async function readUntracked(
+  worktreePath: string,
+  entry: UntrackedEntry,
+): Promise<UntrackedFile | null> {
+  const path = join(worktreePath, entry.path);
+  try {
+    if (entry.link) return { kind: "link", target: await readlink(path) };
+    return { kind: "file", content: await readFile(path), executable: entry.executable };
+  } catch {
+    return null;
+  }
+}
+
+async function untrackedFilePatch(worktreePath: string, entry: UntrackedEntry): Promise<string> {
+  if (gitQuotes(entry.path)) {
     return gitDiffRaw(worktreePath, [
       "-c",
       "core.quotepath=false",
       "diff",
-      ...whitespace,
       "--no-index",
       "--",
       "/dev/null",
-      file,
+      entry.path,
     ]);
-  });
-
-  let result = tracked;
-  for (const patch of patches) {
-    if (!patch) continue;
-    if (result && !result.endsWith("\n")) result += "\n";
-    result += patch;
   }
+  const file = await readUntracked(worktreePath, entry);
+  return file ? untrackedPatch(entry.path, file) : "";
+}
 
-  return result;
+const diffKey = (worktreePath: string, options: WorktreeDiffOptions) =>
+  `diff\0${worktreePath}\0${options.baseBranch ?? ""}\0${options.ignoreWhitespace ? "w" : ""}`;
+
+// One patch covering commits, staged, unstaged and untracked work. The renderer
+// parses it once to derive both the file list and the rendered diff.
+export function getWorktreePatch(
+  worktreePath: string,
+  options: WorktreeDiffOptions = {},
+  tier: () => JobTier = () => worktreeTier(worktreePath),
+): Promise<WorktreePatch> {
+  return runJob({
+    key: diffKey(worktreePath, options),
+    kind: "awaited",
+    tier,
+    run: () => buildWorktreePatch(worktreePath, options),
+  });
+}
+
+export async function getWorktreeDiff(
+  worktreePath: string,
+  options: WorktreeDiffOptions = {},
+): Promise<string> {
+  return (await getWorktreePatch(worktreePath, options, () => "visible")).patch;
+}
+
+async function buildWorktreePatch(
+  worktreePath: string,
+  options: WorktreeDiffOptions,
+): Promise<WorktreePatch> {
+  const base = await resolveDiffBase(worktreePath, options.baseBranch);
+  const whitespace = options.ignoreWhitespace ? ["-w"] : [];
+
+  const [tracked, untracked] = await Promise.all([
+    gitDiffRaw(worktreePath, ["-c", "core.quotepath=false", "diff", ...whitespace, base]),
+    untrackedPaths(worktreePath),
+  ]);
+  const changed = new Set(
+    untracked.length === 0
+      ? []
+      : await listPaths(worktreePath, [
+          "-c",
+          "core.quotepath=false",
+          "diff",
+          "--name-only",
+          "-z",
+          base,
+        ]),
+  );
+  const { entries, tooLarge } = await pickUntracked(worktreePath, untracked, changed);
+  const patches = await mapWithConcurrency(entries, UNTRACKED_CONCURRENCY, (entry) =>
+    untrackedFilePatch(worktreePath, entry),
+  );
+
+  let patch = tracked;
+  for (const part of patches) {
+    if (!part) continue;
+    if (patch && !patch.endsWith("\n")) patch += "\n";
+    patch += part;
+  }
+  return { patch, tooLarge };
+}
+
+// The same files and counts as `getWorktreePatch`, without building the patch: what cards show.
+export function getWorktreeTotals(
+  worktreePath: string,
+  options: Pick<WorktreeDiffOptions, "baseBranch"> = {},
+  tier: () => JobTier = () => worktreeTier(worktreePath),
+): Promise<WorktreeTotals> {
+  return runJob({
+    key: `totals\0${worktreePath}\0${options.baseBranch ?? ""}`,
+    kind: "awaited",
+    tier,
+    run: () => buildWorktreeTotals(worktreePath, options.baseBranch),
+    tooLarge: (totals) => totals.tooLarge,
+    askAgain: () => nudgeWorktree(worktreePath),
+  });
+}
+
+async function untrackedTotals(
+  worktreePath: string,
+  entry: UntrackedEntry,
+): Promise<WorktreeFileTotals | null> {
+  const file = await readUntracked(worktreePath, entry);
+  if (!file) return null;
+  const added = file.kind === "link" ? 1 : countAddedLines(file.content);
+  return { path: entry.path, status: "A", added, removed: 0 };
+}
+
+async function buildWorktreeTotals(
+  worktreePath: string,
+  baseBranch?: string,
+): Promise<WorktreeTotals> {
+  const base = await resolveDiffBase(worktreePath, baseBranch);
+  const [numstat, untracked] = await Promise.all([
+    gitDiffRaw(worktreePath, [
+      "-c",
+      "core.quotepath=false",
+      "diff",
+      "--raw",
+      "--numstat",
+      "-z",
+      base,
+    ]),
+    untrackedPaths(worktreePath),
+  ]);
+  const tracked = parseRawNumstat(numstat);
+  const { entries, tooLarge } = await pickUntracked(
+    worktreePath,
+    untracked,
+    new Set(tracked.map((file) => file.path)),
+  );
+  const added = await mapWithConcurrency(entries, UNTRACKED_CONCURRENCY, (entry) =>
+    untrackedTotals(worktreePath, entry),
+  );
+  return sumTotals([...tracked, ...added.filter((file) => file !== null)], tooLarge);
 }
 
 export interface WorktreeFileVersionsInput {

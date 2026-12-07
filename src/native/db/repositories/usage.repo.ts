@@ -1,5 +1,6 @@
 import { getDb } from "@native/db/database";
 import type { ModelSpeed, TokenCounts } from "@native/usage/pricing";
+import { chunked, stalePaths } from "@native/usage/scan-plan";
 import type { UsageRecord } from "@native/usage/transcript";
 
 export interface DayRange {
@@ -140,16 +141,30 @@ export function setScanState(
     .run(filePath, accountId, size, byteOffset);
 }
 
-export function pruneScanState(existingPaths: string[]): void {
-  const db = getDb();
-  if (existingPaths.length === 0) {
-    db.prepare("DELETE FROM usage_scan").run();
-    return;
-  }
-  const placeholders = existingPaths.map(() => "?").join(",");
-  db.prepare(`DELETE FROM usage_scan WHERE file_path NOT IN (${placeholders})`).run(
-    ...existingPaths,
+export function getAllScanStates(): Map<string, ScanState> {
+  const rows = getDb().prepare("SELECT file_path, size, byte_offset FROM usage_scan").all() as {
+    file_path: string;
+    size: number;
+    byte_offset: number;
+  }[];
+  return new Map(
+    rows.map((row) => [
+      row.file_path,
+      { filePath: row.file_path, size: row.size, byteOffset: row.byte_offset },
+    ]),
   );
+}
+
+export function pruneScanState(storedPaths: Iterable<string>, existingPaths: ReadonlySet<string>) {
+  const gone = stalePaths([...storedPaths], existingPaths);
+  if (gone.length === 0) return;
+  const db = getDb();
+  db.transaction(() => {
+    for (const paths of chunked(gone)) {
+      const placeholders = paths.map(() => "?").join(",");
+      db.prepare(`DELETE FROM usage_scan WHERE file_path IN (${placeholders})`).run(...paths);
+    }
+  })();
 }
 
 export function sumByDay(range: DayRange, accountId?: string): DayBucket[] {

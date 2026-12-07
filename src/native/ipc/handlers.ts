@@ -64,6 +64,9 @@ import {
   resizeTerminal,
   killTerminal,
   getSnapshot,
+  attachTerminal,
+  detachAllTerminals,
+  detachTerminal,
   getTerminalRuntimes,
   isAlive,
   isTerminalFresh,
@@ -106,6 +109,7 @@ import {
   switchAgentAccount,
 } from "@native/agents/agent-runner";
 import { agentTasks } from "@native/agents/agent-task-tracker";
+import { setAttention } from "@native/agents/attention";
 import { listClaudeSessions } from "@native/agents/claude-sessions";
 import {
   answerPermission,
@@ -137,7 +141,8 @@ import {
   isGitRepo,
   listBranches,
   listWorktreeFiles,
-  getWorktreeDiff,
+  getWorktreePatch,
+  getWorktreeTotals,
   readWorktreeFileVersions,
   discardWorktreeFileChanges,
   removeWorktree,
@@ -147,6 +152,7 @@ import {
   countUncommitted,
 } from "@native/git/git";
 import { watchWorktree } from "@native/git/watcher";
+import { viewedWorktreeTier } from "@native/jobs/tiers";
 import { scanAllTranscripts, watchTranscripts } from "@native/usage/ingest";
 import { getUsageStats, getUsageSummary, invalidateLimitsCache } from "@native/usage/service";
 import type { UsageGranularity } from "@native/usage/types";
@@ -296,6 +302,9 @@ function stopUsageWatcherFor(senderId: number): void {
   stop();
   usageWatchers.delete(senderId);
 }
+
+const ptyAttachSenders = new Set<number>();
+const worktreeWatchSenders = new Set<number>();
 
 function stopWorktreeWatchersFor(senderId: number): void {
   const prefix = `${senderId}:`;
@@ -466,6 +475,22 @@ export function registerIPCHandlers(): void {
     killTerminal(terminalId);
   });
   ipcMain.handle(IPC.PTY_GET_SNAPSHOT, (_, terminalId: string) => getSnapshot(terminalId));
+  ipcMain.handle(IPC.PTY_ATTACH, (event, terminalId: string, since: unknown) => {
+    const sender = event.sender;
+    if (!ptyAttachSenders.has(sender.id)) {
+      ptyAttachSenders.add(sender.id);
+      const senderId = sender.id;
+      sender.on("did-start-navigation", (details) => {
+        if (details.isMainFrame && !details.isSameDocument) detachAllTerminals();
+      });
+      sender.once("destroyed", () => {
+        ptyAttachSenders.delete(senderId);
+        detachAllTerminals();
+      });
+    }
+    return attachTerminal(terminalId, since);
+  });
+  ipcMain.on(IPC.PTY_DETACH, (_, terminalId: string) => detachTerminal(terminalId));
   ipcMain.handle(IPC.TERMINAL_RUNTIMES, () => getTerminalRuntimes());
 
   ipcMain.handle(IPC.WINDOW_SHOW, () => showMainWindow());
@@ -522,7 +547,12 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(
     IPC.GIT_WORKTREE_DIFF,
     (_, worktreePath: string, options: WorktreeDiffOptions = {}) =>
-      getWorktreeDiff(worktreePath, options),
+      getWorktreePatch(worktreePath, options, () => viewedWorktreeTier(worktreePath)),
+  );
+  ipcMain.handle(
+    IPC.GIT_WORKTREE_TOTALS,
+    (_, worktreePath: string, options: Pick<WorktreeDiffOptions, "baseBranch"> = {}) =>
+      getWorktreeTotals(worktreePath, options, () => viewedWorktreeTier(worktreePath)),
   );
   ipcMain.handle(IPC.GIT_WORKTREE_FILE_VERSIONS, (_, input: WorktreeFileVersionsInput) =>
     readWorktreeFileVersions(input),
@@ -543,7 +573,13 @@ export function registerIPCHandlers(): void {
       event.sender.send(IPC.GIT_WORKTREE_CHANGED, { worktreePath });
     });
     worktreeWatchers.set(key, { stop, count: 1 });
-    event.sender.once("destroyed", () => stopWorktreeWatchersFor(event.sender.id));
+    const senderId = event.sender.id;
+    if (worktreeWatchSenders.has(senderId)) return;
+    worktreeWatchSenders.add(senderId);
+    event.sender.once("destroyed", () => {
+      worktreeWatchSenders.delete(senderId);
+      stopWorktreeWatchersFor(senderId);
+    });
   });
 
   ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) => {
@@ -557,6 +593,7 @@ export function registerIPCHandlers(): void {
     interruptAgent(sessionId, reason === "interrupt" ? "interrupt" : "stop"),
   );
   ipcMain.handle(IPC.AGENT_STATES, () => agentStates());
+  ipcMain.on(IPC.AGENT_ATTENTION, (_, report: unknown) => setAttention(report));
   ipcMain.handle(IPC.AGENT_BACKGROUND_ALL, () => backgroundCommands());
   ipcMain.handle(IPC.AGENT_TASKS_ALL, () => agentTasks());
   ipcMain.handle(IPC.CLAUDE_SESSIONS, (_, projectId: string) => listClaudeSessions(projectId));

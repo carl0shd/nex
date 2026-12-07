@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  completeLines,
   journalEvents,
+  journalEventsFrom,
+  newJournalCursor,
   pageMentions,
   parseJournalLine,
   tierFor,
 } from "@native/memory/journal-parse";
-import type { MemorySource } from "@native/memory/types";
+import type { MemoryEvent, MemorySource } from "@native/memory/types";
 
 const sourceOf = (brain: string, tier: string | null): MemorySource => ({
   layer: tier === "personal" ? "personal" : tier === "team" ? "workspace" : "project",
@@ -81,6 +84,41 @@ describe("journalEvents", () => {
     const empty =
       '{"at":"2026-12-06T01:29:52.572Z","turn":1,"what":"searched","words":"x","count":0,"brain":"me/demo","hits":[],"label":"project","call":"t"}';
     expect(journalEvents(empty, options)).toEqual([]);
+  });
+});
+
+describe("journalEventsFrom", () => {
+  const bytes = new TextEncoder().encode(
+    `${JOURNAL}\n${JOURNAL.split("\n")[3].replace("52.572", "52.601")}\n`,
+  );
+
+  function readInSteps(splits: number[]) {
+    const cursor = newJournalCursor();
+    const events: MemoryEvent[] = [];
+    let offset = 0;
+    for (const end of [...splits, bytes.length]) {
+      const { lines, bytes: consumed } = completeLines(bytes.subarray(offset, end));
+      events.push(...journalEventsFrom(lines, cursor, options));
+      offset += consumed;
+    }
+    return events;
+  }
+
+  it("gives the same events and ids at any split point, duplicates included", () => {
+    const whole = journalEvents(new TextDecoder().decode(bytes), options);
+    for (let split = 0; split <= bytes.length; split += 7) {
+      expect(readInSteps([split])).toEqual(whole);
+    }
+    expect(readInSteps([40, 41, 300, 900, 1200])).toEqual(whole);
+  });
+
+  it("leaves a line without its newline for the next read", () => {
+    const line = new TextEncoder().encode('{"at":"x","what":"saved"}');
+    expect(completeLines(line)).toEqual({ lines: [], bytes: 0 });
+    const multibyte = new TextEncoder().encode('{"title":"ñandú"}\n{"title":"é');
+    const read = completeLines(multibyte.subarray(0, multibyte.length - 1));
+    expect(read.lines).toEqual(['{"title":"ñandú"}']);
+    expect(read.bytes).toBe(new TextEncoder().encode('{"title":"ñandú"}\n').length);
   });
 });
 

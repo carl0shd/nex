@@ -12,6 +12,7 @@ import type { PermissionRequest } from "@native/agents/permissions";
 import type { TaskEnvService, TaskEnvState, EnvironmentStatus } from "@native/environments/types";
 import type { UsageSummary, UsageTotals } from "@native/usage/types";
 import { TESTED_CLAUDE_VERSION } from "@/lib/claude-version";
+import { parseWorktreePatch } from "@/lib/worktree-changes";
 import {
   API_VERSIONING,
   APPLE_PAY,
@@ -338,6 +339,9 @@ new file mode 100644
   "s-mail": "",
 };
 
+const demoDiff = (worktreePath: string) =>
+  diffs[sessions.find((item) => item.worktreePath === worktreePath)?.id ?? ""] ?? "";
+
 const service = (
   slug: string,
   name: string,
@@ -491,8 +495,18 @@ const overrides: Partial<NexAPI> = {
   listWorktreeFiles: async () => [],
   listClaudeSessions: async () => [],
   readSessionNotes: async () => "",
-  getWorktreeDiff: async (worktreePath) =>
-    diffs[sessions.find((item) => item.worktreePath === worktreePath)?.id ?? ""] ?? "",
+  getWorktreeDiff: async (worktreePath) => ({ patch: demoDiff(worktreePath), tooLarge: false }),
+  getWorktreeTotals: async (worktreePath) => {
+    const files = parseWorktreePatch(demoDiff(worktreePath)).map(
+      ({ path, status, added, removed }) => ({ path, status, added, removed }),
+    );
+    return {
+      added: files.reduce((sum, file) => sum + file.added, 0),
+      removed: files.reduce((sum, file) => sum + file.removed, 0),
+      files,
+      tooLarge: false,
+    };
+  },
   readWorktreeFileVersions: async () => ({ oldContents: null, newContents: null }),
   countUncommitted: async () => 0,
   agentStates: async () => ({ "s-pay": "running", "s-cart": "running" }),
@@ -514,6 +528,8 @@ const overrides: Partial<NexAPI> = {
   }),
   getTerminalRuntimes: async () => ({}),
   ptyGetSnapshot: async () => null,
+  ptyAttach: async () => null,
+  ptyDetach: () => {},
   ptyEnsure: async () => true,
   getEnvironmentStatus: async () => environmentStatus,
   getTaskEnvironments: async () => taskEnvironments,
@@ -545,6 +561,7 @@ const overrides: Partial<NexAPI> = {
   setZoomFactor: () => {},
   ptyWrite: () => {},
   ptyResize: () => {},
+  setAttention: () => {},
   speech: {
     available: async () => ({ available: false }),
     listDevices: async () => [],

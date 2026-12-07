@@ -14,8 +14,21 @@ export function useEnvironments(): void {
   }, [enabled, loadTasks]);
   useEffect(() => {
     if (!enabled) return;
-    const timer = setInterval(() => void refresh(), REFRESH_MS);
-    return () => clearInterval(timer);
+    let missed = false;
+    const timer = setInterval(() => {
+      missed = document.hidden;
+      if (!missed) void refresh();
+    }, REFRESH_MS);
+    const onVisibility = () => {
+      if (document.hidden || !missed) return;
+      missed = false;
+      void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [enabled, refresh]);
 }
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { FileIcon, MousePointer2, TextIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -144,7 +144,7 @@ function AttachmentView({ attachment, size }: { attachment: Attachment; size: "t
   return <FileCard name={attachment.name} meta={attachment.size} />;
 }
 
-export function AttachmentTray({
+export const AttachmentTray = memo(function AttachmentTray({
   attachments,
   onRemove,
 }: {
@@ -174,7 +174,7 @@ export function AttachmentTray({
       )}
     </div>
   );
-}
+});
 
 export function SentAttachments({ attachments }: { attachments: readonly Attachment[] }) {
   return (

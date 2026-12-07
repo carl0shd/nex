@@ -2,12 +2,15 @@ import { useState, type ReactNode } from "react";
 import { Check, ChevronRight, Clock4, Copy } from "lucide-react";
 import { Orbit } from "@/components/atoms/orbit";
 import { Shimmer } from "@/components/atoms/shimmer";
+import { useConversationClock } from "@/components/task/conversation-frozen";
 import { useCounted } from "@/hooks/use-counted";
 import { compactTokens } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
-export function ThinkingLine({ seconds, tokens = 0 }: { seconds: number; tokens?: number }) {
+export function ThinkingLine({ since, tokens = 0 }: { since: number | null; tokens?: number }) {
   const counted = useCounted(tokens);
+  const now = useConversationClock(since === null ? null : 1000);
+  const seconds = since === null ? 0 : Math.max(0, Math.round((now - since) / 1000));
   return (
     <div className="flex h-5 items-center gap-[9px]">
       <span className="flex size-[18px] shrink-0 items-center justify-center">

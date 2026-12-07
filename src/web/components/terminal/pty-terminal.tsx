@@ -1,11 +1,12 @@
 import { useEffect, useRef, type Ref } from "react";
+import { createPtyLink, type PtyLink } from "@/components/terminal/pty-link";
 import {
   TerminalSurface,
   type TerminalHandle,
   type TerminalSize,
 } from "@/components/terminal/terminal-surface";
 import { takePrefill } from "@/lib/terminal-prefill";
-import { keepTerminalSnapshot, takeTerminalSnapshot } from "@/lib/terminal-snapshots";
+import { useAttentionStore } from "@/stores/attention.store";
 
 const PREFILL_DELAY_MS = 300;
 
@@ -21,34 +22,16 @@ export function PtyTerminal({
   className?: string;
 }) {
   const surfaceRef = useRef<TerminalHandle | null>(null);
-  const disposeRef = useRef<(() => void) | null>(null);
-  const connectedRef = useRef(false);
+  const linkRef = useRef<PtyLink | null>(null);
+  const windowVisible = useAttentionStore((s) => s.windowVisible);
+  const link = () => (linkRef.current ??= createPtyLink(terminalId, surfaceRef));
 
-  useEffect(
-    () => () => {
-      disposeRef.current?.();
-      const screen = surfaceRef.current?.serialize();
-      if (connectedRef.current && screen) keepTerminalSnapshot(terminalId, screen);
-    },
-    [terminalId],
-  );
+  useEffect(() => () => linkRef.current?.close(), []);
+
+  useEffect(() => linkRef.current?.setWindowVisible(windowVisible), [windowVisible]);
 
   const connect = async (size: TerminalSize) => {
-    const cached = takeTerminalSnapshot(terminalId);
-    let live = cached !== null;
-    const offData = window.api.onPtyData(terminalId, (data) => {
-      if (live) surfaceRef.current?.write(data);
-    });
-    disposeRef.current = offData;
-    if (cached !== null) {
-      surfaceRef.current?.write(cached);
-    } else {
-      // Output that arrives before the snapshot is already inside it, so it is dropped.
-      const snapshot = await window.api.ptyGetSnapshot(terminalId);
-      if (snapshot?.data) surfaceRef.current?.write(snapshot.data);
-      live = true;
-    }
-    connectedRef.current = true;
+    await link().open(useAttentionStore.getState().windowVisible);
     await window.api.ptyEnsure(terminalId, size.cols, size.rows);
     const prefill = takePrefill(terminalId);
     if (prefill) setTimeout(() => window.api.ptyWrite(terminalId, prefill), PREFILL_DELAY_MS);

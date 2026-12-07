@@ -5,6 +5,7 @@ import { useAppBackdrop } from "@/components/layout/app-backdrop";
 import { ChromeGlass } from "@/components/layout/chrome-glass";
 import { TASKS_SCENE_QUIET, type ScenePhase } from "@/lib/dither-scene";
 import { cn } from "@/lib/utils";
+import { useAttentionStore } from "@/stores/attention.store";
 
 export function HomeBackdrop({
   phase,
@@ -20,12 +21,14 @@ export function HomeBackdrop({
   solidChrome?: boolean;
 }) {
   const backdrop = useAppBackdrop();
+  const windowVisible = useAttentionStore((s) => s.windowVisible);
   const treatment = quiet ? TASKS_SCENE_QUIET[phase] : "none";
   const scene = (
     <>
       <DitherScene
         phase={phase}
         focusRef={focusRef}
+        paused={solidChrome || !windowVisible}
         className={cn("scene-dim", treatment === "dim" && "scene-dim-on")}
       />
       <div

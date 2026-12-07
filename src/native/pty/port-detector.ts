@@ -19,6 +19,12 @@ export function findPort(line: string): number | null {
   return validPort((line.match(LOCAL_URL) ?? line.match(LISTENING))?.[1]);
 }
 
+const PORT_WORD = /port/i;
+
+function mayNamePort(line: string): boolean {
+  return line.includes("\x1b") || line.includes(":") || PORT_WORD.test(line);
+}
+
 export interface PortDetectorHandle {
   push: (data: string) => void;
 }
@@ -31,7 +37,8 @@ export function createPortDetector(onPort: (port: number) => void): PortDetector
       const lines = (partial + data).split(/[\r\n]+/);
       partial = (lines.pop() ?? "").slice(-MAX_LINE);
       for (const line of lines) {
-        const port = findPort(stripAnsi(line));
+        if (!mayNamePort(line)) continue;
+        const port = findPort(line.includes("\x1b") ? stripAnsi(line) : line);
         if (port === null || port === current) continue;
         current = port;
         onPort(port);

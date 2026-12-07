@@ -1,6 +1,7 @@
 import http, { type IncomingMessage, type ServerResponse } from "http";
 import net from "net";
 import type { Duplex } from "stream";
+import { outsideJobs } from "@native/jobs/qos";
 import { run } from "./cli";
 import { WEB_ENTRY_PORT } from "./definition";
 import { envInstance } from "./instance";
@@ -213,8 +214,9 @@ async function reconcile(retry: boolean, before = snapshot()): Promise<void> {
   if (snapshot() !== before) changed();
 }
 
+// Listeners opened inside the environments tick would run every later lookup at its low priority.
 function schedule(retry = false, before?: string): Promise<void> {
-  const next = () => reconcile(retry, before);
+  const next = () => outsideJobs(() => reconcile(retry, before));
   syncing = syncing.then(next, next).catch(() => {});
   return syncing;
 }

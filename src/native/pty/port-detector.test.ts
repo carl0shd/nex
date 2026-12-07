@@ -48,3 +48,20 @@ describe("createPortDetector", () => {
     expect(ports).toEqual([3000, 3002]);
   });
 });
+
+describe("createPortDetector fast path", () => {
+  it("skips lines that cannot name a port without losing a split line", () => {
+    const ports: number[] = [];
+    const detector = createPortDetector((port) => ports.push(port));
+    detector.push("compiled 120 modules\nready in 300 ms\nlistening on po");
+    detector.push("rt 4100\n");
+    expect(ports).toEqual([4100]);
+  });
+
+  it("still reads a port word welded by color codes", () => {
+    const ports: number[] = [];
+    const detector = createPortDetector((port) => ports.push(port));
+    detector.push("listening on po\x1b[1mrt\x1b[22m 4200\n");
+    expect(ports).toEqual([4200]);
+  });
+});

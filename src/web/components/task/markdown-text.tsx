@@ -1,8 +1,9 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, memo, useMemo, type ReactNode } from "react";
 import { marked, type Token, type Tokens } from "marked";
 import { InlineCode } from "@/components/atoms/inline-code";
 import { codeTokens } from "@/lib/code-tokens";
 import { calloutLabel, fenceInfo } from "@/lib/markdown-blocks";
+import { settledLength } from "@/lib/markdown-stream";
 import {
   CodeBlock,
   MdCallout,
@@ -23,6 +24,24 @@ const CARET = "\uE001";
 const MARKERS = /[\uE000\uE001]/g;
 
 const plain = (value: string) => value.replace(MARKERS, "");
+
+const CACHED_CODE_BLOCKS = 64;
+const highlighted = new Map<string, ReturnType<typeof codeTokens>>();
+
+function cachedCodeTokens(code: string, language: string) {
+  const key = `${language}\u0000${code}`;
+  const known = highlighted.get(key);
+  if (known) {
+    highlighted.delete(key);
+    highlighted.set(key, known);
+    return known;
+  }
+  const lines = codeTokens(code, language);
+  highlighted.set(key, lines);
+  const oldest = highlighted.keys().next().value;
+  if (highlighted.size > CACHED_CODE_BLOCKS && oldest !== undefined) highlighted.delete(oldest);
+  return lines;
+}
 
 function streamed(value: string): ReactNode {
   if (!value.includes(TAIL_START) && !value.includes(CARET)) return value;
@@ -125,8 +144,14 @@ function block(token: Token): ReactNode {
     case "code": {
       const code = token as Tokens.Code;
       const { language, file } = fenceInfo(code.lang);
+      const source = plain(code.text);
+      const streaming = source !== code.text;
       return (
-        <CodeBlock file={file} language={language} lines={codeTokens(plain(code.text), language)} />
+        <CodeBlock
+          file={file}
+          language={language}
+          lines={streaming ? codeTokens(source, language) : cachedCodeTokens(source, language)}
+        />
       );
     }
     case "table": {
@@ -165,14 +190,32 @@ function streamSource(text: string, tail: string): string {
   return `${head}${TAIL_START}${visible.slice(head.length)}${CARET}`;
 }
 
-export function MarkdownText({ text, streamTail }: { text: string; streamTail?: string }) {
-  const source = streamTail === undefined ? text : streamSource(text, streamTail);
+function Blocks({ source }: { source: string }) {
   const tokens = useMemo(() => marked.lexer(source), [source]);
+  return tokens.map((token, index) => <Fragment key={index}>{block(token)}</Fragment>);
+}
+
+const SettledBlocks = memo(Blocks);
+
+export const MarkdownText = memo(function MarkdownText({
+  text,
+  streamTail,
+}: {
+  text: string;
+  streamTail?: string;
+}) {
+  if (streamTail === undefined) {
+    return (
+      <div className="flex flex-col gap-4">
+        <SettledBlocks source={text} />
+      </div>
+    );
+  }
+  const settled = settledLength(text);
   return (
     <div className="flex flex-col gap-4">
-      {tokens.map((token, index) => (
-        <Fragment key={index}>{block(token)}</Fragment>
-      ))}
+      {settled > 0 && <SettledBlocks source={text.slice(0, settled)} />}
+      <Blocks source={streamSource(text.slice(settled), streamTail)} />
     </div>
   );
-}
+});

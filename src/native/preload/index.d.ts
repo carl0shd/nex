@@ -35,18 +35,25 @@ import type {
   TerminalType,
 } from "@native/db/types";
 import type { AvailableAgent, InstallAgentResult } from "@native/agents/detect";
-import type { WorktreeDiffOptions, WorktreeFileVersionsInput } from "@native/git/git";
+import type {
+  WorktreeDiffOptions,
+  WorktreePatch,
+  WorktreeFileVersionsInput,
+  WorktreeTotals,
+} from "@native/git/git";
 import type { GitInfo, CloneProgress, CloneResult } from "@native/git/clone";
 import type { RepoInspection } from "@native/git/inspect";
 import type { FinishSignInInput, ReauthResult, SignInResult } from "@native/agents/sign-in";
 import type { TranscriptChunk, TranscriptCursor } from "@native/agents/transcript";
 import type { PermissionAnswer, PermissionRequest } from "@native/agents/permissions";
 import type { AgentLiveEvent, AgentMessage, AgentRunState } from "@native/agents/agent-runner";
+import type { AttentionReport } from "@native/agents/attention";
 import type { AgentCommand } from "@native/agents/agent-commands";
 import type { BackgroundCommand } from "@native/agents/background-commands";
 import type { AgentTask } from "@native/agents/agent-tasks";
 import type { ClaudeSessionInfo } from "@native/agents/claude-sessions";
 import type { TerminalRuntime } from "@native/pty/manager";
+import type { PtyMark, PtyReplay } from "@native/pty/scrollback";
 import type { McpAddInput, McpServer } from "@native/agents/mcp-servers";
 import type { AgentCommandChange } from "@native/agents/version";
 import type { AgentSettings } from "@native/agents/agent-settings";
@@ -158,7 +165,11 @@ interface NexAPI {
   listWorktreeFiles: (
     worktreePath: string,
   ) => Promise<Array<{ path: string; type: "file" | "folder" }>>;
-  getWorktreeDiff: (worktreePath: string, options?: WorktreeDiffOptions) => Promise<string>;
+  getWorktreeDiff: (worktreePath: string, options?: WorktreeDiffOptions) => Promise<WorktreePatch>;
+  getWorktreeTotals: (
+    worktreePath: string,
+    options?: Pick<WorktreeDiffOptions, "baseBranch">,
+  ) => Promise<WorktreeTotals>;
   readWorktreeFileVersions: (
     input: WorktreeFileVersionsInput,
   ) => Promise<{ oldContents: string | null; newContents: string | null }>;
@@ -200,6 +211,7 @@ interface NexAPI {
     callback: (info: { sessionId: string; state: AgentRunState }) => void,
   ) => () => void;
   onAgentEvent: (callback: (event: AgentLiveEvent) => void) => () => void;
+  setAttention: (report: AttentionReport) => void;
   getPendingPermissions: () => Promise<PermissionRequest[]>;
   answerPermission: (id: string, answer: PermissionAnswer) => Promise<void>;
   onPermissionRequest: (callback: (request: PermissionRequest) => void) => () => void;
@@ -232,12 +244,14 @@ interface NexAPI {
   ptyResize: (terminalId: string, cols: number, rows: number) => void;
   ptyKill: (terminalId: string) => Promise<void>;
   ptyGetSnapshot: (terminalId: string) => Promise<{ data: string; alive: boolean } | null>;
+  ptyAttach: (terminalId: string, since: PtyMark | null) => Promise<PtyReplay | null>;
+  ptyDetach: (terminalId: string) => void;
   getTerminalRuntimes: () => Promise<Record<string, TerminalRuntime>>;
   onTerminalRuntime: (
     callback: (info: { id: string; runtime: TerminalRuntime | null }) => void,
   ) => () => void;
 
-  onPtyData: (terminalId: string, callback: (data: string) => void) => () => void;
+  onPtyData: (terminalId: string, callback: (data: string, mark: PtyMark) => void) => () => void;
   onPtyExit: (
     terminalId: string,
     callback: (info: { exitCode: number; signal?: number }) => void,
