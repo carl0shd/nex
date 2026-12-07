@@ -100,6 +100,7 @@ export const IPC = {
   ACCOUNT_SIGN_IN_URL: "agent-account:sign-in-url",
   ACCOUNT_REAUTH: "agent-account:reauth",
   WORK_START: "work:start",
+  WORK_START_PROGRESS: "work:start-progress",
   GIT_DETECT: "git:detect",
   GIT_CLONE: "git:clone",
   GIT_CLONE_PROGRESS: "git:clone-progress",

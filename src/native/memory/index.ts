@@ -11,6 +11,7 @@ import {
   ensureWorkspaceMemory,
   folderOf,
   pageCount,
+  projectMemoryName,
   workspaceMemoryName,
 } from "@native/memory/brains";
 import { memoryChanged, sendSetupProgress } from "@native/memory/events";
@@ -34,7 +35,9 @@ import {
 } from "@native/memory/pointers";
 import {
   readMemorySettings,
+  setProjectTurnedOff,
   setWorkspaceTurnedOff,
+  projectsTurnedOff,
   workspacesTurnedOff,
   writeMemorySettings,
 } from "@native/memory/settings";
@@ -63,6 +66,11 @@ const memorySource: SpawnSource = (context) => {
       console.warn("Couldn't create a workspace memory:", error),
     );
   }
+  if (codeProject && names.project && !brainExists(names.project)) {
+    ensureProjectMemory(codeProject).catch((error) =>
+      console.warn("Couldn't create a project memory:", error),
+    );
+  }
   return memoryContribution(
     memoryPaths(),
     {
@@ -80,6 +88,13 @@ async function ensureWorkspaces(): Promise<void> {
     if (off.has(workspace.id)) continue;
     await ensureWorkspaceMemory(workspace.id).catch((error) =>
       console.warn("Couldn't create a workspace memory:", error),
+    );
+  }
+  const projectsOff = projectsTurnedOff();
+  for (const project of projectRepo.getAll()) {
+    if (project.kind !== "code" || project.brain || projectsOff.has(project.id)) continue;
+    await ensureProjectMemory(project).catch((error) =>
+      console.warn("Couldn't create a project memory:", error),
     );
   }
 }
@@ -139,7 +154,7 @@ export async function memoryStatus(): Promise<MemoryStatus> {
   const [personalCount, workspaceCounts, projectCounts] = await Promise.all([
     pageCount(settings.personal),
     Promise.all(shown.map((workspace) => countOf(workspaceMemoryName(workspace)))),
-    Promise.all(projects.map((project) => countOf(project.brain))),
+    Promise.all(projects.map((project) => countOf(projectMemoryName(project)))),
   ]);
   return {
     ...base,
@@ -155,7 +170,7 @@ export async function memoryStatus(): Promise<MemoryStatus> {
     })),
     projects: projects.map((project, index) => ({
       projectId: project.id,
-      name: project.brain,
+      name: projectMemoryName(project),
       count: projectCounts[index],
     })),
   };
@@ -237,6 +252,7 @@ export async function setProjectMemory(projectId: string, on: boolean): Promise<
   const project = projectRepo.getById(projectId);
   if (!project || project.kind !== "code") throw new Error(`Project not found: ${projectId}`);
   if (on && !isReady()) throw new Error("Memory isn’t set up yet");
+  setProjectTurnedOff(projectId, !on);
   const brain = on ? await withCopy(() => ensureProjectMemory(project)) : null;
   if (on) await withCopy(() => ensureWorkspaceMemory(project.workspaceId));
   const updated = projectRepo.update(projectId, { brain });

@@ -429,7 +429,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   badge"), the Worktree toggle (the home prompt only; the dialog's kind control replaces it), base branch
   (worktree tasks only), Environment, agent (`AgentPicker`: the workspace's saved agents above the
   Claude accounts; picking one fills model, effort, mode, account and default project from it), model
-  and mode — and "Start task" or "Start chat ⌘↵" (`StartButton`). ⌘T opens it for a task, ⌘N (or
+  and mode — and "Start task" or "Start chat ⌘↵" (`StartButton`); while a task starts, the branch preview gives way to the step `startWork` reports (`WORK_START_PROGRESS`: fetch, worktree, submodules, files; labels in `lib/start-work-step.ts`). ⌘T opens it for a task, ⌘N (or
   `useNewTaskStore.show(undefined, { mode: "chat" })`) for a chat with "No project", and
   `{ savedAgentId }` preselects an agent; a chat only needs a workspace, a task a project.
   `hooks/use-task-fields.tsx` holds the fields (`NewTaskDraft` = message, project or null, workspace,
@@ -617,7 +617,7 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   the chat closes; the `run` folder is emptied at startup), allow rules, settings, `--add-dir` and
   `--plugin-dir`. Its `signature` restarts the agent between turns when it changes, so sources must be
   deterministic and notes hold only facts fixed at creation (`agents/nex-note.ts`); a source registered
-  later calls `refreshAllAgentSpawns()`. `mcp__<server>__*` allow rules are also answered in `handleControl`.
+  later calls `refreshAllAgentSpawns()`. `mcp__<server>__*` allow rules are also answered in `handleControl`, and so are `Bash(<program> *)` rules for one plain command of that program (quoted text and a quoted heredoc allowed; no chaining, redirects or substitution), so a hook's ask for `kioku` (such as `namespace add`) never reaches the user.
 - **Turn and stop events:** `onAgentTurnEnd` fires on each `result` line with its answer; `onAgentStopped`
   on an interrupt (`interrupt` for "Send now", `stop` for Stop and Esc, passed by `agentInterrupt`) or
   a close (`closeAgent`, `closed`), never on a restart.
@@ -663,7 +663,7 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   in the UI: "memory", "memories", "Personal", the workspace or project name). Three layers: Personal
   (`<owner>/memory`, owner = the `gh` login, else the Mac user name), one per workspace (`team` tier,
   `workspaces.brain`, on by default; turning one off is remembered in the `memory-workspaces-off`
-  setting) and one per project (`project` tier, `projects.brain`, off until turned on); names come from
+  setting) and one per code project (`project` tier, `projects.brain`, on by default and created when memory is ready or a task needs it; turning one off is remembered in the `memory-projects-off` setting); names come from
   `brain-names.ts` with a short id so two projects never share one. Everything lives in Nex's folder:
   `KIOKU_HOME=<nexDir>/memory`, the install in `<nexDir>/kioku` (`layout.ts`). The `memory` setting holds
   `enabled`, `personal`, `version` and `ownMemory`.
@@ -682,7 +682,7 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
     the working folder, without merging parents. Nex writes `<project>/.worktrees/kioku.yaml` for repos,
     `<nexDir>/chats/<projectId|workspaceId>/kioku.yaml` for chats (`brain:` and `team:` under a Nex header
     line) and, only while a plain folder project's memory is on, the one line `brain: <name>` in the user's
-    folder. A file Nex didn't write is never changed or removed. A repo that tracks its own `kioku.yaml`
+    folder. A file Nex didn't write is never changed or removed. Nex Dev only writes the pointers under its own folder (`ownsProjectFiles`): your project folders are shared with the installed app, whose memories have other names, so Dev's repo and folder tasks get only the Personal memory. A repo that tracks its own `kioku.yaml`
     shadows the worktrees' pointer; Nex leaves it be. Turning memory off removes Nex's pointers.
   - **Spawn source** `memory` (registered once memory is ready, then `refreshAllAgentSpawns()`):
     `--plugin-dir <install>/current/plugin`, `KIOKU_HOME`, `KIOKU_BIN` (the launcher, which never re-execs

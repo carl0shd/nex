@@ -16,6 +16,7 @@ import { isKiokuError, kioku, memoryPaths } from "@native/memory/kioku";
 import { brainFolder } from "@native/memory/layout";
 import {
   readMemorySettings,
+  projectsTurnedOff,
   workspacesTurnedOff,
   writeMemorySettings,
 } from "@native/memory/settings";
@@ -87,8 +88,13 @@ export function workspaceMemoryName(workspace: Workspace): string | null {
   return workspaceBrainName(owner, workspace);
 }
 
-export const projectMemoryName = (project: Project) =>
-  project.kind === "code" ? project.brain : null;
+export function projectMemoryName(project: Project): string | null {
+  if (project.kind !== "code") return null;
+  if (project.brain) return project.brain;
+  const owner = memoryOwner();
+  if (!owner || projectsTurnedOff().has(project.id)) return null;
+  return projectBrainName(owner, project);
+}
 
 export function plannedProjectName(project: Project): string | null {
   const owner = memoryOwner();
@@ -108,6 +114,7 @@ export async function ensureProjectMemory(project: Project): Promise<string> {
   const name = plannedProjectName(project);
   if (!name) throw new Error("Memory isn’t set up yet");
   await createBrain(name, "project");
+  if (project.brain !== name) projectRepo.update(project.id, { brain: name });
   return name;
 }
 

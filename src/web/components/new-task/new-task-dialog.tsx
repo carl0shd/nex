@@ -2,6 +2,7 @@ import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/atoms/button";
 import { SegmentedControl } from "@/components/atoms/segmented-control";
+import { Spinner } from "@/components/atoms/spinner";
 import { AttachmentTray, type Attachment } from "@/components/composer/attachments";
 import { DropOverlay } from "@/components/composer/drop-overlay";
 import { DetailsEditor } from "@/components/new-task/details-editor";
@@ -60,12 +61,14 @@ const KIND_LABELS: Record<DialogKind, string> = { task: "Task", chat: "Chat", ag
 
 export function NewTaskDialog({
   starting = false,
+  startStep = null,
   onStart,
   onNewAgent,
   onClose,
   ...options
 }: TaskFieldOptions & {
   starting?: boolean;
+  startStep?: string | null;
   onStart?: (draft: NewTaskDraft) => void;
   onNewAgent?: (draft: { instructions: string; workspaceId: string; from: NewKind }) => void;
   onClose?: () => void;
@@ -182,16 +185,28 @@ export function NewTaskDialog({
             }}
             className="-ml-1"
           />
-          {fields.showsBase && (
-            <span className="enter-fade ml-auto flex min-w-0 items-center gap-1">
-              <span title={branch} className="truncate text-2xs text-ink-3">
-                {branch}
-              </span>
-              <span className="shrink-0">from</span>
-              <span title={base} className="max-w-[160px] truncate text-2xs text-ink-3">
-                {base}
+          {starting && startStep ? (
+            <span
+              key={startStep}
+              className="enter-fade ml-auto flex min-w-0 items-center gap-2 text-2xs text-ink-3"
+            >
+              <Spinner />
+              <span title={startStep} className="truncate">
+                {startStep}
               </span>
             </span>
+          ) : (
+            fields.showsBase && (
+              <span className="enter-fade ml-auto flex min-w-0 items-center gap-1">
+                <span title={branch} className="truncate text-2xs text-ink-3">
+                  {branch}
+                </span>
+                <span className="shrink-0">from</span>
+                <span title={base} className="max-w-[160px] truncate text-2xs text-ink-3">
+                  {base}
+                </span>
+              </span>
+            )
           )}
         </div>
         <div className="-mx-2.5 mt-1">

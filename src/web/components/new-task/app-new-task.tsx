@@ -3,6 +3,8 @@ import { NewTaskDialog } from "@/components/new-task/new-task-dialog";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { useClaudeSessions } from "@/hooks/use-claude-sessions";
 import { useNewTaskLauncher } from "@/hooks/use-new-task-launcher";
+import { useStartWorkStep } from "@/hooks/use-start-work-step";
+import { startWorkStepLabel } from "@/lib/start-work-step";
 import { notifyCompact } from "@/lib/notify";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { useNewTaskStore, type NewTaskMode } from "@/stores/new-task.store";
@@ -20,6 +22,7 @@ function NewTaskLoader({
   onClose: () => void;
 }) {
   const launcher = useNewTaskLauncher(onClose);
+  const startStep = useStartWorkStep(Boolean(launcher?.starting));
   const startProject =
     launcher?.projects.find((project) => project.id === projectId) ??
     (mode === "task" ? launcher?.projects[0] : undefined);
@@ -38,6 +41,7 @@ function NewTaskLoader({
       models={launcher.models}
       defaults={launcher.defaults}
       starting={launcher.starting}
+      startStep={startStep && startWorkStepLabel(startStep)}
       onStart={(draft) => void launcher.start(draft)}
       onNewAgent={(draft) => {
         onClose();
