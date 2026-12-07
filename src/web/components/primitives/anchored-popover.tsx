@@ -54,9 +54,14 @@ function placeFixed(
     return;
   }
   const height = node.offsetHeight;
-  const fitsAbove = rect.top - GAP_PX - height >= EDGE_PX;
-  const fitsBelow = rect.bottom + GAP_PX + height <= window.innerHeight - EDGE_PX;
-  const above = side === "top" ? fitsAbove || !fitsBelow : !fitsBelow && fitsAbove;
+  const roomAbove = rect.top - GAP_PX - EDGE_PX;
+  const roomBelow = window.innerHeight - rect.bottom - GAP_PX - EDGE_PX;
+  const fitsAbove = height <= roomAbove;
+  const fitsBelow = height <= roomBelow;
+  const roomier = roomAbove > roomBelow;
+  const above =
+    side === "top" ? fitsAbove || (!fitsBelow && roomier) : !fitsBelow && (fitsAbove || roomier);
+  node.style.setProperty("--popover-room", `${above ? roomAbove : roomBelow}px`);
   node.style.top = above ? "" : `${rect.bottom + GAP_PX}px`;
   node.style.bottom = above ? `${window.innerHeight - rect.top + GAP_PX}px` : "";
   if (align === "end") node.style.right = `${window.innerWidth - rect.right}px`;
