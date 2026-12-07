@@ -8,7 +8,9 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { BottomSheet } from "@/components/primitives/bottom-sheet";
 import { useDismiss } from "@/hooks/use-dismiss";
+import type { PopoverPresentation } from "@/hooks/use-popover-presentation";
 import { cn } from "@/lib/utils";
 
 type Layer = RefObject<HTMLElement | null>;
@@ -71,6 +73,7 @@ export function AnchoredPopover({
   align = "start",
   side = "top",
   strategy = "absolute",
+  presentation = "popover",
   className,
 }: {
   open: boolean;
@@ -80,12 +83,23 @@ export function AnchoredPopover({
   align?: keyof typeof ALIGN;
   side?: "top" | "bottom" | "right";
   strategy?: "absolute" | "fixed";
+  presentation?: PopoverPresentation;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const { nested, register } = useNestedLayers(open, layerRef);
   useDismiss(ref, open, () => onOpenChange(false), layerRef, nested);
+  if (presentation === "sheet") {
+    return (
+      <div ref={ref} className={cn("relative flex", className)}>
+        {trigger}
+        <BottomSheet open={open} onOpenChange={onOpenChange} panelRef={layerRef}>
+          <ParentLayer.Provider value={register}>{children}</ParentLayer.Provider>
+        </BottomSheet>
+      </div>
+    );
+  }
   return (
     <div ref={ref} className={cn("relative flex", className)}>
       {trigger}

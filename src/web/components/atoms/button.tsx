@@ -24,6 +24,7 @@ const buttonVariants = cva(
         sm: "h-7 px-3 text-xs",
         md: "h-[34px] px-4 text-sm",
         lg: "h-9 px-4 text-sm",
+        touch: "h-[50px] px-5 text-md",
       },
     },
     defaultVariants: { variant: "secondary", size: "md" },

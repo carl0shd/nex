@@ -5,7 +5,8 @@
     "src/web/**/*",
     "src/web/**/*.tsx",
     "src/native/preload/*.d.ts",
-    "src/native/db/types.ts"
+    "src/native/db/types.ts",
+    "src/native/mobile/types.ts"
   ],
   "compilerOptions": {
     "composite": true,

@@ -1,9 +1,7 @@
-import { BrowserWindow } from "electron";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 import type { NexCommand } from "@native/nex-mcp/types";
 
 export function sendNexCommand(command: NexCommand): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(IPC.NEX_COMMAND, command);
-  }
+  broadcast(IPC.NEX_COMMAND, command);
 }

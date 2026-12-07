@@ -1,14 +1,10 @@
-import { BrowserWindow } from "electron";
 import * as sessionRepo from "@native/db/repositories/session.repo";
 import * as terminalRepo from "@native/db/repositories/terminal.repo";
 import type { SessionChange } from "@native/chats/types";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 
-function broadcast(change: SessionChange) {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(IPC.SESSION_CHANGED, change);
-  }
-}
+const publish = (change: SessionChange) => broadcast(IPC.SESSION_CHANGED, change);
 
 export function publishSession(sessionId: string): void {
   const session = sessionRepo.getById(sessionId);
@@ -16,9 +12,9 @@ export function publishSession(sessionId: string): void {
     publishSessionRemoved(sessionId);
     return;
   }
-  broadcast({ type: "upsert", session, terminals: terminalRepo.getBySession(sessionId) });
+  publish({ type: "upsert", session, terminals: terminalRepo.getBySession(sessionId) });
 }
 
 export function publishSessionRemoved(sessionId: string): void {
-  broadcast({ type: "remove", id: sessionId });
+  publish({ type: "remove", id: sessionId });
 }

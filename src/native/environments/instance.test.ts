@@ -20,4 +20,17 @@ describe("environment instances", () => {
     expect(isNex({ nex: "dev" })).toBe(true);
     expect(isNex({ nex: "1" })).toBe(false);
   });
+
+  it("keeps the mobile ports of Nex Dev apart from the installed app's", () => {
+    const ports = (instance: typeof RELEASE_INSTANCE) => [
+      instance.mobilePort,
+      instance.mobilePort + 1,
+      instance.mobileServePorts.app,
+      instance.mobileServePorts.preview,
+    ];
+    const release = ports(RELEASE_INSTANCE);
+    expect(ports(DEV_INSTANCE).some((port) => release.includes(port))).toBe(false);
+    expect(RELEASE_INSTANCE.mobilePort).toBeGreaterThan(RELEASE_INSTANCE.entryPort + 9);
+    expect(DEV_INSTANCE.mobilePort).toBeGreaterThan(DEV_INSTANCE.entryPort + 9);
+  });
 });

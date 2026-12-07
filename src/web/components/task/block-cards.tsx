@@ -84,7 +84,7 @@ export function CardButton({
 }: {
   children: ReactNode;
   kind?: "primary" | "neutral" | "quiet" | "danger";
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "touch";
   disabled?: boolean;
   title?: string;
   className?: string;
@@ -98,7 +98,9 @@ export function CardButton({
       onClick={onClick}
       className={cn(
         "interactive press flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full font-medium whitespace-nowrap select-none",
-        size === "md" ? "h-7 px-3 text-xs" : "-my-1 h-6 px-2.5 text-2xs",
+        size === "md" && "h-7 px-3 text-xs",
+        size === "sm" && "-my-1 h-6 px-2.5 text-2xs",
+        size === "touch" && "h-11 min-w-0 justify-center px-4 text-md",
         kind === "primary" && "bg-accent text-on-accent hover:bg-accent-hover",
         kind === "neutral" &&
           "bg-elevated text-ink shadow-[0_0_0_1px_rgb(255_255_255/6%)] hover:bg-control-off",

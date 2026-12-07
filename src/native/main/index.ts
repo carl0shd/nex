@@ -16,6 +16,7 @@ import { DEV_INSTANCE, selectEnvInstance } from "@native/environments/instance";
 import { agentStates, refreshAgentModels, stopAllAgents } from "@native/agents/agent-runner";
 import { readPreferences } from "@native/main/preferences";
 import { removeLegacyHooks } from "@native/hooks/cleanup";
+import { closeMobile } from "@native/mobile";
 import { fixEnv } from "./fix-env";
 
 if (isDev()) {
@@ -90,6 +91,7 @@ app.on("before-quit", (event) => {
 app.on("will-quit", () => {
   killAllTerminals();
   void disposeSpeech();
+  closeMobile();
   closeDatabase();
 });
 

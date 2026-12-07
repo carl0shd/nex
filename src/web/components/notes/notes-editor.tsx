@@ -13,7 +13,9 @@ export function NotesEditor({
   onChange,
   className,
   contentClassName,
+  toolbar = true,
 }: {
+  toolbar?: boolean;
   defaultValue: string;
   onChange?: (markdown: string) => void;
   className?: string;
@@ -45,9 +47,11 @@ export function NotesEditor({
   return (
     <div className={cn("notes-editor relative", className)}>
       <EditorContent editor={editor} />
-      <BubbleMenu editor={editor} options={{ placement: "top-start", offset: 8 }}>
-        <FormatToolbar editor={editor} />
-      </BubbleMenu>
+      {toolbar && (
+        <BubbleMenu editor={editor} options={{ placement: "top-start", offset: 8 }}>
+          <FormatToolbar editor={editor} />
+        </BubbleMenu>
+      )}
     </div>
   );
 }

@@ -72,6 +72,9 @@ export const IPC = {
   AGENT_MODELS_GET: "agent:models-get",
   AGENT_MODELS: "agent:models",
   GIT_UNCOMMITTED: "git:uncommitted",
+  GIT_UNPUSHED: "git:unpushed",
+  GIT_PUSH: "git:push",
+  GIT_CREATE_PR: "git:create-pr",
   AGENT_SETTINGS_GET: "agent:settings-get",
   AGENT_CONFIGURE: "agent:configure",
   AGENT_STATE: "agent:state",
@@ -142,6 +145,8 @@ export const IPC = {
   TERMINAL_STATUS: "terminal:status",
   TERMINAL_RUNTIME: "terminal:runtime",
   TERMINAL_RUNTIMES: "terminal:runtimes",
+  TERMINAL_RUN_QUICK: "terminal:run-quick",
+  TERMINAL_STOP_QUICK: "terminal:stop-quick",
 
   SPEECH_AVAILABLE: "speech:available",
   SPEECH_LIST_DEVICES: "speech:list-devices",
@@ -239,6 +244,12 @@ export const IPC = {
   BROWSER_CLEAR_DATA: "browser:clear-data",
 
   APP_BACKGROUND_APPLY: "app:background-apply",
+
+  MOBILE_STATUS: "mobile:status",
+  MOBILE_PAIRING_OPEN: "mobile:pairing-open",
+  MOBILE_PAIRING_CLOSE: "mobile:pairing-close",
+  MOBILE_DEVICE_REMOVE: "mobile:device-remove",
+  MOBILE_CHANGED: "mobile:changed",
 } as const;
 
 export type IPCChannel = (typeof IPC)[keyof typeof IPC];

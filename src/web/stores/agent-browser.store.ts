@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+export const BROWSER_DRIVING_MS = 4_000;
+
 export interface BrowserActivity {
   status: string;
   at: number;

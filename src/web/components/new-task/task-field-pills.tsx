@@ -6,6 +6,7 @@ import { FieldAction, FieldPill, FieldToggle } from "@/components/new-task/field
 import { BranchPicker, ProjectPicker } from "@/components/new-task/place-pickers";
 import { ClaudeSessionPicker } from "@/components/new-task/claude-session-picker";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
+import type { PopoverPresentation } from "@/hooks/use-popover-presentation";
 import { TASK_PICKERS, type TaskFields, type TaskPicker } from "@/hooks/use-task-fields";
 import { cn } from "@/lib/utils";
 
@@ -14,15 +15,17 @@ type PillProps = {
   disabled?: boolean;
   onAddProject?: () => void;
   worktreeToggle?: boolean;
+  presentation?: PopoverPresentation;
 };
 
-function usePillPopovers({ fields, disabled = false }: PillProps) {
+function usePillPopovers({ fields, disabled = false, presentation = "popover" }: PillProps) {
   const { open, setOpen, pills } = fields;
   return {
     popover: (picker: TaskPicker) => ({
       open: open === picker,
       onOpenChange: (next: boolean) => setOpen(next ? picker : null),
       side: "bottom" as const,
+      presentation,
     }),
     trigger: (picker: TaskPicker) => (
       <FieldPill

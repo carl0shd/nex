@@ -1,12 +1,6 @@
-import { BrowserWindow } from "electron";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 import type { MemoryEvent, MemorySetupState } from "@native/memory/types";
-
-function broadcast(channel: string, payload?: unknown) {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(channel, payload);
-  }
-}
 
 let changedTimer: ReturnType<typeof setTimeout> | null = null;
 

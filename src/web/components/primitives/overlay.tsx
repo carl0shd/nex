@@ -8,11 +8,13 @@ const EDGE_PX = 24;
 export function Overlay({
   offset,
   fullWindow = false,
+  placement = "center",
   onClose,
   children,
 }: {
   offset?: number;
   fullWindow?: boolean;
+  placement?: "center" | "bottom";
   onClose?: () => void;
   children: ReactNode;
 }) {
@@ -23,7 +25,11 @@ export function Overlay({
       className={cn(
         "inset-0 flex",
         fullWindow ? "fixed z-50" : "absolute z-40",
-        anchored ? "flex-col items-center py-6 *:shrink-0" : "items-center justify-center pb-12",
+        anchored
+          ? "flex-col items-center py-6 *:shrink-0"
+          : placement === "bottom"
+            ? "items-end justify-center"
+            : "items-center justify-center pb-12",
       )}
       style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
     >

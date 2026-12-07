@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
+import type { PopoverPresentation } from "@/hooks/use-popover-presentation";
 import { cn } from "@/lib/utils";
 
 const RADIUS = 6.5;
@@ -50,9 +51,11 @@ function RingButton({
 export function ContextRing({
   percent,
   card,
+  presentation,
 }: {
   percent: number;
   card?: (close: () => void) => ReactNode;
+  presentation?: PopoverPresentation;
 }) {
   const [open, setOpen] = useState(false);
   if (!card) return <RingButton percent={percent} />;
@@ -62,6 +65,7 @@ export function ContextRing({
       onOpenChange={setOpen}
       align="end"
       strategy="fixed"
+      presentation={presentation}
       trigger={<RingButton percent={percent} open={open} onClick={() => setOpen(!open)} />}
     >
       {card(() => setOpen(false))}

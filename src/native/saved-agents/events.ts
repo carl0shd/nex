@@ -1,12 +1,6 @@
-import { BrowserWindow } from "electron";
 import type { AgentDraft } from "@native/db/types";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
-
-function broadcast(channel: string, payload?: unknown) {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(channel, payload);
-  }
-}
 
 export const publishSchedules = () => broadcast(IPC.SCHEDULES_CHANGED);
 

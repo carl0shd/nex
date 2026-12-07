@@ -257,6 +257,17 @@ export async function savePanelScreenshot(sessionId: string): Promise<string | n
   return path;
 }
 
+export async function pageFrame(sessionId: string, width: number): Promise<string | null> {
+  const window = hidden.get(sessionId);
+  const contents =
+    panelContents(sessionId) ?? (window && !window.isDestroyed() ? window.webContents : null);
+  if (!contents || !contents.getURL()) return null;
+  let image = await contents.capturePage();
+  if (image.isEmpty()) return null;
+  if (image.getSize().width > width) image = image.resize({ width });
+  return `data:image/jpeg;base64,${image.toJPEG(70).toString("base64")}`;
+}
+
 export async function clearBrowsingData(): Promise<void> {
   const browser = electronSession.fromPartition(BROWSER_PARTITION);
   await Promise.all([browser.clearStorageData(), browser.clearCache()]);

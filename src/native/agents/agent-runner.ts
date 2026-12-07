@@ -3,7 +3,7 @@ import { extraAgentArgs } from "@native/main/preferences";
 import { randomUUID } from "crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { join } from "path";
-import { BrowserWindow, shell } from "electron";
+import { shell } from "electron";
 import * as agentRepo from "@native/db/repositories/agent.repo";
 import * as agentAccountRepo from "@native/db/repositories/agent-account.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
@@ -50,6 +50,7 @@ import { carryTranscript, transcriptPath } from "@native/agents/transcript";
 import { requestPermission, dropPermissionsFor } from "@native/agents/permissions";
 import { clearBackground, trackBackground } from "@native/agents/background-tracker";
 import { endTrackedAgentTasks, trackAgentTasks } from "@native/agents/agent-task-tracker";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 import { getNexDir } from "@native/paths";
 
@@ -122,10 +123,6 @@ const STREAM_ARGS = [
 const FORWARDED = new Set(["stream_event", "assistant", "user", "result", "system"]);
 
 const agents = new Map<string, RunningAgent>();
-
-function broadcast(channel: string, payload: unknown) {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
-}
 
 const activityListeners = new Set<(sessionId: string, state: AgentRunState) => void>();
 

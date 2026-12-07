@@ -37,11 +37,14 @@ src/
 │   ├── saved-agents/          # Saved agents: run, scheduler, agent-to-agent tools, drafts, spawn note
 │   ├── memory/                # Memory: install, the one kioku queue, memories, pointers, journal tail, spawn source
 │   ├── nex-mcp/               # Nex MCP server: HTTP server, per-session tokens, tool registry, tools/
+│   ├── mobile/                # Nex mobile: phone server, pairing, Tailscale, WebSocket bridge, previews, push
 │   ├── preload/
 │   │   ├── index.ts           # Context bridge (typed API surface)
 │   │   └── index.d.ts         # Preload types (NexAPI interface)
 │   ├── ipc/
 │   │   ├── channels.ts        # IPC channel constants (typed)
+│   │   ├── registry.ts        # `handle()`: every bridged handler, callable by a window or a phone
+│   │   ├── broadcast.ts       # `broadcast()` to every window plus sinks (the phone bridge, push)
 │   │   └── handlers.ts        # IPC handlers (wired to repositories)
 │   └── db/
 │       ├── database.ts        # SQLite connection, init, close
@@ -58,13 +61,18 @@ src/
 │
 ├── web/                       # React / UI (renderer process)
 │   ├── index.html             # Entry HTML (shell skeleton for instant load)
+│   ├── mobile.html            # Phone entry (its own skeleton and theme-color)
 │   ├── main.tsx               # React entry (react-scan in dev)
 │   ├── App.tsx                # Root component (ErrorBoundary + Titlebar + Router)
 │   ├── routes/
 │   │   ├── home.tsx           # Overview and Tasks
 │   │   └── settings.tsx       # Settings page
+│   ├── mobile/                # Phone app: boot, socket `window.api`, connection, router, push
+│   ├── public/                # Served as is: manifest.webmanifest, sw.js, mobile-icons/
 │   ├── components/
 │   │   ├── layout/            # App structure (app-shell, titlebar)
+│   │   ├── mobile/            # Phone screens and sheets (home, task, changes, browser, pair)
+│   │   ├── phone/             # Desktop "Connect your phone" dialog
 │   │   ├── atoms/             # beautiful-ui building blocks
 │   │   ├── primitives/        # beautiful-ui primitives
 │   │   └── error-boundary.tsx # React error boundary
@@ -137,6 +145,9 @@ pnpm changeset        # add a changeset (Claude writes them by hand, see Release
 - **Main pushes sessions:** anything main creates or changes calls `publishSession` (`chats/session-events.ts`,
   `SESSION_CHANGED`), and the store upserts it by id.
 - Data flow: `Component → window.api.* → IPC → Repository → SQLite → response → Zustand set()`
+- **Handlers and pushes:** `handlers.ts` registers through `handle()` (`ipc/registry.ts`), so a phone can call
+  the same handler with its own `sender`; the four that open a native dialog stay on raw `ipcMain.handle`.
+  Main pushes events with `broadcast()` (`ipc/broadcast.ts`), never with its own window loop.
 
 ### Chats
 
@@ -298,7 +309,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   (`KeyValueList`: editable `NAME = value` rows, used for environment variables), `command-rows`
   (`CommandRows`: a target select and a command per row, used for prepare steps), `disclosure`
   (`Disclosure`: a chevron row with a label and a one-line summary that opens its content with `Expand`).
-- app composites: `layout/` (`TitlebarView` with `SearchButton`, `UsagePill`, which opens the `usagePanel` slot, and a sun or moon button that switches between light and dark), `sidebar/`
+- app composites: `layout/` (`TitlebarView` with `SearchButton`, `UsagePill`, which opens the `usagePanel` slot, a sun or moon button that switches between light and dark, and a phone button that opens Connect your phone), `sidebar/`
   (`Sidebar`, `SidebarRail`, `SidebarSections`, `TaskRow`, `AgentRow`, `SectionLabel` and its round
   `SidebarAction`, `DeleteAgentDialog`, `ProjectsPopover`, `ProjectRow`, `WorkspaceHeader`,
   `SidebarLink`, `NewWorkspaceRow` — the inline name field with its color and badge popover — and
@@ -524,6 +535,8 @@ Keep in sync when changing the palette:
 - The pre-React skeleton in `index.html` repeats the `#shell` background inline (it paints before
   Tailwind loads).
 - `lib/theme.ts` `getTheme()` feeds third-party renderers that cannot read CSS variables.
+- `mobile.html` repeats the page color in its skeleton and its two `theme-color` metas, and
+  `public/manifest.webmanifest` in `background_color` and `theme_color`.
 
 ### Motion
 
@@ -869,6 +882,48 @@ filled from the image and traefik all behave as in compose.
   listens inside, so a web port counts as answering only when a `HEAD /` gets a reply. Ports traefik
   routes to (`loadbalancer.server.port` labels) are published too, so they can be probed.
 
+### Mobile
+
+Nex mobile is the app on a phone, as an installable PWA, through Tailscale only (`native/mobile/`).
+
+- **Server** (`server.ts`, wired in `index.ts`): Node `http` on `127.0.0.1:<mobilePort>` (`EnvInstance`:
+  1365, Nex Dev 1385, then +2 or +4 when taken) while the Connect dialog is open or a phone is paired.
+  Loopback sockets only, a Host allowlist (421), an `Origin` from the app origins on every POST and
+  upgrade, its own CSP. `tailscale serve --bg --https=<443 | Dev 10443>` points
+  `https://<mac>.<tailnet>.ts.net` at it (`tailscale.ts`; state and DNS name from `status --json`, a port
+  serving something other than Nex is never overwritten, and it stays in place on quit). Tailscale isn't on the dev
+  Mac, so its CLI shapes are unverified; `http://127.0.0.1:<port>` works for testing.
+- **Pairing** (`pairing.ts`, `auth.ts`, `devices.ts`): the dialog's 6-digit code rotates every 60 s (the
+  previous one counts 10 s more, 5 wrong tries rotate it, 10 failures in 10 minutes lock pairing for 5).
+  A paired phone gets a random token in an HttpOnly cookie (`nex-device`, Dev `nexdev-device`); the
+  `mobile-devices` setting keeps only its sha256, name, dates and push subscription. Disconnect removes
+  it, closes its sockets with 4401 and ends its previews.
+- **Bridge** (`bridge.ts`, `allowlist.ts`, `bridge-methods.ts`): the phone's `window.api`
+  (`web/mobile/socket-api.ts`) sends calls over `/ws`. Only `MOBILE_METHODS` reach a handler, through
+  `invokeHandler` with a phone sender (negative id), each with a guard (known ids and paths, narrowed
+  updates, `app-prefs` and `preferences` only); a test keeps desktop-only names out. Phone-only methods
+  (`PHONE_METHODS`: preview tickets, browser frames, push) never touch IPC. Events reach the phone
+  through a broadcast sink filtered by `MOBILE_EVENTS`, per-session events only for the sessions it
+  watches. `nex-file://` URLs become `/nex-file/…`, served only inside the Nex folder (`files.ts`).
+- **PWA** (`web/mobile.html`, `web/mobile/`, `components/mobile/`): a second renderer entry, served from
+  `out/renderer` (in dev, proxied to the Vite server). Hash router (`/`, `/task/:id`), the desktop stores
+  and conversation blocks over the socket, `BottomSheet` for every sheet; `manifest.webmanifest`,
+  `sw.js` (shell cache, push) and `mobile-icons/` live in `web/public/`.
+- **Previews** (`preview.ts`, `preview-routing.ts`, `preview-access.ts`): the Browser tab loads a task's
+  addresses from a second listener on `mobilePort + 1` (`https://<mac>.ts.net:8443`, Dev 10444), its own
+  origin so a task's code can't call the API. `/preview/<session>/…` is reached with a one-time ticket
+  turned into a `nex-preview` cookie; Nex's cookies never reach the task.
+- **Push** (`push.ts`, rules in `push-plan.ts`): VAPID keys made once (`mobile-vapid`), a subscription per
+  device (`mobilePushSubscribe`), sent with `web-push` to known push services only. A permission card
+  ("Needs you", "Has a question for you"), a finished turn ("Finished", not for errors, a Stop, automatic
+  runs or agent children) and an automatic run turning `attention` ("`<Agent>` found something") push
+  the session title and that one line, never code, outside hidden workspaces, to phones that aren't
+  showing Nex. Tapping one opens `/#/task/<id>`. The subject `mailto:push@nex.invalid` is unverified with
+  Apple; a `BadJwtToken` switches to `https://<mac>.ts.net`. Home's "Get notified when a task needs you"
+  row asks from the tap (iOS only offers push in the installed app); later launches resubscribe silently.
+- **Desktop:** the titlebar's phone button opens `ConnectPhoneDialog` (`components/phone/`): the QR
+  (`atoms/qr-code.tsx`), the address with copy, the code, one Tailscale line and the paired phones.
+
 ### Diff viewer
 
 The diff is rendered by `@pierre/diffs` (`CodeView`) in `components/changes/diff-list.tsx`, styled to
@@ -1055,7 +1110,7 @@ Components are organized by function, not dumped into one folder:
 - **`atoms/`** — shared building blocks (from beautiful-ui)
 - **`primitives/`** — self-contained interface primitives (from beautiful-ui)
 - **`layout/`** — app structure (app shell, titlebar)
-- **`sidebar/`**, **`home/`**, **`new-task/`**, **`usage/`**, **`command/`**, **`settings/`**, **`onboarding/`**, **`projects/`**, **`environment/`**, **`task/`**, **`task-view/`**, **`composer/`**, **`changes/`**, **`notes/`**, **`terminal/`**, **`browser/`**, **`session/`**, **`files/`**, **`agents/`**, **`memory/`**, **`nex/`** — one folder per area of the app
+- **`sidebar/`**, **`home/`**, **`new-task/`**, **`usage/`**, **`command/`**, **`settings/`**, **`onboarding/`**, **`projects/`**, **`environment/`**, **`task/`**, **`task-view/`**, **`composer/`**, **`changes/`**, **`notes/`**, **`terminal/`**, **`browser/`**, **`session/`**, **`files/`**, **`agents/`**, **`memory/`**, **`nex/`**, **`mobile/`**, **`phone/`** — one folder per area of the app
 
 New feature folders (`sidebar/`, `task/`, `modals/`, …) are created when the first component that
 belongs there is written. A generic, reusable piece goes in `atoms/` or `primitives/`; something used

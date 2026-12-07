@@ -11,7 +11,7 @@ export default defineConfig({
       },
     },
     build: {
-      externalizeDeps: { exclude: ["yaml"] },
+      externalizeDeps: { exclude: ["yaml", "ws", "web-push"] },
       watch: {
         include: [
           "src/native/main/**",
@@ -23,6 +23,7 @@ export default defineConfig({
           "src/native/agents/**",
           "src/native/protocol/**",
           "src/native/environments/**",
+          "src/native/mobile/**",
         ],
       },
       rollupOptions: {
@@ -51,7 +52,10 @@ export default defineConfig({
     server: { port: 5847 },
     build: {
       rollupOptions: {
-        input: resolve("src/web/index.html"),
+        input: {
+          index: resolve("src/web/index.html"),
+          mobile: resolve("src/web/mobile.html"),
+        },
       },
     },
     resolve: {

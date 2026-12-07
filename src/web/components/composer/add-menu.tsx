@@ -262,8 +262,10 @@ export function AddMenu({
   onAddFiles,
   onMention,
   onCommands,
+  layout = "side",
   children,
 }: {
+  layout?: "side" | "stacked";
   connectorCount: number;
   connectorsOpen: boolean;
   onConnectorsOpenChange: (open: boolean) => void;
@@ -302,7 +304,11 @@ export function AddMenu({
           MCP servers
         </MenuItem>
       </Menu>
-      {connectorsOpen && <div className="absolute bottom-0 left-full ml-1.5">{children}</div>}
+      {connectorsOpen && (
+        <div className={layout === "side" ? "absolute bottom-0 left-full ml-1.5" : "mt-2"}>
+          {children}
+        </div>
+      )}
     </div>
   );
 }

@@ -3,6 +3,8 @@ import { CircleQuestionMark } from "lucide-react";
 import { Checkbox } from "@/components/atoms/checkbox";
 import { SelectionMark } from "@/components/atoms/selection-mark";
 import GlideMenu from "@/components/primitives/glide-menu";
+import { CardButton } from "@/components/task/block-cards";
+import type { CardSize } from "@/components/task/permission-card";
 import { cn } from "@/lib/utils";
 
 export type QuestionOption = { value: string; label: string; hint?: string };
@@ -20,7 +22,9 @@ export function QuestionCard({
   onAnswer,
   onOther,
   answering = false,
+  size = "default",
 }: {
+  size?: CardSize;
   questions: Question[];
   answers: string[][];
   onChange: (index: number, values: string[]) => void;
@@ -44,11 +48,13 @@ export function QuestionCard({
   );
   const complete = questions.every((_, index) => answers[index]?.length);
   const longest = Math.max(...questions.map((question) => question.options.length));
+  const touch = size === "touch";
   useHotkeys(
     questions[active].options.map((option, index) => ({
       hotkey: String(index + 1) as Hotkey,
       callback: () => pick(active, option.value),
     })),
+    { enabled: !touch },
   );
 
   return (
@@ -59,7 +65,9 @@ export function QuestionCard({
             <span className="flex w-3.5 shrink-0 justify-center text-orange">
               <CircleQuestionMark width={13} height={13} strokeWidth={2} />
             </span>
-            <span className="text-sm font-medium text-ink">{question.question}</span>
+            <span className={cn("font-medium text-ink", touch ? "text-base" : "text-sm")}>
+              {question.question}
+            </span>
           </div>
           <GlideMenu
             role={question.multiple ? "group" : "radiogroup"}
@@ -76,7 +84,8 @@ export function QuestionCard({
                   data-menu-row
                   onClick={() => pick(index, option.value)}
                   className={cn(
-                    "interactive press-large relative flex min-h-[38px] cursor-pointer items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left select-none",
+                    "interactive press-large relative flex cursor-pointer items-center gap-2.5 rounded-control px-2.5 py-1.5 text-left select-none",
+                    touch ? "min-h-11" : "min-h-[38px]",
                     selected && "bg-field",
                   )}
                 >
@@ -86,8 +95,14 @@ export function QuestionCard({
                     <SelectionMark selected={selected} />
                   )}
                   <span className="flex flex-col">
-                    <span className="text-xs text-ink">{option.label}</span>
-                    {option.hint && <span className="text-2xs text-ink-4">{option.hint}</span>}
+                    <span className={cn("text-ink", touch ? "text-md" : "text-xs")}>
+                      {option.label}
+                    </span>
+                    {option.hint && (
+                      <span className={cn("text-ink-4", touch ? "text-xs" : "text-2xs")}>
+                        {option.hint}
+                      </span>
+                    )}
                   </span>
                 </button>
               );
@@ -95,24 +110,24 @@ export function QuestionCard({
           </GlideMenu>
         </div>
       ))}
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
+      <div className={cn("flex items-center", touch ? "gap-2 *:flex-1" : "gap-1.5")}>
+        <CardButton
+          kind="primary"
+          size={touch ? "touch" : "md"}
           disabled={!complete || answering}
           onClick={onAnswer}
-          className="interactive press h-7 cursor-pointer rounded-full bg-accent px-3 text-xs font-medium text-on-accent select-none hover:bg-accent-hover disabled:pointer-events-none disabled:opacity-50"
         >
           Answer
-        </button>
-        <button
-          type="button"
+        </CardButton>
+        <CardButton
+          kind="quiet"
+          size={touch ? "touch" : "md"}
           disabled={answering}
           onClick={onOther}
-          className="interactive press h-7 cursor-pointer rounded-full px-3 text-xs font-medium text-ink-3 select-none hover:text-ink-2 disabled:pointer-events-none disabled:opacity-50"
         >
           Other…
-        </button>
-        <span className="ml-auto text-2xs text-ink-4">1–{longest} to pick</span>
+        </CardButton>
+        {!touch && <span className="ml-auto text-2xs text-ink-4">1–{longest} to pick</span>}
       </div>
     </div>
   );

@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from "react";
-import { Moon, PanelLeft, Settings2, Sun } from "lucide-react";
+import { Moon, PanelLeft, Settings2, Smartphone, Sun } from "lucide-react";
 import { useLocation, useNavigate } from "react-router";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { IconButton } from "@/components/atoms/icon-button";
 import { SearchButton } from "@/components/layout/search-button";
 import { useCommandPaletteStore } from "@/stores/command-palette.store";
+import { useConnectPhoneStore } from "@/stores/connect-phone.store";
+import { AppPhonePanel } from "@/components/phone/app-connect-phone";
 import { useUsagePanelStore } from "@/stores/usage-panel.store";
 import { UsagePill } from "@/components/layout/usage-pill";
 import { AppUsagePanel } from "@/components/usage/app-usage-panel";
@@ -30,11 +32,14 @@ export function TitlebarView({
   usageOpen: controlledUsageOpen,
   onUsageOpenChange,
   settingsOpen = false,
+  phoneOpen = false,
+  phonePanel,
   theme = "dark",
   onToggleSidebar,
   onSearch,
   onSettings,
   onToggleTheme,
+  onPhoneOpenChange,
 }: {
   collapsed?: boolean;
   usage?: Usage;
@@ -43,11 +48,14 @@ export function TitlebarView({
   usageOpen?: boolean;
   onUsageOpenChange?: (open: boolean) => void;
   settingsOpen?: boolean;
+  phoneOpen?: boolean;
+  phonePanel?: ReactNode;
   theme?: ThemeName;
   onToggleSidebar?: () => void;
   onSearch?: () => void;
   onSettings?: () => void;
   onToggleTheme?: () => void;
+  onPhoneOpenChange?: (open: boolean) => void;
 }) {
   const [ownUsageOpen, setOwnUsageOpen] = useState(defaultUsageOpen);
   const usageOpen = controlledUsageOpen ?? ownUsageOpen;
@@ -94,6 +102,26 @@ export function TitlebarView({
             {usagePanel}
           </AnchoredPopover>
         )}
+        <AnchoredPopover
+          open={phoneOpen}
+          onOpenChange={(open) => onPhoneOpenChange?.(open)}
+          side="bottom"
+          align="end"
+          trigger={
+            <IconButton
+              aria-label="Mobile companion"
+              title="Mobile companion"
+              aria-expanded={phoneOpen}
+              pressed={phoneOpen}
+              onClick={() => onPhoneOpenChange?.(!phoneOpen)}
+              className="size-8"
+            >
+              <Smartphone width={15} height={15} strokeWidth={2} />
+            </IconButton>
+          }
+        >
+          {phonePanel}
+        </AnchoredPopover>
         <IconButton
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
@@ -127,6 +155,9 @@ function Titlebar(): React.JSX.Element {
   const theme = useSettingsStore((s) => s.resolvedTheme);
   const setTheme = useSettingsStore((s) => s.setTheme);
   const showPalette = useCommandPaletteStore((s) => s.show);
+  const phoneOpen = useConnectPhoneStore((s) => s.open);
+  const showPhone = useConnectPhoneStore((s) => s.show);
+  const hidePhone = useConnectPhoneStore((s) => s.hide);
   const { summary, reload, refresh } = useUsageSummary();
   useLimitWarnings(summary, reload);
   const defaultAccount = summary?.accounts.find((account) => account.isDefault);
@@ -144,6 +175,9 @@ function Titlebar(): React.JSX.Element {
       onSearch={showPalette}
       onToggleSidebar={toggleSidebar}
       settingsOpen={onSettings}
+      phoneOpen={phoneOpen}
+      phonePanel={phoneOpen && <AppPhonePanel />}
+      onPhoneOpenChange={(open) => (open ? showPhone() : hidePhone())}
       theme={theme}
       onToggleTheme={() => setTheme(theme === "dark" ? "light" : "dark")}
       onSettings={() => navigate(onSettings ? "/" : "/settings")}

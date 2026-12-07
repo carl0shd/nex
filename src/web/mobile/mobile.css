@@ -1,0 +1,37 @@
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --keyboard-inset: 0px;
+}
+
+html,
+body {
+  height: 100dvh;
+  background: var(--page);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-size: 15px;
+  line-height: 21px;
+  -webkit-touch-callout: none;
+}
+
+#root {
+  height: 100%;
+  padding-left: var(--safe-left);
+  padding-right: var(--safe-right);
+}
+
+/* iOS zooms the page into any field whose text is under 16px. */
+input,
+textarea,
+select,
+.ProseMirror {
+  font-size: 16px;
+}

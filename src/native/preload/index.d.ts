@@ -1,4 +1,5 @@
 import type { LocalRepos } from "@native/git/discover";
+import type { MobileStatus } from "@native/mobile/types";
 import type { AgentModel } from "@native/agents/agent-models";
 import type { ContextUsage } from "@native/agents/context-usage";
 import type {
@@ -36,6 +37,8 @@ import type {
 } from "@native/db/types";
 import type { AvailableAgent, InstallAgentResult } from "@native/agents/detect";
 import type { WorktreeDiffOptions, WorktreeFileVersionsInput } from "@native/git/git";
+import type { PullRequestResult, PushResult, UnpushedCount } from "@native/git/ship-args";
+import type { QuickCommandResult } from "@native/agents/quick-commands";
 import type { GitInfo, CloneProgress, CloneResult } from "@native/git/clone";
 import type { RepoInspection } from "@native/git/inspect";
 import type { FinishSignInInput, ReauthResult, SignInResult } from "@native/agents/sign-in";
@@ -180,6 +183,9 @@ interface NexAPI {
   onAgentModels: (callback: () => void) => () => void;
   onAgentCommands: (callback: (info: { sessionId: string }) => void) => () => void;
   countUncommitted: (worktreePath: string) => Promise<number>;
+  unpushedCount: (sessionId: string) => Promise<UnpushedCount>;
+  pushTask: (sessionId: string) => Promise<PushResult>;
+  createPullRequest: (sessionId: string) => Promise<PullRequestResult>;
   agentInterrupt: (sessionId: string, reason: "interrupt" | "stop") => Promise<void>;
   agentStates: () => Promise<Record<string, AgentRunState>>;
   getBackgroundCommands: () => Promise<Record<string, BackgroundCommand[]>>;
@@ -232,6 +238,8 @@ interface NexAPI {
   ptyKill: (terminalId: string) => Promise<void>;
   ptyGetSnapshot: (terminalId: string) => Promise<{ data: string; alive: boolean } | null>;
   getTerminalRuntimes: () => Promise<Record<string, TerminalRuntime>>;
+  runQuickCommand: (sessionId: string, name: string) => Promise<QuickCommandResult>;
+  stopQuickCommand: (sessionId: string, name: string) => Promise<QuickCommandResult>;
   onTerminalRuntime: (
     callback: (info: { id: string; runtime: TerminalRuntime | null }) => void,
   ) => () => void;
@@ -369,6 +377,12 @@ interface NexAPI {
   clearBrowsingData: () => Promise<void>;
 
   applyBackgroundPreferences: () => Promise<void>;
+
+  getMobileStatus: () => Promise<MobileStatus>;
+  openMobilePairing: () => Promise<MobileStatus>;
+  closeMobilePairing: () => Promise<MobileStatus>;
+  removeMobileDevice: (id: string) => Promise<MobileStatus>;
+  onMobileChanged: (callback: () => void) => () => void;
 
   usage: {
     getSummary: () => Promise<UsageSummary>;

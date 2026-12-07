@@ -11,6 +11,7 @@ import type {
 import type { PermissionRequest } from "@native/agents/permissions";
 import type { TaskEnvService, TaskEnvState, EnvironmentStatus } from "@native/environments/types";
 import type { UsageSummary, UsageTotals } from "@native/usage/types";
+import type { MobileStatus } from "@native/mobile/types";
 import { TESTED_CLAUDE_VERSION } from "@/lib/claude-version";
 import {
   API_VERSIONING,
@@ -463,6 +464,27 @@ const SETTINGS: Record<string, unknown> = {
 
 const unsubscribe = () => () => {};
 
+const mobileStatus = (): MobileStatus => ({
+  tailscale: "ready",
+  address: "https://studio-mac.tail3f9a.ts.net",
+  localAddress: "http://127.0.0.1:1385",
+  listening: true,
+  hostName: "studio-mac",
+  enableUrl: null,
+  code: "482913",
+  codeExpiresAt: Date.now() + 60_000,
+  locked: false,
+  devices: [
+    {
+      id: "phone",
+      name: "iPhone",
+      createdAt: now - 3 * 86_400_000,
+      lastSeenAt: Date.now(),
+      connected: true,
+    },
+  ],
+});
+
 const overrides: Partial<NexAPI> = {
   getWorkspaces: async () => [workspace],
   getPersonalWorkspace: async () => null,
@@ -495,6 +517,13 @@ const overrides: Partial<NexAPI> = {
     diffs[sessions.find((item) => item.worktreePath === worktreePath)?.id ?? ""] ?? "",
   readWorktreeFileVersions: async () => ({ oldContents: null, newContents: null }),
   countUncommitted: async () => 0,
+  unpushedCount: async () => ({ commits: 2, onOrigin: false }),
+  pushTask: async () => ({ ok: true as const }),
+  createPullRequest: async () => ({
+    ok: true as const,
+    url: "https://github.com/acme/storefront/pull/1",
+    existed: false,
+  }),
   agentStates: async () => ({ "s-pay": "running", "s-cart": "running" }),
   getAgentSettings: async () => ({ model: "opus-5-5", effort: "high", mode: "manual" }),
   agentModels: async () => [],
@@ -513,6 +542,8 @@ const overrides: Partial<NexAPI> = {
     entries: cursor === null ? (transcripts[terminalId] ?? []) : [],
   }),
   getTerminalRuntimes: async () => ({}),
+  runQuickCommand: async () => ({ ok: true as const }),
+  stopQuickCommand: async () => ({ ok: true as const }),
   ptyGetSnapshot: async () => null,
   ptyEnsure: async () => true,
   getEnvironmentStatus: async () => environmentStatus,
@@ -536,6 +567,10 @@ const overrides: Partial<NexAPI> = {
   getMemoryEvents: async () => [],
   listSessionFiles: async () => [],
   getNexMcpStatus: async () => ({ running: true, port: null }),
+  getMobileStatus: async () => mobileStatus(),
+  openMobilePairing: async () => mobileStatus(),
+  closeMobilePairing: async () => mobileStatus(),
+  removeMobileDevice: async () => ({ ...mobileStatus(), devices: [] }),
   browserAttach: () => {},
   browserDetach: () => {},
   browserScreenshot: async () => null,

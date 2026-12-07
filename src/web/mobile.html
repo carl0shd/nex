@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#0e0e0f" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#faf9f7" media="(prefers-color-scheme: light)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Nex" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="apple-touch-icon" href="/mobile-icons/180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/mobile-icons/192.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <title>Nex</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: #0e0e0f;
+      }
+      @media (prefers-color-scheme: light) {
+        html,
+        body {
+          background: #faf9f7;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./mobile/main.tsx"></script>
+  </body>
+</html>

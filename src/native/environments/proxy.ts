@@ -2,6 +2,7 @@ import http, { type IncomingMessage, type ServerResponse } from "http";
 import net from "net";
 import type { Duplex } from "stream";
 import { run } from "./cli";
+import { portAnswers } from "./port-probe";
 import { WEB_ENTRY_PORT } from "./definition";
 import { envInstance } from "./instance";
 import { composeProject } from "./compose-plan";
@@ -26,7 +27,6 @@ import {
 import type { BlockedPort, BlockedReason } from "./types";
 
 const ENTRY_TRIES = 10;
-const PROBE_MS = 300;
 const CONNECT_MS = 5_000;
 const ADDRESS_FRESH_MS = 2_000;
 const LSOF = "/usr/sbin/lsof";
@@ -104,19 +104,6 @@ async function addressOf(target: Route, fresh = false): Promise<Upstream | null>
   return lookup;
 }
 
-function answers(port: number, host: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = net.connect({ port, host });
-    const done = (result: boolean) => {
-      socket.destroy();
-      resolve(result);
-    };
-    socket.setTimeout(PROBE_MS, () => done(false));
-    socket.once("connect", () => done(true));
-    socket.once("error", () => done(false));
-  });
-}
-
 type ListenerKind = "entry" | "host";
 
 // A wildcard bind also accepts the LAN, so anything not from this Mac is closed before a byte is read.
@@ -149,7 +136,7 @@ async function open(
   kind: ListenerKind,
   hosts: readonly [string, string] = LOOPBACKS,
 ): Promise<BlockedReason | null> {
-  const taken = await Promise.all(LOOPBACKS.map((host) => answers(port, host)));
+  const taken = await Promise.all(LOOPBACKS.map((host) => portAnswers(port, host)));
   if (taken.some(Boolean)) return "taken";
   const primary = await listenOn(port, hosts[0], kind);
   if (typeof primary === "string") return primary === "EACCES" ? "denied" : "taken";

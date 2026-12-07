@@ -137,7 +137,9 @@ export function ResponseActions({
     <div
       className={cn(
         "-mt-1.5 -ml-1.5 flex h-7 items-center gap-1.5 transition-opacity duration-150",
-        visible || copied ? "opacity-100" : "opacity-0 group-hover/response:opacity-100",
+        visible || copied
+          ? "opacity-100"
+          : "opacity-0 group-hover/response:opacity-100 [@media(hover:none)]:opacity-100",
       )}
     >
       <button

@@ -16,9 +16,11 @@ export const usePermissionStore = create<PermissionStore>((set, get) => ({
 
   start: async () => {
     stop?.();
-    const offRequest = window.api.onPermissionRequest((request) =>
-      set((state) => ({ requests: [...state.requests, request] })),
-    );
+    let arrived: PermissionRequest[] | null = [];
+    const offRequest = window.api.onPermissionRequest((request) => {
+      arrived?.push(request);
+      set((state) => ({ requests: [...state.requests, request] }));
+    });
     const offResolved = window.api.onPermissionResolved((id) =>
       set((state) => ({
         requests: state.requests.filter((request) => request.id !== id),
@@ -30,12 +32,22 @@ export const usePermissionStore = create<PermissionStore>((set, get) => ({
       offResolved();
     };
     const pending = await window.api.getPendingPermissions();
-    set((state) => ({
-      requests: [
-        ...pending.filter((request) => !state.requests.some((item) => item.id === request.id)),
-        ...state.requests,
-      ],
-    }));
+    const during = arrived;
+    arrived = null;
+    set((state) => {
+      const requests = [
+        ...pending,
+        ...during.filter(
+          (request) =>
+            !pending.some((item) => item.id === request.id) &&
+            state.requests.some((item) => item.id === request.id),
+        ),
+      ];
+      return {
+        requests,
+        answering: state.answering.filter((id) => requests.some((request) => request.id === id)),
+      };
+    });
   },
 
   answer: async (id, answer) => {

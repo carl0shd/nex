@@ -1,7 +1,6 @@
 import { existsSync } from "fs";
 import { cp, mkdir, writeFile, symlink } from "fs/promises";
 import { join } from "path";
-import { BrowserWindow } from "electron";
 import * as projectRepo from "@native/db/repositories/project.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
 import { getNexDir } from "@native/paths";
@@ -20,6 +19,7 @@ import { copyEnvFiles } from "@native/git/env-files";
 import { setupSymlinks } from "@native/git/symlinks";
 import { createTerminalForSession } from "@native/agents/agent-terminal";
 import type { ProjectSetup, Session, StartWorkInput, StartWorkStep } from "@native/db/types";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 import { spawnTerminal } from "@native/pty/manager";
 import { sendToAgent } from "@native/agents/agent-runner";
@@ -96,9 +96,7 @@ async function linkIfMissing(target: string, link: string): Promise<void> {
 }
 
 function reportStep(step: StartWorkStep): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(IPC.WORK_START_PROGRESS, step);
-  }
+  broadcast(IPC.WORK_START_PROGRESS, step);
 }
 
 export async function startWork(input: StartWorkInput): Promise<Session> {

@@ -16,6 +16,7 @@ interface EnvironmentsStore {
   tasks: Record<string, TaskEnvState>;
   load: () => void;
   loadTasks: () => void;
+  reloadTasks: () => Promise<void>;
   startTask: (sessionId: string) => void;
   pauseTask: (sessionId: string) => void;
   restartTask: (sessionId: string, service?: string) => void;
@@ -68,6 +69,12 @@ export const useEnvironmentsStore = create<EnvironmentsStore>((set, get) => {
       listeningTasks = true;
       window.api.onTaskEnvironment(putTask);
       void window.api.getTaskEnvironments().then((all) => all.forEach(putTask));
+    },
+
+    reloadTasks: async () => {
+      const all = await window.api.getTaskEnvironments();
+      const live = all.filter((env) => env.status !== "none" || env.services.length > 0);
+      set({ tasks: Object.fromEntries(live.map((env) => [env.sessionId, env])) });
     },
 
     startTask: (sessionId) => {

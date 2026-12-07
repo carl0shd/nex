@@ -5,9 +5,13 @@ import { cachedNotes, notesGeneration, onNotesReload, rememberNotes } from "@/li
 export function AppTaskNotes({
   sessionId,
   onSendToClaude,
+  toolbar,
+  contentClassName,
 }: {
   sessionId: string;
   onSendToClaude?: (markdown: string) => void;
+  toolbar?: boolean;
+  contentClassName?: string;
 }) {
   const [notes, setNotes] = useState<{ text: string; generation: number } | null>(() => {
     const cached = cachedNotes(sessionId);
@@ -40,6 +44,8 @@ export function AppTaskNotes({
         void window.api.writeSessionNotes(sessionId, markdown);
       }}
       onSendToClaude={onSendToClaude}
+      toolbar={toolbar}
+      contentClassName={contentClassName}
     />
   );
 }

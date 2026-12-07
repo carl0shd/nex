@@ -21,7 +21,11 @@ export function NotesView({
   savedAt,
   onSave,
   onSendToClaude,
+  toolbar = true,
+  contentClassName = "pt-[18px] pr-[26px] pb-6 pl-11",
 }: {
+  toolbar?: boolean;
+  contentClassName?: string;
   defaultValue: string;
   savedAt?: number;
   onSave?: (markdown: string) => void;
@@ -83,7 +87,8 @@ export function NotesView({
         <NotesEditor
           defaultValue={defaultValue}
           onChange={change}
-          contentClassName="pt-[18px] pr-[26px] pb-6 pl-11"
+          toolbar={toolbar}
+          contentClassName={contentClassName}
         />
       </div>
     </div>

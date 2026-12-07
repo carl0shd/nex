@@ -4,6 +4,8 @@ export interface EnvInstance {
   entryPort: number;
   ownsMacNetwork: boolean;
   ownsProjectFiles: boolean;
+  mobilePort: number;
+  mobileServePorts: { app: number; preview: number };
 }
 
 export const RELEASE_INSTANCE: EnvInstance = {
@@ -12,6 +14,8 @@ export const RELEASE_INSTANCE: EnvInstance = {
   entryPort: 1355,
   ownsMacNetwork: true,
   ownsProjectFiles: true,
+  mobilePort: 1365,
+  mobileServePorts: { app: 443, preview: 8443 },
 };
 
 // Nex Dev shares the `nex` Colima profile and your project folders with the installed app, so it keeps to
@@ -22,6 +26,8 @@ export const DEV_INSTANCE: EnvInstance = {
   entryPort: 1375,
   ownsMacNetwork: false,
   ownsProjectFiles: false,
+  mobilePort: 1385,
+  mobileServePorts: { app: 10443, preview: 10444 },
 };
 
 let current = RELEASE_INSTANCE;

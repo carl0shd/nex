@@ -125,9 +125,11 @@ export function AppTaskAgent({
   changedFiles,
   onOpenInTerminal,
   onViewChanges,
+  variant = "desktop",
   ref,
 }: {
   ref?: Ref<AgentHandle>;
+  variant?: "desktop" | "phone";
   focused: boolean;
   changedFiles: readonly ChangedFile[];
   sessionId: string;
@@ -139,6 +141,7 @@ export function AppTaskAgent({
   onOpenInTerminal?: (command: string) => void;
   onViewChanges?: () => void;
 }) {
+  const phone = variant === "phone";
   const transcript = useTranscript(terminalId);
   const agentTasks = useAgentTasks(sessionId);
   const inserts = useConversationInserts(sessionId);
@@ -180,12 +183,16 @@ export function AppTaskAgent({
   };
   const toggleServer = (name: string, enabled: boolean) =>
     updateServer(name, () => window.api.mcpToggle(sessionId, name, enabled));
-  const retryServer = (name: string) =>
+  const retryServer = (name: string) => {
+    const needsAuth = servers.find((server) => server.name === name)?.status === "needs-auth";
+    if (needsAuth && phone) {
+      notifyCompact({ tone: "orange", title: `Sign in to ${name} on your Mac` });
+      return;
+    }
     updateServer(name, () =>
-      servers.find((server) => server.name === name)?.status === "needs-auth"
-        ? window.api.mcpSignIn(sessionId, name)
-        : window.api.mcpReconnect(sessionId, name),
+      needsAuth ? window.api.mcpSignIn(sessionId, name) : window.api.mcpReconnect(sessionId, name),
     );
+  };
   useEffect(() => {
     let cancelled = false;
     void window.api
@@ -395,6 +402,7 @@ export function AppTaskAgent({
   const footer = request ? (
     questions ? (
       <QuestionCard
+        size={phone ? "touch" : "default"}
         questions={questions}
         answers={answers}
         answering={answering.includes(request.id)}
@@ -421,6 +429,7 @@ export function AppTaskAgent({
     ) : (
       prompt && (
         <PermissionCard
+          size={phone ? "touch" : "default"}
           title={prompt.title}
           subject={prompt.subject}
           alwaysLabel={prompt.alwaysLabel}
@@ -472,7 +481,7 @@ export function AppTaskAgent({
       )}
       {empty ? (
         <TaskEmptyState branch={branch} base={base}>
-          <AppEnvStartStatus sessionId={sessionId} />
+          {!phone && <AppEnvStartStatus sessionId={sessionId} />}
         </TaskEmptyState>
       ) : (
         <AgentConversation
@@ -514,30 +523,34 @@ export function AppTaskAgent({
               resume();
               void window.api.agentSend(sessionId, "/clear");
             },
-            onOpenInTerminal,
+            onOpenInTerminal: phone ? undefined : onOpenInTerminal,
             onOpenUrl: (url) => void window.api.openExternalUrl(url),
             onViewChanges,
             onCompact: () => void window.api.agentSend(sessionId, "/compact"),
-            onCloseTask: () => showCloseTask(sessionId),
+            onCloseTask: phone ? undefined : () => showCloseTask(sessionId),
             onRestart: () => {
               clearAgentExit(sessionId);
               void window.api.agentWarm(sessionId);
             },
-            continueOn: alternative
-              ? {
-                  account: alternative.label,
-                  run: () =>
-                    void window.api
-                      .switchAgentAccount(sessionId, alternative.id)
-                      .then(() => window.api.agentSend(sessionId, "Continue where you left off.")),
-                }
-              : undefined,
-            signIn: taskAccount
-              ? {
-                  account: taskAccount.label,
-                  run: () => setSigningIn({ id: taskAccount.id, name: taskAccount.label }),
-                }
-              : undefined,
+            continueOn:
+              alternative && !phone
+                ? {
+                    account: alternative.label,
+                    run: () =>
+                      void window.api
+                        .switchAgentAccount(sessionId, alternative.id)
+                        .then(() =>
+                          window.api.agentSend(sessionId, "Continue where you left off."),
+                        ),
+                  }
+                : undefined,
+            signIn:
+              taskAccount && !phone
+                ? {
+                    account: taskAccount.label,
+                    run: () => setSigningIn({ id: taskAccount.id, name: taskAccount.label }),
+                  }
+                : undefined,
             onStopTask: stopTask,
             onOpenSubagent: (toolUseId, title) => setSubagent({ toolUseId, title }),
             onLoadMcpServers: focused && !live.exit ? fetchServers : undefined,
@@ -546,7 +559,9 @@ export function AppTaskAgent({
               remindAtReset(
                 { id: sessionId, title: task ? task.title || task.name : "Your task" },
                 at,
-                () => openTask(sessionId),
+                phone
+                  ? () => useWorkspaceStore.setState({ activeTaskId: sessionId })
+                  : () => openTask(sessionId),
               ),
           }}
           searchable={focused}
@@ -600,17 +615,25 @@ export function AppTaskAgent({
           onConnectorsOpen={loadServers}
           onConnectorToggle={toggleServer}
           onConnectorRetry={retryServer}
-          onConnectorRemove={(name) =>
-            updateServer(name, () => window.api.mcpRemove(sessionId, name))
+          onConnectorRemove={
+            phone
+              ? undefined
+              : (name) => updateServer(name, () => window.api.mcpRemove(sessionId, name))
           }
-          onAddServer={() => setAddingServer(true)}
+          onAddServer={phone ? undefined : () => setAddingServer(true)}
           onManageConnectors={() =>
             void window.api.openExternalUrl("https://claude.ai/settings/connectors")
           }
-          typeToFocus={focused && !questions}
+          typeToFocus={focused && !questions && !phone}
           history={promptHistory}
-          onPickFiles={async () =>
-            (await window.api.pickFiles()).map((path) => ({ name: baseName(path), path }))
+          dictate={!phone}
+          submitOnEnter={!phone}
+          photoPicker={phone}
+          onPickFiles={
+            phone
+              ? undefined
+              : async () =>
+                  (await window.api.pickFiles()).map((path) => ({ name: baseName(path), path }))
           }
           onSettingsChange={(next) => {
             knownSettings.set(sessionId, next);

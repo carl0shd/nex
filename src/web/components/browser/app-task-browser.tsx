@@ -12,20 +12,9 @@ import {
 } from "@/components/browser/browser-webview";
 import { envAddresses, mainAddress } from "@/lib/task-environment";
 import { notify, notifyCompact } from "@/lib/notify";
-import { useAgentBrowserStore } from "@/stores/agent-browser.store";
+import { useRecent } from "@/hooks/use-recent";
+import { BROWSER_DRIVING_MS, useAgentBrowserStore } from "@/stores/agent-browser.store";
 import { useEnvironmentsStore } from "@/stores/environments.store";
-
-const DRIVING_MS = 4_000;
-
-function useRecent(at: number | null, ms: number): boolean {
-  const [expired, setExpired] = useState<number | null>(null);
-  useEffect(() => {
-    if (at === null) return;
-    const timer = setTimeout(() => setExpired(at), Math.max(0, at + ms - Date.now()));
-    return () => clearTimeout(timer);
-  }, [at, ms]);
-  return at !== null && expired !== at;
-}
 
 const remembered = new Map<string, { url: string; device: ViewportDevice }>();
 
@@ -66,7 +55,7 @@ export function AppTaskBrowser({
   }));
   const webview = useRef<WebviewHandle>(null);
   const activity = useAgentBrowserStore((s) => s.activity[sessionId]);
-  const driving = useRecent(activity?.at ?? null, DRIVING_MS) && Boolean(activity);
+  const driving = useRecent(activity?.at ?? null, BROWSER_DRIVING_MS) && Boolean(activity);
 
   const remember = (url: string, nextDevice: ViewportDevice) =>
     remembered.set(sessionId, { url, device: nextDevice });

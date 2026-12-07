@@ -37,6 +37,8 @@
   --ink-5: #b5b6b2;
   --ink-6: #d4d4d0;
   --inverse: #fdfdfc;
+  --qr-paper: #ffffff;
+  --qr-ink: #111111;
 
   --line-soft: rgb(29 29 29 / 5%);
   --line: rgb(29 29 29 / 7%);
@@ -256,6 +258,8 @@
   --color-ink-5: var(--ink-5);
   --color-ink-6: var(--ink-6);
   --color-inverse: var(--inverse);
+  --color-qr-paper: var(--qr-paper);
+  --color-qr-ink: var(--qr-ink);
   --color-line-soft: var(--line-soft);
   --color-line: var(--line);
   --color-line-chip: var(--line-chip);
@@ -1907,6 +1911,19 @@ body {
 
 @utility enter-toast {
   animation: toast-in 350ms var(--ease-out-strong) both;
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@utility enter-sheet {
+  animation: sheet-in 220ms var(--ease-out-strong) both;
 }
 
 @utility glide-thumb {

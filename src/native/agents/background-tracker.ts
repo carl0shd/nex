@@ -1,18 +1,16 @@
-import { BrowserWindow } from "electron";
 import {
   NO_BACKGROUND,
   applyBackgroundEvent,
   type BackgroundCommand,
   type BackgroundState,
 } from "@native/agents/background-commands";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 
 const states = new Map<string, BackgroundState>();
 
 function publish(sessionId: string, commands: BackgroundCommand[]) {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(IPC.AGENT_BACKGROUND, { sessionId, commands });
-  }
+  broadcast(IPC.AGENT_BACKGROUND, { sessionId, commands });
 }
 
 export function trackBackground(sessionId: string, event: Record<string, unknown>): void {

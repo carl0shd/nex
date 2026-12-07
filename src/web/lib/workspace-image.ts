@@ -1,8 +1,20 @@
 const BADGE_PX = 128;
 
+let fileUrlBase: string | null = null;
+
+export function setFileUrlBase(prefix: string): void {
+  fileUrlBase = prefix;
+}
+
+function fileUrl(path: string): string {
+  if (fileUrlBase === null) return `nex-file://${path}`;
+  const segments = path.split("/").filter(Boolean).map(encodeURIComponent);
+  return `${fileUrlBase}${segments.join("/")}`;
+}
+
 export function workspaceImageUrl(customImage: string | null): string | undefined {
   if (!customImage) return undefined;
-  return customImage.startsWith("data:") ? customImage : `nex-file://${customImage}`;
+  return customImage.startsWith("data:") ? customImage : fileUrl(customImage);
 }
 
 export async function readBadgeImage(file: File): Promise<string> {

@@ -2,6 +2,7 @@ import { spawn, type IPty } from "node-pty";
 import { app } from "electron";
 import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "fs";
 import { join } from "path";
+import { notifySinks } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 import { getMainWindow } from "@native/main/app-window";
 import * as terminalRepo from "@native/db/repositories/terminal.repo";
@@ -156,7 +157,10 @@ function resolveCommand(cmd: string, envPath: string): string {
   return whichBinary(cmd, envPath) ?? cmd;
 }
 
+const SHARED_CHANNELS: ReadonlySet<string> = new Set([IPC.TERMINAL_STATUS, IPC.TERMINAL_RUNTIME]);
+
 function send(channel: string, payload: unknown): void {
+  if (SHARED_CHANNELS.has(channel)) notifySinks(channel, payload);
   const win = getMainWindow();
   if (!win || win.isDestroyed()) return;
   win.webContents.send(channel, payload);

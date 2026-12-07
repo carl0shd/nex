@@ -196,6 +196,9 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.AGENT_COMMANDS, handler);
   },
   countUncommitted: (worktreePath: string) => ipcRenderer.invoke(IPC.GIT_UNCOMMITTED, worktreePath),
+  unpushedCount: (sessionId: string) => ipcRenderer.invoke(IPC.GIT_UNPUSHED, sessionId),
+  pushTask: (sessionId: string) => ipcRenderer.invoke(IPC.GIT_PUSH, sessionId),
+  createPullRequest: (sessionId: string) => ipcRenderer.invoke(IPC.GIT_CREATE_PR, sessionId),
   agentInterrupt: (sessionId: string, reason: "interrupt" | "stop") =>
     ipcRenderer.invoke(IPC.AGENT_INTERRUPT, sessionId, reason),
   agentStates: () => ipcRenderer.invoke(IPC.AGENT_STATES),
@@ -293,6 +296,10 @@ const api = {
   ptyKill: (terminalId: string) => ipcRenderer.invoke(IPC.PTY_KILL, terminalId),
   ptyGetSnapshot: (terminalId: string) => ipcRenderer.invoke(IPC.PTY_GET_SNAPSHOT, terminalId),
   getTerminalRuntimes: () => ipcRenderer.invoke(IPC.TERMINAL_RUNTIMES),
+  runQuickCommand: (sessionId: string, name: string) =>
+    ipcRenderer.invoke(IPC.TERMINAL_RUN_QUICK, sessionId, name),
+  stopQuickCommand: (sessionId: string, name: string) =>
+    ipcRenderer.invoke(IPC.TERMINAL_STOP_QUICK, sessionId, name),
   onTerminalRuntime: (callback: (info: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void =>
       callback(payload);
@@ -482,6 +489,12 @@ const api = {
   clearBrowsingData: () => ipcRenderer.invoke(IPC.BROWSER_CLEAR_DATA),
 
   applyBackgroundPreferences: () => ipcRenderer.invoke(IPC.APP_BACKGROUND_APPLY),
+
+  getMobileStatus: () => ipcRenderer.invoke(IPC.MOBILE_STATUS),
+  openMobilePairing: () => ipcRenderer.invoke(IPC.MOBILE_PAIRING_OPEN),
+  closeMobilePairing: () => ipcRenderer.invoke(IPC.MOBILE_PAIRING_CLOSE),
+  removeMobileDevice: (id: string) => ipcRenderer.invoke(IPC.MOBILE_DEVICE_REMOVE, id),
+  onMobileChanged: (callback: () => void) => subscribe(IPC.MOBILE_CHANGED, () => callback()),
 
   usage: {
     getSummary: () => ipcRenderer.invoke(IPC.USAGE_GET_SUMMARY),

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { BrowserWindow } from "electron";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 
 export interface PermissionRequest {
@@ -27,8 +27,21 @@ const pending = new Map<
   { request: PermissionRequest; resolve: (answer: PermissionAnswer) => void }
 >();
 
-function broadcast(channel: string, payload: unknown) {
-  for (const window of BrowserWindow.getAllWindows()) window.webContents.send(channel, payload);
+const requestListeners = new Set<(request: PermissionRequest) => void>();
+
+export function onPermissionRequest(listener: (request: PermissionRequest) => void): () => void {
+  requestListeners.add(listener);
+  return () => requestListeners.delete(listener);
+}
+
+function tellListeners(request: PermissionRequest) {
+  for (const listener of requestListeners) {
+    try {
+      listener(request);
+    } catch (error) {
+      console.warn("A permission listener failed:", error);
+    }
+  }
 }
 
 export function requestPermission(ask: PermissionAsk): Promise<PermissionAnswer> {
@@ -43,6 +56,7 @@ export function requestPermission(ask: PermissionAsk): Promise<PermissionAnswer>
   return new Promise((resolve) => {
     pending.set(request.id, { request, resolve });
     broadcast(IPC.PERMISSION_REQUEST, request);
+    tellListeners(request);
   });
 }
 

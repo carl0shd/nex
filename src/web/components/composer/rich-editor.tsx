@@ -215,9 +215,11 @@ export function RichEditor({
   onTextChange,
   onContentChange,
   ghostText = "",
+  submitOnEnter = true,
   ref,
 }: {
   ghostText?: string;
+  submitOnEnter?: boolean;
   ref?: Ref<RichEditorHandle>;
   placeholder: string;
   defaultContent?: JSONContent;
@@ -242,6 +244,7 @@ export function RichEditor({
     onHistory,
     onTextChange,
     onContentChange,
+    submitOnEnter,
   });
   useEffect(() => {
     callbacks.current = {
@@ -251,6 +254,7 @@ export function RichEditor({
       onHistory,
       onTextChange,
       onContentChange,
+      submitOnEnter,
     };
   });
   const pickerOpen = useRef(false);
@@ -317,6 +321,7 @@ export function RichEditor({
         addKeyboardShortcuts() {
           return {
             Enter: ({ editor }) => {
+              if (!callbacks.current.submitOnEnter) return editor.commands.setHardBreak();
               const text = serialize(editor);
               if (!text) return true;
               callbacks.current.onSubmit?.(text);

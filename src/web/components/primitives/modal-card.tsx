@@ -49,7 +49,7 @@ export function ModalCard({
       role="dialog"
       aria-label={title}
       className={cn(
-        "enter-pop w-[440px] origin-center overflow-hidden rounded-panel bg-surface-raised shadow-modal",
+        "enter-pop w-[440px] max-w-[calc(100vw-32px)] origin-center overflow-hidden rounded-panel bg-surface-raised shadow-modal",
         className,
       )}
     >

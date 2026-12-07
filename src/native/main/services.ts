@@ -4,6 +4,7 @@ import { nexNote } from "@native/agents/nex-note";
 import { registerSpawnSource } from "@native/agents/spawn-plan";
 import { initBackground } from "@native/main/background";
 import { initMemory } from "@native/memory";
+import { initMobile } from "@native/mobile";
 import { initNexMcp } from "@native/nex-mcp";
 import { initSavedAgents } from "@native/saved-agents";
 import { savedAgentSpawn } from "@native/saved-agents/spawn";
@@ -36,6 +37,7 @@ export function startServices(): void {
   );
   registerSpawnSource("agent", savedAgentSpawn);
   initNexMcp();
+  initMobile();
   initMemory();
   initSavedAgents();
   initBackground();

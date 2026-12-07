@@ -22,6 +22,7 @@ import { RichEditor, type RichEditorHandle } from "@/components/composer/rich-ed
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { isClickable } from "@/hooks/use-empty-click";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
+import { usePopoverPresentation } from "@/hooks/use-popover-presentation";
 import { useMicLevel } from "@/hooks/use-mic-level";
 import { readDraft, saveDraft } from "@/lib/composer-drafts";
 import { suggestedLanguages } from "@/lib/dictation-languages";
@@ -165,8 +166,14 @@ export function Composer({
   ownDrop = true,
   contextUsage,
   onCompact,
+  dictate = true,
+  submitOnEnter = true,
+  photoPicker = false,
   ref,
 }: {
+  dictate?: boolean;
+  submitOnEnter?: boolean;
+  photoPicker?: boolean;
   ownDrop?: boolean;
   draftKey?: string;
   contextUsage?: ContextUsage | null;
@@ -199,6 +206,8 @@ export function Composer({
   onSettingsChange?: (settings: ComposerSettings) => void;
 }) {
   const editorRef = useRef<RichEditorHandle>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const presentation = usePopoverPresentation();
   useTypeToFocus(typeToFocus, () => editorRef.current?.focus());
   const [historyAt, setHistoryState] = useState<number | null>(null);
   const historyRef = useRef<number | null>(null);
@@ -283,7 +292,7 @@ export function Composer({
       ? stopDictation(dictationOwner)
       : void startDictation(dictationOwner, (text) => editorRef.current?.append(text));
   const listening = dictation ? Boolean(dictation.pending) : dictating;
-  useAppHotkey("dictate", toggleDictation, typeToFocus);
+  useAppHotkey("dictate", toggleDictation, typeToFocus && dictate);
   useMicLevel(
     dictationMicrophones.find((input) => input.id === dictationPrefs.microphone)?.name,
     menu === "dictation" && !dictating,
@@ -312,7 +321,8 @@ export function Composer({
   };
   const addFiles = () => {
     closeMenu();
-    void onPickFiles?.().then(addPaths);
+    if (photoPicker) photoInputRef.current?.click();
+    else void onPickFiles?.().then(addPaths);
   };
   useHotkey("Mod+U", addFiles, { target: rootRef, enabled: Boolean(onPickFiles) });
   const attachFiles = (dropped: File[]) =>
@@ -350,6 +360,7 @@ export function Composer({
 
   const menuProps = (name: ComposerMenu) => ({
     strategy: "fixed" as const,
+    presentation,
     open: menu === name,
     onOpenChange: (open: boolean) => {
       setMenu(open ? name : null);
@@ -415,6 +426,7 @@ export function Composer({
           onAttachFiles={attachFiles}
           onHistory={browseHistory}
           ghostText={dictationPending}
+          submitOnEnter={submitOnEnter}
           onTextChange={(text) => {
             setLengthHint((previous) => nextLengthHint(previous, text));
             const at = historyRef.current;
@@ -470,13 +482,14 @@ export function Composer({
           trigger={<AddButton open={menu === "add"} onClick={toggle("add")} />}
         >
           <AddMenu
+            layout={presentation === "sheet" ? "stacked" : "side"}
             connectorCount={enabled}
             connectorsOpen={connectorsOpen}
             onConnectorsOpenChange={(next) => {
               setConnectorsOpen(next);
               if (next) onConnectorsOpen?.();
             }}
-            onAddFiles={onPickFiles && addFiles}
+            onAddFiles={onPickFiles || photoPicker ? addFiles : undefined}
             onMention={() => {
               closeMenu();
               editorRef.current?.insert("@");
@@ -525,6 +538,7 @@ export function Composer({
         <span className={cn("flex items-center gap-1", !lengthHint.shown && "ml-auto")}>
           {(contextUsage || context !== undefined) && (
             <ContextRing
+              presentation={presentation}
               percent={contextUsage?.percent ?? context ?? 0}
               card={
                 contextUsage
@@ -544,46 +558,48 @@ export function Composer({
               }
             />
           )}
-          <AnchoredPopover
-            {...menuProps("dictation")}
-            align="end"
-            trigger={
-              <DictateButton
-                listening={listening}
-                starting={micStarting}
-                live={dictating}
-                menuOpen={menu === "dictation"}
-                onDictate={() => {
-                  toggleDictation();
-                  if (menu === "dictation") setMenu(null);
-                }}
-                onMenuOpenChange={(open) => {
-                  if (open) {
-                    loadDictation();
-                    setLanguageQuery("");
-                  }
-                  menuProps("dictation").onOpenChange(open);
-                }}
+          {dictate && (
+            <AnchoredPopover
+              {...menuProps("dictation")}
+              align="end"
+              trigger={
+                <DictateButton
+                  listening={listening}
+                  starting={micStarting}
+                  live={dictating}
+                  menuOpen={menu === "dictation"}
+                  onDictate={() => {
+                    toggleDictation();
+                    if (menu === "dictation") setMenu(null);
+                  }}
+                  onMenuOpenChange={(open) => {
+                    if (open) {
+                      loadDictation();
+                      setLanguageQuery("");
+                    }
+                    menuProps("dictation").onOpenChange(open);
+                  }}
+                />
+              }
+            >
+              <DictationMenu
+                languages={dictationLanguages}
+                suggested={suggestedLanguages(
+                  dictationLanguages,
+                  dictationPrefs.recent,
+                  navigator.languages,
+                )}
+                language={dictationPrefs.language}
+                onLanguageChange={setDictationLanguage}
+                microphones={dictationMicrophones}
+                microphone={dictationPrefs.microphone}
+                onMicrophoneChange={setDictationMicrophone}
+                live
+                query={languageQuery}
+                onQueryChange={setLanguageQuery}
               />
-            }
-          >
-            <DictationMenu
-              languages={dictationLanguages}
-              suggested={suggestedLanguages(
-                dictationLanguages,
-                dictationPrefs.recent,
-                navigator.languages,
-              )}
-              language={dictationPrefs.language}
-              onLanguageChange={setDictationLanguage}
-              microphones={dictationMicrophones}
-              microphone={dictationPrefs.microphone}
-              onMicrophoneChange={setDictationMicrophone}
-              live
-              query={languageQuery}
-              onQueryChange={setLanguageQuery}
-            />
-          </AnchoredPopover>
+            </AnchoredPopover>
+          )}
           <SendButton
             working={state === "working"}
             onSend={() => editorRef.current?.submit()}
@@ -592,6 +608,20 @@ export function Composer({
         </span>
       </div>
       {dragging && <DropOverlay images={dragging.images} files={dragging.files} />}
+      {photoPicker && (
+        <input
+          ref={photoInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(event) => {
+            const picked = [...(event.target.files ?? [])];
+            event.target.value = "";
+            if (picked.length) attachFiles(picked);
+          }}
+        />
+      )}
     </div>
   );
 }

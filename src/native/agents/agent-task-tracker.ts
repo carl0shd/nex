@@ -1,13 +1,11 @@
-import { BrowserWindow } from "electron";
 import { applyAgentTaskEvent, endAgentTasks, type AgentTask } from "@native/agents/agent-tasks";
+import { broadcast } from "@native/ipc/broadcast";
 import { IPC } from "@native/ipc/channels";
 
 const tasksBySession = new Map<string, readonly AgentTask[]>();
 
 function publish(sessionId: string, tasks: readonly AgentTask[]) {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(IPC.AGENT_TASKS, { sessionId, tasks });
-  }
+  broadcast(IPC.AGENT_TASKS, { sessionId, tasks });
 }
 
 export function trackAgentTasks(sessionId: string, event: Record<string, unknown>): void {

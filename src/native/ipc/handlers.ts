@@ -18,6 +18,8 @@ import {
 } from "fs";
 import { dirname, extname, join } from "path";
 import { IPC } from "./channels";
+import { broadcast } from "./broadcast";
+import { handle } from "./registry";
 import {
   environmentLogPath,
   getEnvironmentStatus,
@@ -147,6 +149,8 @@ import {
   countUncommitted,
 } from "@native/git/git";
 import { watchWorktree } from "@native/git/watcher";
+import { createPullRequest, pushTask, unpushedCount } from "@native/git/ship";
+import { runQuickCommand, stopQuickCommand } from "@native/agents/quick-commands";
 import { scanAllTranscripts, watchTranscripts } from "@native/usage/ingest";
 import { getUsageStats, getUsageSummary, invalidateLimitsCache } from "@native/usage/service";
 import type { UsageGranularity } from "@native/usage/types";
@@ -174,7 +178,7 @@ import type {
 } from "@native/db/types";
 import { startChat } from "@native/chats/start-chat";
 import { archiveChat, deleteChat } from "@native/chats/close";
-import { publishSession } from "@native/chats/session-events";
+import { publishSession, publishSessionRemoved } from "@native/chats/session-events";
 import { refineSessionTitle } from "@native/chats/refine-title";
 import { listSessionFiles, readSessionFile, watchSessionFiles } from "@native/chats/chat-files";
 import { runSavedAgent } from "@native/saved-agents/run";
@@ -195,6 +199,13 @@ import {
 } from "@native/memory";
 import type { MemoryRef, MemoryScope } from "@native/memory/types";
 import { nexMcpStatus } from "@native/nex-mcp";
+import {
+  closePairing,
+  disconnectDevice,
+  mobileStatus,
+  onMobileChanged,
+  openPairing,
+} from "@native/mobile";
 import { applyBackgroundPreferences } from "@native/main/background";
 import type { EnvCheckInput } from "@native/environments/types";
 import type { AgentResumeAdapter, SessionTrackerHandle } from "@native/agents/resume";
@@ -307,19 +318,19 @@ function stopWorktreeWatchersFor(senderId: number): void {
 }
 
 export function registerIPCHandlers(): void {
-  ipcMain.handle(IPC.APP_GET_LOGIN_ITEM, () => app.getLoginItemSettings().openAtLogin);
-  ipcMain.handle(IPC.APP_SET_LOGIN_ITEM, (_, openAtLogin: boolean) =>
+  handle(IPC.APP_GET_LOGIN_ITEM, () => app.getLoginItemSettings().openAtLogin);
+  handle(IPC.APP_SET_LOGIN_ITEM, (_, openAtLogin: boolean) =>
     app.setLoginItemSettings({ openAtLogin }),
   );
-  ipcMain.handle(IPC.APP_PLAY_SOUND, (_, name: string) => playSound(name));
-  ipcMain.handle(IPC.APP_SET_BADGE, (_, count: number) =>
+  handle(IPC.APP_PLAY_SOUND, (_, name: string) => playSound(name));
+  handle(IPC.APP_SET_BADGE, (_, count: number) =>
     app.dock?.setBadge(count > 0 ? String(count) : ""),
   );
-  ipcMain.handle(IPC.APP_LIST_SHELLS, () => listShells());
-  ipcMain.handle(IPC.APP_INSTALLED, (_, names: string[]) => installedApps(names));
-  ipcMain.handle(IPC.REPOS_FIND, (_, exclude: string[]) => findLocalRepos(exclude));
-  ipcMain.handle(IPC.APP_OPEN_WITH, (_, appName: string, path: string) => openWith(appName, path));
-  ipcMain.handle(IPC.APP_GET_INFO, () => ({
+  handle(IPC.APP_LIST_SHELLS, () => listShells());
+  handle(IPC.APP_INSTALLED, (_, names: string[]) => installedApps(names));
+  handle(IPC.REPOS_FIND, (_, exclude: string[]) => findLocalRepos(exclude));
+  handle(IPC.APP_OPEN_WITH, (_, appName: string, path: string) => openWith(appName, path));
+  handle(IPC.APP_GET_INFO, () => ({
     platform: process.platform,
     version: app.getVersion(),
     dataDir: getNexDir(),
@@ -330,26 +341,24 @@ export function registerIPCHandlers(): void {
     },
   }));
 
-  ipcMain.handle(IPC.WORKSPACE_GET_ALL, () => workspaceRepo.getAll());
-  ipcMain.handle(IPC.WORKSPACE_GET_PERSONAL, () => workspaceRepo.getPersonal());
-  ipcMain.handle(IPC.WORKSPACE_ENSURE_PERSONAL, () => workspaceRepo.ensurePersonal());
-  ipcMain.handle(IPC.WORKSPACE_GET_BY_ID, (_, id) => workspaceRepo.getById(id));
-  ipcMain.handle(IPC.WORKSPACE_CREATE, (_, input) => workspaceRepo.create(input));
-  ipcMain.handle(IPC.WORKSPACE_UPDATE, (_, id, input) => workspaceRepo.update(id, input));
-  ipcMain.handle(IPC.WORKSPACE_DELETE, (_, id) => workspaceRepo.remove(id));
+  handle(IPC.WORKSPACE_GET_ALL, () => workspaceRepo.getAll());
+  handle(IPC.WORKSPACE_GET_PERSONAL, () => workspaceRepo.getPersonal());
+  handle(IPC.WORKSPACE_ENSURE_PERSONAL, () => workspaceRepo.ensurePersonal());
+  handle(IPC.WORKSPACE_GET_BY_ID, (_, id) => workspaceRepo.getById(id));
+  handle(IPC.WORKSPACE_CREATE, (_, input) => workspaceRepo.create(input));
+  handle(IPC.WORKSPACE_UPDATE, (_, id, input) => workspaceRepo.update(id, input));
+  handle(IPC.WORKSPACE_DELETE, (_, id) => workspaceRepo.remove(id));
 
-  ipcMain.handle(IPC.PROJECT_GET_ALL, () => projectRepo.getAll());
-  ipcMain.handle(IPC.PROJECT_GET_BY_WORKSPACE, (_, workspaceId) =>
-    projectRepo.getByWorkspace(workspaceId),
-  );
-  ipcMain.handle(IPC.PROJECT_CREATE, async (_, input: CreateProjectInput) =>
+  handle(IPC.PROJECT_GET_ALL, () => projectRepo.getAll());
+  handle(IPC.PROJECT_GET_BY_WORKSPACE, (_, workspaceId) => projectRepo.getByWorkspace(workspaceId));
+  handle(IPC.PROJECT_CREATE, async (_, input: CreateProjectInput) =>
     projectRepo.create({
       ...input,
       environment: input.environment ?? (await detectEnvironment(input.path)),
     }),
   );
-  ipcMain.handle(IPC.PROJECT_UPDATE, (_, id, input) => projectRepo.update(id, input));
-  ipcMain.handle(IPC.PROJECT_DELETE, (_, id) => {
+  handle(IPC.PROJECT_UPDATE, (_, id, input) => projectRepo.update(id, input));
+  handle(IPC.PROJECT_DELETE, (_, id) => {
     const project = projectRepo.getById(id);
     projectRepo.remove(id);
     if (!project) return;
@@ -357,29 +366,31 @@ export function registerIPCHandlers(): void {
     void removeProjectEnvironments(project.path);
   });
 
-  ipcMain.handle(IPC.SETTINGS_GET, (_, key, fallback) => settings.get(key, fallback));
-  ipcMain.handle(IPC.SETTINGS_SET, (_, key, value) => settings.set(key, value));
+  handle(IPC.SETTINGS_GET, (_, key, fallback) => settings.get(key, fallback));
+  handle(IPC.SETTINGS_SET, (_, key, value) => settings.set(key, value));
 
-  ipcMain.handle(IPC.AGENT_GET_ALL, () => agentRepo.getAll());
-  ipcMain.handle(IPC.AGENT_GET_BY_SLUG, (_, slug) => agentRepo.getBySlug(slug));
-  ipcMain.handle(IPC.AGENT_CREATE, (_, input) => agentRepo.create(input));
-  ipcMain.handle(IPC.AGENT_UPDATE, (_, id, input) => agentRepo.update(id, input));
-  ipcMain.handle(IPC.AGENT_DELETE, (_, id) => agentRepo.remove(id));
+  handle(IPC.AGENT_GET_ALL, () => agentRepo.getAll());
+  handle(IPC.AGENT_GET_BY_SLUG, (_, slug) => agentRepo.getBySlug(slug));
+  handle(IPC.AGENT_CREATE, (_, input) => agentRepo.create(input));
+  handle(IPC.AGENT_UPDATE, (_, id, input) => agentRepo.update(id, input));
+  handle(IPC.AGENT_DELETE, (_, id) => agentRepo.remove(id));
 
-  ipcMain.handle(IPC.AGENT_ACCOUNT_GET_ALL, () => agentAccountRepo.getAll());
-  ipcMain.handle(IPC.AGENT_ACCOUNT_GET_BY_AGENT, (_, agentId) =>
-    agentAccountRepo.getByAgent(agentId),
-  );
-  ipcMain.handle(IPC.AGENT_ACCOUNT_CREATE, (_, input) => agentAccountRepo.create(input));
-  ipcMain.handle(IPC.AGENT_ACCOUNT_UPDATE, (_, id, input) => agentAccountRepo.update(id, input));
-  ipcMain.handle(IPC.AGENT_ACCOUNT_DELETE, (_, id) => agentAccountRepo.remove(id));
+  handle(IPC.AGENT_ACCOUNT_GET_ALL, () => agentAccountRepo.getAll());
+  handle(IPC.AGENT_ACCOUNT_GET_BY_AGENT, (_, agentId) => agentAccountRepo.getByAgent(agentId));
+  handle(IPC.AGENT_ACCOUNT_CREATE, (_, input) => agentAccountRepo.create(input));
+  handle(IPC.AGENT_ACCOUNT_UPDATE, (_, id, input) => agentAccountRepo.update(id, input));
+  handle(IPC.AGENT_ACCOUNT_DELETE, (_, id) => agentAccountRepo.remove(id));
 
-  ipcMain.handle(IPC.SESSION_GET_ALL, () => sessionRepo.getAll());
-  ipcMain.handle(IPC.SESSION_GET_BY_PROJECT, (_, projectId) => sessionRepo.getByProject(projectId));
-  ipcMain.handle(IPC.SESSION_GET_ACTIVE, () => sessionRepo.getActive());
-  ipcMain.handle(IPC.SESSION_CREATE, (_, input) => sessionRepo.create(input));
-  ipcMain.handle(IPC.SESSION_UPDATE, (_, id, input) => sessionRepo.update(id, input));
-  ipcMain.handle(IPC.SESSION_DELETE, async (_, id: string, keepBranch = false) => {
+  handle(IPC.SESSION_GET_ALL, () => sessionRepo.getAll());
+  handle(IPC.SESSION_GET_BY_PROJECT, (_, projectId) => sessionRepo.getByProject(projectId));
+  handle(IPC.SESSION_GET_ACTIVE, () => sessionRepo.getActive());
+  handle(IPC.SESSION_CREATE, (_, input) => sessionRepo.create(input));
+  handle(IPC.SESSION_UPDATE, (_, id: string, input: Parameters<typeof sessionRepo.update>[1]) => {
+    const session = sessionRepo.update(id, input);
+    if ("title" in input || "minimized" in input) publishSession(id);
+    return session;
+  });
+  handle(IPC.SESSION_DELETE, async (_, id: string, keepBranch = false) => {
     const session = sessionRepo.getById(id);
     if (session?.kind === "chat") return archiveChat(id);
     const removingEnvironment = deleteTaskEnvironment(id);
@@ -397,44 +408,45 @@ export function registerIPCHandlers(): void {
       }
     }
     sessionRepo.remove(id);
+    publishSessionRemoved(id);
     void removingEnvironment.catch(() => {});
   });
-  ipcMain.handle(IPC.SESSION_REORDER, (_, orderedIds: string[]) => sessionRepo.reorder(orderedIds));
+  handle(IPC.SESSION_REORDER, (_, orderedIds: string[]) => sessionRepo.reorder(orderedIds));
 
-  ipcMain.handle(IPC.SESSION_NOTES_READ, (_, sessionId: string): string => {
+  handle(IPC.SESSION_NOTES_READ, (_, sessionId: string): string => {
     const session = sessionRepo.getById(sessionId);
     if (!session?.notesPath || !existsSync(session.notesPath)) return "";
     return readFileSync(session.notesPath, "utf8");
   });
 
-  ipcMain.handle(IPC.SESSION_NOTES_WRITE, (_, sessionId: string, content: string): void => {
+  handle(IPC.SESSION_NOTES_WRITE, (_, sessionId: string, content: string): void => {
     const session = sessionRepo.getById(sessionId);
     if (!session?.notesPath) return;
     writeFileSync(session.notesPath, content, "utf8");
   });
 
-  ipcMain.handle(IPC.TERMINAL_GET_ALL, () => terminalRepo.getAll());
-  ipcMain.handle(IPC.TERMINAL_GET_BY_SESSION, (_, sessionId: string) =>
+  handle(IPC.TERMINAL_GET_ALL, () => terminalRepo.getAll());
+  handle(IPC.TERMINAL_GET_BY_SESSION, (_, sessionId: string) =>
     terminalRepo.getBySession(sessionId),
   );
-  ipcMain.handle(IPC.TERMINAL_CREATE, (_, input) => {
+  handle(IPC.TERMINAL_CREATE, (_, input) => {
     const terminal = terminalRepo.create(input);
     markTerminalFresh(terminal.id);
     return terminal;
   });
-  ipcMain.handle(IPC.TERMINAL_CREATE_FOR_SESSION, (_, input) => createTerminalForSession(input));
-  ipcMain.handle(IPC.TERMINAL_DELETE, (_, id: string) => {
+  handle(IPC.TERMINAL_CREATE_FOR_SESSION, (_, input) => createTerminalForSession(input));
+  handle(IPC.TERMINAL_DELETE, (_, id: string) => {
     const terminal = terminalRepo.getById(id);
     if (terminal) deleteAgentSessionFile(terminal);
     killTerminal(id);
     unmarkTerminalFresh(id);
     terminalRepo.remove(id);
   });
-  ipcMain.handle(IPC.TERMINAL_REORDER, (_, sessionId: string, orderedIds: string[]) =>
+  handle(IPC.TERMINAL_REORDER, (_, sessionId: string, orderedIds: string[]) =>
     terminalRepo.reorder(sessionId, orderedIds),
   );
 
-  ipcMain.handle(IPC.PTY_ENSURE, (_, terminalId: string, cols?: number, rows?: number): boolean => {
+  handle(IPC.PTY_ENSURE, (_, terminalId: string, cols?: number, rows?: number): boolean => {
     if (isAlive(terminalId)) return true;
     const terminal = terminalRepo.getById(terminalId);
     if (!terminal) return false;
@@ -462,16 +474,22 @@ export function registerIPCHandlers(): void {
   ipcMain.on(IPC.PTY_RESIZE, (_, terminalId: string, cols: number, rows: number) => {
     resizeTerminal(terminalId, cols, rows);
   });
-  ipcMain.handle(IPC.PTY_KILL, (_, terminalId: string) => {
+  handle(IPC.PTY_KILL, (_, terminalId: string) => {
     killTerminal(terminalId);
   });
-  ipcMain.handle(IPC.PTY_GET_SNAPSHOT, (_, terminalId: string) => getSnapshot(terminalId));
-  ipcMain.handle(IPC.TERMINAL_RUNTIMES, () => getTerminalRuntimes());
+  handle(IPC.PTY_GET_SNAPSHOT, (_, terminalId: string) => getSnapshot(terminalId));
+  handle(IPC.TERMINAL_RUNTIMES, () => getTerminalRuntimes());
+  handle(IPC.TERMINAL_RUN_QUICK, (_, sessionId: string, name: string) =>
+    runQuickCommand(sessionId, name),
+  );
+  handle(IPC.TERMINAL_STOP_QUICK, (_, sessionId: string, name: string) =>
+    stopQuickCommand(sessionId, name),
+  );
 
-  ipcMain.handle(IPC.WINDOW_SHOW, () => showMainWindow());
-  ipcMain.handle(IPC.DETECT_AGENTS, () => detectAvailableAgents());
-  ipcMain.handle(IPC.AGENT_VERSION, (_, agentId: string) => getAgentVersion(agentId));
-  ipcMain.handle(IPC.AGENT_UPGRADE, (_, agentId: string) => upgradeAgent(agentId));
+  handle(IPC.WINDOW_SHOW, () => showMainWindow());
+  handle(IPC.DETECT_AGENTS, () => detectAvailableAgents());
+  handle(IPC.AGENT_VERSION, (_, agentId: string) => getAgentVersion(agentId));
+  handle(IPC.AGENT_UPGRADE, (_, agentId: string) => upgradeAgent(agentId));
   ipcMain.handle(IPC.AGENT_PICK_COMMAND, async (event, agentId: string) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return null;
@@ -484,54 +502,54 @@ export function registerIPCHandlers(): void {
     const [command] = result.filePaths;
     return result.canceled || !command ? null : setAgentCommand(agentId, command);
   });
-  ipcMain.handle(IPC.REPO_INSPECT, (_, path: string) => inspectRepo(path));
-  ipcMain.handle(IPC.FINDER_OPEN, async (_, path: string): Promise<boolean> => {
+  handle(IPC.REPO_INSPECT, (_, path: string) => inspectRepo(path));
+  handle(IPC.FINDER_OPEN, async (_, path: string): Promise<boolean> => {
     if (!path) return false;
     return (await shell.openPath(path)) === "";
   });
-  ipcMain.handle(IPC.AGENT_INSTALL, (_, slug: string) => installAgent(slug));
-  ipcMain.handle(IPC.AGENT_ACCOUNT_CLONE, (_, input) => cloneAgentAccount(input));
-  ipcMain.handle(IPC.ACCOUNT_SIGN_IN, () => signInAccount());
-  ipcMain.handle(IPC.ACCOUNT_SIGN_IN_CANCEL, () => cancelSignIn());
-  ipcMain.handle(IPC.ACCOUNT_REAUTH, (_, accountId: string) => reauthAccount(accountId));
-  ipcMain.handle(IPC.ACCOUNT_SIGN_IN_FINISH, (_, input) => finishSignIn(input));
-  ipcMain.handle(IPC.ACCOUNT_SIGN_IN_DISCARD, (_, configDir: string) => discardSignIn(configDir));
-  ipcMain.handle(IPC.WORK_START, (_, input) => startWork(input));
-  ipcMain.handle(IPC.GIT_DETECT, () => detectGit());
-  ipcMain.handle(IPC.GIT_CLONE, (event, url: string, parentDir: string) =>
+  handle(IPC.AGENT_INSTALL, (_, slug: string) => installAgent(slug));
+  handle(IPC.AGENT_ACCOUNT_CLONE, (_, input) => cloneAgentAccount(input));
+  handle(IPC.ACCOUNT_SIGN_IN, () => signInAccount());
+  handle(IPC.ACCOUNT_SIGN_IN_CANCEL, () => cancelSignIn());
+  handle(IPC.ACCOUNT_REAUTH, (_, accountId: string) => reauthAccount(accountId));
+  handle(IPC.ACCOUNT_SIGN_IN_FINISH, (_, input) => finishSignIn(input));
+  handle(IPC.ACCOUNT_SIGN_IN_DISCARD, (_, configDir: string) => discardSignIn(configDir));
+  handle(IPC.WORK_START, async (_, input) => {
+    const session = await startWork(input);
+    publishSession(session.id);
+    return session;
+  });
+  handle(IPC.GIT_DETECT, () => detectGit());
+  handle(IPC.GIT_CLONE, (event, url: string, parentDir: string) =>
     cloneRepository(url, parentDir, (progress) => {
       if (!event.sender.isDestroyed()) event.sender.send(IPC.GIT_CLONE_PROGRESS, progress);
     }),
   );
-  ipcMain.handle(IPC.GH_DETECT, () => detectGh());
-  ipcMain.handle(IPC.GH_LIST_OWNERS, () => listGithubOwners());
-  ipcMain.handle(IPC.GH_LIST_REPOS, (_, owner: string) => listGithubRepos(owner));
-  ipcMain.handle(IPC.GH_CLONE, (event, nameWithOwner: string, parentDir: string) =>
+  handle(IPC.GH_DETECT, () => detectGh());
+  handle(IPC.GH_LIST_OWNERS, () => listGithubOwners());
+  handle(IPC.GH_LIST_REPOS, (_, owner: string) => listGithubRepos(owner));
+  handle(IPC.GH_CLONE, (event, nameWithOwner: string, parentDir: string) =>
     cloneGithubRepo(nameWithOwner, parentDir, (progress) => {
       if (!event.sender.isDestroyed()) {
         event.sender.send(IPC.GIT_CLONE_PROGRESS, { ...progress, repo: nameWithOwner });
       }
     }),
   );
-  ipcMain.handle(IPC.GIT_DETECT_BASE_BRANCH, (_, repoPath) => detectBaseBranch(repoPath));
-  ipcMain.handle(IPC.GIT_IS_REPO, (_, repoPath) => isGitRepo(repoPath));
-  ipcMain.handle(IPC.GIT_LIST_BRANCHES, (_, repoPath) => listBranches(repoPath));
-  ipcMain.handle(IPC.WORKTREE_LIST_FILES, (_, worktreePath: string) =>
-    listWorktreeFiles(worktreePath),
+  handle(IPC.GIT_DETECT_BASE_BRANCH, (_, repoPath) => detectBaseBranch(repoPath));
+  handle(IPC.GIT_IS_REPO, (_, repoPath) => isGitRepo(repoPath));
+  handle(IPC.GIT_LIST_BRANCHES, (_, repoPath) => listBranches(repoPath));
+  handle(IPC.WORKTREE_LIST_FILES, (_, worktreePath: string) => listWorktreeFiles(worktreePath));
+  handle(IPC.GIT_WORKTREE_DIFF, (_, worktreePath: string, options: WorktreeDiffOptions = {}) =>
+    getWorktreeDiff(worktreePath, options),
   );
-  ipcMain.handle(
-    IPC.GIT_WORKTREE_DIFF,
-    (_, worktreePath: string, options: WorktreeDiffOptions = {}) =>
-      getWorktreeDiff(worktreePath, options),
-  );
-  ipcMain.handle(IPC.GIT_WORKTREE_FILE_VERSIONS, (_, input: WorktreeFileVersionsInput) =>
+  handle(IPC.GIT_WORKTREE_FILE_VERSIONS, (_, input: WorktreeFileVersionsInput) =>
     readWorktreeFileVersions(input),
   );
-  ipcMain.handle(IPC.GIT_DISCARD_FILE, (_, worktreePath: string, path: string, prevPath?: string) =>
+  handle(IPC.GIT_DISCARD_FILE, (_, worktreePath: string, path: string, prevPath?: string) =>
     discardWorktreeFileChanges(worktreePath, path, prevPath),
   );
 
-  ipcMain.handle(IPC.GIT_WATCH_START, (event, worktreePath: string) => {
+  handle(IPC.GIT_WATCH_START, (event, worktreePath: string) => {
     const key = `${event.sender.id}:${worktreePath}`;
     const existing = worktreeWatchers.get(key);
     if (existing) {
@@ -546,42 +564,36 @@ export function registerIPCHandlers(): void {
     event.sender.once("destroyed", () => stopWorktreeWatchersFor(event.sender.id));
   });
 
-  ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) => {
+  handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) => {
     seeRun(sessionId, "answered");
     sendToAgent(sessionId, content);
   });
-  ipcMain.handle(IPC.AGENT_SWITCH_ACCOUNT, (_, sessionId: string, accountId: string) =>
+  handle(IPC.AGENT_SWITCH_ACCOUNT, (_, sessionId: string, accountId: string) =>
     switchAgentAccount(sessionId, accountId),
   );
-  ipcMain.handle(IPC.AGENT_INTERRUPT, (_, sessionId: string, reason: "interrupt" | "stop") =>
+  handle(IPC.AGENT_INTERRUPT, (_, sessionId: string, reason: "interrupt" | "stop") =>
     interruptAgent(sessionId, reason === "interrupt" ? "interrupt" : "stop"),
   );
-  ipcMain.handle(IPC.AGENT_STATES, () => agentStates());
-  ipcMain.handle(IPC.AGENT_BACKGROUND_ALL, () => backgroundCommands());
-  ipcMain.handle(IPC.AGENT_TASKS_ALL, () => agentTasks());
-  ipcMain.handle(IPC.CLAUDE_SESSIONS, (_, projectId: string) => listClaudeSessions(projectId));
-  ipcMain.handle(IPC.AGENT_STOP_TASK, (_, sessionId: string, taskId: string) =>
+  handle(IPC.AGENT_STATES, () => agentStates());
+  handle(IPC.AGENT_BACKGROUND_ALL, () => backgroundCommands());
+  handle(IPC.AGENT_TASKS_ALL, () => agentTasks());
+  handle(IPC.CLAUDE_SESSIONS, (_, projectId: string) => listClaudeSessions(projectId));
+  handle(IPC.AGENT_STOP_TASK, (_, sessionId: string, taskId: string) =>
     stopAgentTask(sessionId, taskId),
   );
-  ipcMain.handle(IPC.AGENT_WARM, (_, sessionId: string) => warmAgent(sessionId));
-  ipcMain.handle(IPC.AGENT_MCP_STATUS, (_, sessionId: string) => mcpStatus(sessionId));
-  ipcMain.handle(IPC.AGENT_MCP_TOGGLE, (_, sessionId: string, name: string, enabled: boolean) =>
+  handle(IPC.AGENT_WARM, (_, sessionId: string) => warmAgent(sessionId));
+  handle(IPC.AGENT_MCP_STATUS, (_, sessionId: string) => mcpStatus(sessionId));
+  handle(IPC.AGENT_MCP_TOGGLE, (_, sessionId: string, name: string, enabled: boolean) =>
     mcpToggle(sessionId, name, enabled),
   );
-  ipcMain.handle(IPC.AGENT_MCP_RECONNECT, (_, sessionId: string, name: string) =>
+  handle(IPC.AGENT_MCP_RECONNECT, (_, sessionId: string, name: string) =>
     mcpReconnect(sessionId, name),
   );
-  ipcMain.handle(IPC.AGENT_MCP_SIGN_IN, (_, sessionId: string, name: string) =>
-    mcpSignIn(sessionId, name),
-  );
-  ipcMain.handle(IPC.AGENT_CONTEXT, (_, sessionId: string) => agentContext(sessionId));
-  ipcMain.handle(IPC.AGENT_CONTEXT_LAST, (_, sessionId: string) => lastAgentContext(sessionId));
-  ipcMain.handle(IPC.AGENT_MCP_REMOVE, (_, sessionId: string, name: string) =>
-    mcpRemove(sessionId, name),
-  );
-  ipcMain.handle(IPC.AGENT_MCP_ADD, (_, sessionId: string, input: McpAddInput) =>
-    mcpAdd(sessionId, input),
-  );
+  handle(IPC.AGENT_MCP_SIGN_IN, (_, sessionId: string, name: string) => mcpSignIn(sessionId, name));
+  handle(IPC.AGENT_CONTEXT, (_, sessionId: string) => agentContext(sessionId));
+  handle(IPC.AGENT_CONTEXT_LAST, (_, sessionId: string) => lastAgentContext(sessionId));
+  handle(IPC.AGENT_MCP_REMOVE, (_, sessionId: string, name: string) => mcpRemove(sessionId, name));
+  handle(IPC.AGENT_MCP_ADD, (_, sessionId: string, input: McpAddInput) => mcpAdd(sessionId, input));
   ipcMain.handle(IPC.DIALOG_PICK_FILES, async (event) => {
     const win = BrowserWindow.fromWebContents(event.sender);
     if (!win) return [];
@@ -590,24 +602,27 @@ export function registerIPCHandlers(): void {
     });
     return result.canceled ? [] : result.filePaths;
   });
-  ipcMain.handle(IPC.AGENT_COMMANDS_GET, (_, sessionId: string) => agentCommands(sessionId));
-  ipcMain.handle(IPC.AGENT_MODELS_GET, () => savedAgentModels());
-  ipcMain.handle(IPC.GIT_UNCOMMITTED, (_, worktreePath: string) => countUncommitted(worktreePath));
-  ipcMain.handle(IPC.AGENT_SETTINGS_GET, (_, sessionId: string) => readAgentSettings(sessionId));
-  ipcMain.handle(IPC.AGENT_CONFIGURE, (_, sessionId: string, settings: AgentSettings) =>
+  handle(IPC.AGENT_COMMANDS_GET, (_, sessionId: string) => agentCommands(sessionId));
+  handle(IPC.AGENT_MODELS_GET, () => savedAgentModels());
+  handle(IPC.GIT_UNCOMMITTED, (_, worktreePath: string) => countUncommitted(worktreePath));
+  handle(IPC.GIT_UNPUSHED, (_, sessionId: string) => unpushedCount(sessionId));
+  handle(IPC.GIT_PUSH, (_, sessionId: string) => pushTask(sessionId));
+  handle(IPC.GIT_CREATE_PR, (_, sessionId: string) => createPullRequest(sessionId));
+  handle(IPC.AGENT_SETTINGS_GET, (_, sessionId: string) => readAgentSettings(sessionId));
+  handle(IPC.AGENT_CONFIGURE, (_, sessionId: string, settings: AgentSettings) =>
     configureAgent(sessionId, settings),
   );
-  ipcMain.handle(IPC.PERMISSION_PENDING, () => pendingPermissions());
-  ipcMain.handle(IPC.PERMISSION_ANSWER, (_, id: string, answer: PermissionAnswer) =>
+  handle(IPC.PERMISSION_PENDING, () => pendingPermissions());
+  handle(IPC.PERMISSION_ANSWER, (_, id: string, answer: PermissionAnswer) =>
     answerPermission(id, answer),
   );
-  ipcMain.handle(IPC.TRANSCRIPT_READ, (_, terminalId: string, cursor: TranscriptCursor | null) =>
+  handle(IPC.TRANSCRIPT_READ, (_, terminalId: string, cursor: TranscriptCursor | null) =>
     readTranscript(terminalId, cursor),
   );
-  ipcMain.handle(IPC.SUBAGENT_TRANSCRIPT, (_, terminalId: string, toolUseId: string) =>
+  handle(IPC.SUBAGENT_TRANSCRIPT, (_, terminalId: string, toolUseId: string) =>
     readSubagentTranscript(terminalId, toolUseId),
   );
-  ipcMain.handle(IPC.TRANSCRIPT_WATCH_START, (event, terminalId: string) => {
+  handle(IPC.TRANSCRIPT_WATCH_START, (event, terminalId: string) => {
     const key = `${event.sender.id}:${terminalId}`;
     const existing = transcriptWatchers.get(key);
     if (existing) {
@@ -621,7 +636,7 @@ export function registerIPCHandlers(): void {
     transcriptWatchers.set(key, { stop, count: 1 });
     event.sender.once("destroyed", () => stopTranscriptWatchersFor(event.sender.id));
   });
-  ipcMain.handle(IPC.TRANSCRIPT_WATCH_STOP, (event, terminalId: string) => {
+  handle(IPC.TRANSCRIPT_WATCH_STOP, (event, terminalId: string) => {
     const key = `${event.sender.id}:${terminalId}`;
     const entry = transcriptWatchers.get(key);
     if (!entry) return;
@@ -631,7 +646,7 @@ export function registerIPCHandlers(): void {
     transcriptWatchers.delete(key);
   });
 
-  ipcMain.handle(IPC.GIT_WATCH_STOP, (event, worktreePath: string) => {
+  handle(IPC.GIT_WATCH_STOP, (event, worktreePath: string) => {
     const key = `${event.sender.id}:${worktreePath}`;
     const entry = worktreeWatchers.get(key);
     if (!entry) return;
@@ -679,7 +694,7 @@ export function registerIPCHandlers(): void {
     return result.filePaths[0];
   });
 
-  ipcMain.handle(IPC.IDE_OPEN_VSCODE, (_, path: string): boolean => {
+  handle(IPC.IDE_OPEN_VSCODE, (_, path: string): boolean => {
     if (!path) return false;
     const child = spawn("code", [path], { detached: true, stdio: "ignore" });
     child.on("error", () => {});
@@ -687,19 +702,19 @@ export function registerIPCHandlers(): void {
     return true;
   });
 
-  ipcMain.handle(IPC.SPEECH_AVAILABLE, () => speechAvailable());
-  ipcMain.handle(IPC.SPEECH_LIST_DEVICES, () => listSpeechDevices());
-  ipcMain.handle(IPC.SPEECH_LIST_LOCALES, () => listSpeechLocales());
-  ipcMain.handle(IPC.SPEECH_REQUEST_AUTH, () => requestSpeechAuth());
-  ipcMain.handle(
+  handle(IPC.SPEECH_AVAILABLE, () => speechAvailable());
+  handle(IPC.SPEECH_LIST_DEVICES, () => listSpeechDevices());
+  handle(IPC.SPEECH_LIST_LOCALES, () => listSpeechLocales());
+  handle(IPC.SPEECH_REQUEST_AUTH, () => requestSpeechAuth());
+  handle(
     IPC.SPEECH_START,
     (_, opts: { locale?: string; deviceId?: number; onDevice?: boolean; continuous?: boolean }) =>
       startSpeech(opts),
   );
-  ipcMain.handle(IPC.SPEECH_STOP, () => stopSpeech());
-  ipcMain.handle(IPC.SPEECH_CANCEL, () => cancelSpeech());
+  handle(IPC.SPEECH_STOP, () => stopSpeech());
+  handle(IPC.SPEECH_CANCEL, () => cancelSpeech());
 
-  ipcMain.handle(IPC.EXTERNAL_OPEN_URL, (_, url: string): boolean => {
+  handle(IPC.EXTERNAL_OPEN_URL, (_, url: string): boolean => {
     if (!url) return false;
     try {
       const parsed = new URL(url);
@@ -711,42 +726,37 @@ export function registerIPCHandlers(): void {
     }
   });
 
-  ipcMain.handle(
-    IPC.SAVE_WORKSPACE_ICON,
-    (_, workspaceId: string, dataUrl: string): string | null => {
-      const match = dataUrl.match(/^data:image\/([^;]+);base64,(.+)$/);
-      if (!match) return null;
+  handle(IPC.SAVE_WORKSPACE_ICON, (_, workspaceId: string, dataUrl: string): string | null => {
+    const match = dataUrl.match(/^data:image\/([^;]+);base64,(.+)$/);
+    if (!match) return null;
 
-      const mimeType = match[1];
-      const ext = mimeType === "svg+xml" ? "svg" : mimeType;
-      const buffer = Buffer.from(match[2], "base64");
+    const mimeType = match[1];
+    const ext = mimeType === "svg+xml" ? "svg" : mimeType;
+    const buffer = Buffer.from(match[2], "base64");
 
-      const dir = join(getNexDir(), "workspace-icons");
-      mkdirSync(dir, { recursive: true });
-      for (const old of readdirSync(dir)) {
-        if (old.startsWith(`${workspaceId}`)) rmSync(join(dir, old), { force: true });
-      }
+    const dir = join(getNexDir(), "workspace-icons");
+    mkdirSync(dir, { recursive: true });
+    for (const old of readdirSync(dir)) {
+      if (old.startsWith(`${workspaceId}`)) rmSync(join(dir, old), { force: true });
+    }
 
-      // A new name per save, so the renderer never shows the cached previous image.
-      const filePath = join(dir, `${workspaceId}-${Date.now()}.${ext}`);
-      writeFileSync(filePath, buffer);
+    // A new name per save, so the renderer never shows the cached previous image.
+    const filePath = join(dir, `${workspaceId}-${Date.now()}.${ext}`);
+    writeFileSync(filePath, buffer);
 
-      return filePath;
-    },
-  );
+    return filePath;
+  });
 
-  ipcMain.handle(IPC.USAGE_GET_SUMMARY, () => getUsageSummary());
+  handle(IPC.USAGE_GET_SUMMARY, () => getUsageSummary());
 
-  ipcMain.handle(IPC.USAGE_GET_STATS, (_, granularity: UsageGranularity) =>
-    getUsageStats(granularity),
-  );
+  handle(IPC.USAGE_GET_STATS, (_, granularity: UsageGranularity) => getUsageStats(granularity));
 
-  ipcMain.handle(IPC.USAGE_REFRESH, () => {
+  handle(IPC.USAGE_REFRESH, () => {
     scanAllTranscripts();
     invalidateLimitsCache();
   });
 
-  ipcMain.handle(IPC.USAGE_WATCH_START, (event) => {
+  handle(IPC.USAGE_WATCH_START, (event) => {
     const senderId = event.sender.id;
     if (usageWatchers.has(senderId)) return;
 
@@ -758,52 +768,43 @@ export function registerIPCHandlers(): void {
     event.sender.once("destroyed", () => stopUsageWatcherFor(senderId));
   });
 
-  ipcMain.handle(IPC.USAGE_WATCH_STOP, (event) => stopUsageWatcherFor(event.sender.id));
+  handle(IPC.USAGE_WATCH_STOP, (event) => stopUsageWatcherFor(event.sender.id));
 
-  ipcMain.handle(IPC.ENV_STATUS, () => getEnvironmentStatus());
-  ipcMain.handle(IPC.ENV_SETUP, () => setupEnvironments());
-  ipcMain.handle(IPC.ENV_RESTART, () => restartEnvironments());
-  ipcMain.handle(IPC.ENV_REPAIR_ADDRESSES, () => repairAddresses());
-  ipcMain.handle(IPC.ENV_UNINSTALL, () => uninstallEnvironments());
-  ipcMain.handle(IPC.ENV_SHOW_LOG, async () => !(await shell.openPath(environmentLogPath())));
-  ipcMain.handle(IPC.ENV_DETECT, (_, path: string) => detectEnvironment(path));
-  ipcMain.handle(IPC.ENV_DETECT_PROJECT, async (_, projectId: string) => {
+  handle(IPC.ENV_STATUS, () => getEnvironmentStatus());
+  handle(IPC.ENV_SETUP, () => setupEnvironments());
+  handle(IPC.ENV_RESTART, () => restartEnvironments());
+  handle(IPC.ENV_REPAIR_ADDRESSES, () => repairAddresses());
+  handle(IPC.ENV_UNINSTALL, () => uninstallEnvironments());
+  handle(IPC.ENV_SHOW_LOG, async () => !(await shell.openPath(environmentLogPath())));
+  handle(IPC.ENV_DETECT, (_, path: string) => detectEnvironment(path));
+  handle(IPC.ENV_DETECT_PROJECT, async (_, projectId: string) => {
     const project = projectRepo.getById(projectId);
     return project ? detectEnvironment(project.path) : null;
   });
-  ipcMain.handle(
+  handle(
     IPC.ENV_PROJECT_GET,
     (_, projectId: string) => projectRepo.getById(projectId)?.environment ?? null,
   );
-  ipcMain.handle(IPC.ENV_PROJECT_SAVE, (_, projectId: string, environment: ProjectEnvironment) =>
+  handle(IPC.ENV_PROJECT_SAVE, (_, projectId: string, environment: ProjectEnvironment) =>
     projectRepo.update(projectId, { environment }),
   );
-  ipcMain.handle(IPC.ENV_CHECK, (_, input: EnvCheckInput) => checkProjectEnvironment(input));
-  ipcMain.handle(IPC.ENV_CHECK_STATE, (_, projectPath: string) => environmentCheck(projectPath));
-  ipcMain.handle(IPC.ENV_CHECK_STOP, (_, projectPath: string) => stopProjectCheck(projectPath));
-  ipcMain.handle(IPC.ENV_TASK_GET_ALL, () => taskEnvironments());
-  ipcMain.handle(IPC.ENV_TASK_START, (_, sessionId: string) => startTaskEnvironment(sessionId));
-  ipcMain.handle(IPC.ENV_TASK_PAUSE, (_, sessionId: string) => pauseTaskEnvironment(sessionId));
-  ipcMain.handle(IPC.ENV_TASK_RESTART, (_, sessionId: string, service?: string) =>
+  handle(IPC.ENV_CHECK, (_, input: EnvCheckInput) => checkProjectEnvironment(input));
+  handle(IPC.ENV_CHECK_STATE, (_, projectPath: string) => environmentCheck(projectPath));
+  handle(IPC.ENV_CHECK_STOP, (_, projectPath: string) => stopProjectCheck(projectPath));
+  handle(IPC.ENV_TASK_GET_ALL, () => taskEnvironments());
+  handle(IPC.ENV_TASK_START, (_, sessionId: string) => startTaskEnvironment(sessionId));
+  handle(IPC.ENV_TASK_PAUSE, (_, sessionId: string) => pauseTaskEnvironment(sessionId));
+  handle(IPC.ENV_TASK_RESTART, (_, sessionId: string, service?: string) =>
     restartTaskEnvironment(sessionId, service),
   );
-  ipcMain.handle(IPC.ENV_TASK_PROBLEM, (_, sessionId: string) => taskEnvironmentProblem(sessionId));
-  ipcMain.handle(IPC.ENV_TASK_FAILURE_LOG, (_, sessionId: string) =>
-    taskEnvironmentFailureLog(sessionId),
-  );
-  ipcMain.handle(IPC.ENV_TASK_VIEW, (_, sessionId: string | null) =>
-    viewTaskEnvironment(sessionId),
-  );
-  ipcMain.handle(IPC.ENV_TASK_LOGS, (_, sessionId: string, service?: string) =>
+  handle(IPC.ENV_TASK_PROBLEM, (_, sessionId: string) => taskEnvironmentProblem(sessionId));
+  handle(IPC.ENV_TASK_FAILURE_LOG, (_, sessionId: string) => taskEnvironmentFailureLog(sessionId));
+  handle(IPC.ENV_TASK_VIEW, (_, sessionId: string | null) => viewTaskEnvironment(sessionId));
+  handle(IPC.ENV_TASK_LOGS, (_, sessionId: string, service?: string) =>
     openTaskEnvironmentLogs(sessionId, service),
   );
-  ipcMain.handle(IPC.ENV_TASK_SIZE, (_, sessionId: string) => taskEnvironmentSize(sessionId));
-  ipcMain.handle(IPC.ENV_TASK_PAUSE_IDLE, () => pauseIdleTaskEnvironments().then(() => {}));
-  const broadcast = (channel: string, payload: unknown) => {
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(channel, payload);
-    }
-  };
+  handle(IPC.ENV_TASK_SIZE, (_, sessionId: string) => taskEnvironmentSize(sessionId));
+  handle(IPC.ENV_TASK_PAUSE_IDLE, () => pauseIdleTaskEnvironments().then(() => {}));
   onSetupProgress((state) => broadcast(IPC.ENV_SETUP_PROGRESS, state));
   onCheckProgress((state) => broadcast(IPC.ENV_CHECK_PROGRESS, state));
   onTaskEnvironment((state) => broadcast(IPC.ENV_TASK_PROGRESS, state));
@@ -814,12 +815,7 @@ export function registerIPCHandlers(): void {
   registerMemoryIPC();
   registerNexIPC();
   registerBackgroundIPC();
-}
-
-function sendToWindows(channel: string, payload?: unknown): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(channel, payload);
-  }
+  registerMobileIPC();
 }
 
 const sessionFileWatchers = new Map<string, { stop: () => void; count: number }>();
@@ -835,28 +831,28 @@ function stopSessionFileWatchersFor(senderId: number): void {
 }
 
 function registerChatIPC(): void {
-  ipcMain.handle(IPC.CHAT_START, (_, input: StartChatInput) => startChat(input));
-  ipcMain.handle(IPC.SESSION_GET_ARCHIVED, () => sessionRepo.getArchived());
-  ipcMain.handle(IPC.SESSION_SEE_RUN, (_, id: string) => seeRun(id, "opened"));
-  ipcMain.handle(IPC.SESSION_DELETE_CHAT, async (_, id: string) => {
+  handle(IPC.CHAT_START, (_, input: StartChatInput) => startChat(input));
+  handle(IPC.SESSION_GET_ARCHIVED, () => sessionRepo.getArchived());
+  handle(IPC.SESSION_SEE_RUN, (_, id: string) => seeRun(id, "opened"));
+  handle(IPC.SESSION_DELETE_CHAT, async (_, id: string) => {
     for (const terminal of terminalRepo.getBySession(id)) deleteAgentSessionFile(terminal);
     await deleteChat(id);
   });
-  ipcMain.handle(IPC.SESSION_RESTORE, (_, id: string) => {
+  handle(IPC.SESSION_RESTORE, (_, id: string) => {
     const session = sessionRepo.restore(id);
     publishSession(id);
     return session;
   });
-  ipcMain.handle(
+  handle(
     IPC.SESSION_REFINE_TITLE,
     (_, sessionId: string, message: string, options: { branch: boolean }) =>
       refineSessionTitle(sessionId, message, options),
   );
-  ipcMain.handle(IPC.SESSION_FILES, (_, sessionId: string) => listSessionFiles(sessionId));
-  ipcMain.handle(IPC.SESSION_FILE_READ, (_, sessionId: string, path: string) =>
+  handle(IPC.SESSION_FILES, (_, sessionId: string) => listSessionFiles(sessionId));
+  handle(IPC.SESSION_FILE_READ, (_, sessionId: string, path: string) =>
     readSessionFile(sessionId, path),
   );
-  ipcMain.handle(IPC.SESSION_FILES_WATCH_START, (event, sessionId: string) => {
+  handle(IPC.SESSION_FILES_WATCH_START, (event, sessionId: string) => {
     const key = `${event.sender.id}:${sessionId}`;
     const existing = sessionFileWatchers.get(key);
     if (existing) {
@@ -872,7 +868,7 @@ function registerChatIPC(): void {
     if (sessionFileSenders.has(sender.id)) return;
     sessionFileSenders.add(sender.id);
     const senderId = sender.id;
-    sender.on("did-start-navigation", (details) => {
+    sender.on?.("did-start-navigation", (details) => {
       if (details.isMainFrame && !details.isSameDocument) stopSessionFileWatchersFor(senderId);
     });
     sender.once("destroyed", () => {
@@ -880,7 +876,7 @@ function registerChatIPC(): void {
       sessionFileSenders.delete(senderId);
     });
   });
-  ipcMain.handle(IPC.SESSION_FILES_WATCH_STOP, (event, sessionId: string) => {
+  handle(IPC.SESSION_FILES_WATCH_STOP, (event, sessionId: string) => {
     const key = `${event.sender.id}:${sessionId}`;
     const entry = sessionFileWatchers.get(key);
     if (!entry) return;
@@ -892,77 +888,94 @@ function registerChatIPC(): void {
 }
 
 function registerSavedAgentIPC(): void {
-  const changed = () => sendToWindows(IPC.SAVED_AGENTS_CHANGED);
-  ipcMain.handle(IPC.SAVED_AGENT_GET_ALL, () => savedAgentRepo.getAll());
-  ipcMain.handle(IPC.SAVED_AGENT_CREATE, (_, input: CreateSavedAgentInput) => {
+  const changed = () => broadcast(IPC.SAVED_AGENTS_CHANGED);
+  handle(IPC.SAVED_AGENT_GET_ALL, () => savedAgentRepo.getAll());
+  handle(IPC.SAVED_AGENT_CREATE, (_, input: CreateSavedAgentInput) => {
     const agent = savedAgentRepo.create(input);
     changed();
     return agent;
   });
-  ipcMain.handle(IPC.SAVED_AGENT_UPDATE, (_, id: string, input: UpdateSavedAgentInput) => {
+  handle(IPC.SAVED_AGENT_UPDATE, (_, id: string, input: UpdateSavedAgentInput) => {
     const agent = savedAgentRepo.update(id, input);
     changed();
     refreshAllAgentSpawns();
     return agent;
   });
-  ipcMain.handle(IPC.SAVED_AGENT_DELETE, (_, id: string) => {
+  handle(IPC.SAVED_AGENT_DELETE, (_, id: string) => {
     savedAgentRepo.remove(id);
     changed();
     rescheduleAgent(id);
   });
-  ipcMain.handle(IPC.SAVED_AGENT_REORDER, (_, workspaceId: string, orderedIds: string[]) => {
+  handle(IPC.SAVED_AGENT_REORDER, (_, workspaceId: string, orderedIds: string[]) => {
     savedAgentRepo.reorder(workspaceId, orderedIds);
     changed();
   });
-  ipcMain.handle(IPC.SAVED_AGENT_RUN, (_, input: RunSavedAgentInput) => runSavedAgent(input));
-  ipcMain.handle(IPC.SAVED_AGENT_INTERVIEW, (_, workspaceId: string) =>
-    startAgentInterview(workspaceId),
-  );
-  ipcMain.handle(IPC.SAVED_AGENT_FROM_CHAT, (_, sessionId: string) =>
-    draftAgentFromChat(sessionId),
-  );
-  ipcMain.handle(IPC.SCHEDULE_GET_ALL, () => agentScheduleRepo.getAll());
-  ipcMain.handle(IPC.SCHEDULE_SAVE, (_, agentId: string, schedules: AgentScheduleInput[]) => {
+  handle(IPC.SAVED_AGENT_RUN, (_, input: RunSavedAgentInput) => runSavedAgent(input));
+  handle(IPC.SAVED_AGENT_INTERVIEW, (_, workspaceId: string) => startAgentInterview(workspaceId));
+  handle(IPC.SAVED_AGENT_FROM_CHAT, (_, sessionId: string) => draftAgentFromChat(sessionId));
+  handle(IPC.SCHEDULE_GET_ALL, () => agentScheduleRepo.getAll());
+  handle(IPC.SCHEDULE_SAVE, (_, agentId: string, schedules: AgentScheduleInput[]) => {
     const before = agentScheduleRepo.getByAgent(agentId);
     agentScheduleRepo.replaceForAgent(agentId, schedules);
     rescheduleAgent(agentId, before);
     return agentScheduleRepo.getByAgent(agentId);
   });
-  ipcMain.handle(IPC.SCHEDULE_RUN_NOW, (_, scheduleId: string) => runScheduleNow(scheduleId));
+  handle(IPC.SCHEDULE_RUN_NOW, (_, scheduleId: string) => runScheduleNow(scheduleId));
 }
 
 function registerMemoryIPC(): void {
-  ipcMain.handle(IPC.MEMORY_STATUS, () => memoryStatus());
-  ipcMain.handle(IPC.MEMORY_SETUP, () => setupMemory());
-  ipcMain.handle(IPC.MEMORY_SET_ENABLED, (_, enabled: boolean) => setMemoryEnabled(enabled));
-  ipcMain.handle(IPC.MEMORY_SET_OWN, (_, on: boolean) => setClaudeOwnMemory(on));
-  ipcMain.handle(IPC.MEMORY_PROJECT_SET, (_, projectId: string, on: boolean) =>
+  handle(IPC.MEMORY_STATUS, () => memoryStatus());
+  handle(IPC.MEMORY_SETUP, () => setupMemory());
+  handle(IPC.MEMORY_SET_ENABLED, (_, enabled: boolean) => setMemoryEnabled(enabled));
+  handle(IPC.MEMORY_SET_OWN, (_, on: boolean) => setClaudeOwnMemory(on));
+  handle(IPC.MEMORY_PROJECT_SET, (_, projectId: string, on: boolean) =>
     setProjectMemory(projectId, on),
   );
-  ipcMain.handle(IPC.MEMORY_WORKSPACE_SET, (_, workspaceId: string, on: boolean) =>
+  handle(IPC.MEMORY_WORKSPACE_SET, (_, workspaceId: string, on: boolean) =>
     setWorkspaceMemory(workspaceId, on),
   );
-  ipcMain.handle(IPC.MEMORY_SEARCH, (_, query: string, scope?: MemoryScope) =>
-    searchMemory(query, scope),
-  );
-  ipcMain.handle(IPC.MEMORY_GET, (_, ref: MemoryRef) => getMemory(ref));
-  ipcMain.handle(IPC.MEMORY_FORGET, (_, ref: MemoryRef) => forgetMemory(ref));
-  ipcMain.handle(IPC.MEMORY_OPEN_FOLDER, (_, name?: string) => openMemoryFolder(name));
-  ipcMain.handle(IPC.MEMORY_EVENTS, (_, sessionId: string) => memoryEvents(sessionId));
+  handle(IPC.MEMORY_SEARCH, (_, query: string, scope?: MemoryScope) => searchMemory(query, scope));
+  handle(IPC.MEMORY_GET, (_, ref: MemoryRef) => getMemory(ref));
+  handle(IPC.MEMORY_FORGET, (_, ref: MemoryRef) => forgetMemory(ref));
+  handle(IPC.MEMORY_OPEN_FOLDER, (_, name?: string) => openMemoryFolder(name));
+  handle(IPC.MEMORY_EVENTS, (_, sessionId: string) => memoryEvents(sessionId));
 }
 
 function registerNexIPC(): void {
-  ipcMain.handle(IPC.NEX_MCP_STATUS, () => nexMcpStatus());
+  handle(IPC.NEX_MCP_STATUS, () => nexMcpStatus());
   ipcMain.on(IPC.BROWSER_ATTACH, (_, sessionId: string, contentsId: number) =>
     attachPanel(sessionId, contentsId),
   );
   ipcMain.on(IPC.BROWSER_DETACH, (_, sessionId: string, contentsId: number) =>
     detachPanel(sessionId, contentsId),
   );
-  ipcMain.handle(IPC.BROWSER_SCREENSHOT, (_, sessionId: string) => savePanelScreenshot(sessionId));
-  ipcMain.handle(IPC.BROWSER_CLEAR_DATA, () => clearBrowsingData());
+  handle(IPC.BROWSER_SCREENSHOT, (_, sessionId: string) => savePanelScreenshot(sessionId));
+  handle(IPC.BROWSER_CLEAR_DATA, () => clearBrowsingData());
 }
 
 function registerBackgroundIPC(): void {
-  ipcMain.handle(IPC.APP_BACKGROUND_APPLY, () => applyBackgroundPreferences());
+  handle(IPC.APP_BACKGROUND_APPLY, () => applyBackgroundPreferences());
+}
+
+const pairingSenders = new Set<number>();
+
+function registerMobileIPC(): void {
+  onMobileChanged(() => broadcast(IPC.MOBILE_CHANGED));
+  ipcMain.handle(IPC.MOBILE_STATUS, () => mobileStatus());
+  ipcMain.handle(IPC.MOBILE_PAIRING_OPEN, (event) => {
+    const { sender } = event;
+    if (!pairingSenders.has(sender.id)) {
+      pairingSenders.add(sender.id);
+      sender.once("destroyed", () => {
+        pairingSenders.delete(sender.id);
+        void closePairing();
+      });
+      sender.on("did-start-navigation", (details) => {
+        if (details.isMainFrame && !details.isSameDocument) void closePairing();
+      });
+    }
+    return openPairing();
+  });
+  ipcMain.handle(IPC.MOBILE_PAIRING_CLOSE, () => closePairing());
+  ipcMain.handle(IPC.MOBILE_DEVICE_REMOVE, (_, id: string) => disconnectDevice(id));
 }

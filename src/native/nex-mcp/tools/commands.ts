@@ -1,7 +1,11 @@
 import { setTimeout as wait } from "timers/promises";
-import * as terminalRepo from "@native/db/repositories/terminal.repo";
 import type { QuickCommand, Terminal } from "@native/db/types";
-import { createTerminalForSession } from "@native/agents/agent-terminal";
+import {
+  closeShell,
+  findShell,
+  sessionShells as shells,
+  startShell,
+} from "@native/agents/quick-commands";
 import { publishSession } from "@native/chats/session-events";
 import { countArg, sameName, stringArg } from "@native/nex-mcp/args";
 import type { NexTool, NexToolContext, NexToolResult } from "@native/nex-mcp/registry";
@@ -11,14 +15,7 @@ import {
   terminalLines,
   type CommandEntry,
 } from "@native/nex-mcp/tool-text";
-import {
-  getSnapshot,
-  getTerminalRuntimes,
-  isAlive,
-  killTerminal,
-  spawnTerminal,
-  unmarkTerminalFresh,
-} from "@native/pty/manager";
+import { getSnapshot, getTerminalRuntimes, isAlive } from "@native/pty/manager";
 
 const OUTPUT_LINES = 80;
 const OUTPUT_LINES_MAX = 400;
@@ -30,14 +27,8 @@ const notChat = ({ session }: NexToolContext) => session.kind !== "chat";
 const quickCommands = ({ codeProject }: NexToolContext): QuickCommand[] =>
   codeProject?.quickCommands ?? [];
 
-const shells = (sessionId: string): Terminal[] =>
-  terminalRepo.getBySession(sessionId).filter((terminal) => terminal.type === "shell");
-
 const findCommand = (context: NexToolContext, name: string) =>
   quickCommands(context).find((command) => sameName(command.name, name)) ?? null;
-
-const findShell = (sessionId: string, name: string) =>
-  shells(sessionId).find((terminal) => sameName(terminal.name, name)) ?? null;
 
 const commandNames = (context: NexToolContext) =>
   quickCommands(context)
@@ -52,33 +43,6 @@ const noCommand = (context: NexToolContext, name: string): NexToolResult => ({
 function outputOf(terminal: Terminal, tail: number): string {
   const lines = terminalLines(getSnapshot(terminal.id)?.data ?? "");
   return lines.length > 0 ? tailText(lines, tail) : "";
-}
-
-function closeShell(terminal: Terminal) {
-  killTerminal(terminal.id);
-  unmarkTerminalFresh(terminal.id);
-  terminalRepo.remove(terminal.id);
-}
-
-function startShell(context: NexToolContext, command: QuickCommand): Terminal {
-  const ended = findShell(context.sessionId, command.name);
-  if (ended) closeShell(ended);
-  const terminal = createTerminalForSession({
-    sessionId: context.sessionId,
-    type: "shell",
-    name: command.name,
-    runCommand: command.command,
-  });
-  spawnTerminal({
-    id: terminal.id,
-    type: "shell",
-    command: null,
-    args: [],
-    cwd: context.session.worktreePath,
-    env: terminal.env,
-    runCommand: command.command,
-  });
-  return terminal;
 }
 
 const listCommands: NexTool = {
@@ -134,7 +98,7 @@ const runCommand: NexTool = {
     if (running && isAlive(running.id)) {
       return { text: `${command.name} is already running. Read it with command_output.` };
     }
-    const terminal = startShell(context, command);
+    const terminal = startShell(context.session, command);
     publishSession(context.sessionId);
     await wait(FIRST_OUTPUT_MS);
     const output = outputOf(terminal, FIRST_OUTPUT_LINES);

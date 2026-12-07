@@ -18,12 +18,21 @@ import { StatusPill } from "@/components/atoms/status-pill";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { Menu, MenuItem, MenuSeparator } from "@/components/primitives/menu";
 import type { OpenWithAction, TaskStatus } from "@/components/task/task-header";
+import { cn } from "@/lib/utils";
 
 const PILL = {
   working: { tone: "green", label: "Working" },
   waiting: { tone: "orange", label: "Needs you" },
   idle: { tone: "neutral", label: "Idle" },
 } as const;
+
+export function TaskStatusPill({ status, className }: { status: TaskStatus; className?: string }) {
+  return (
+    <StatusPill tone={PILL[status].tone} className={cn("h-5 shrink-0 px-2", className)}>
+      {PILL[status].label}
+    </StatusPill>
+  );
+}
 
 export interface TaskViewActions {
   onBack: () => void;
@@ -86,9 +95,7 @@ export function TaskViewHeader({
               onSave={actions.onRename}
               className="-ml-1.5 h-5 min-w-0 flex-none rounded-[5px] text-md leading-5 font-medium"
             />
-            <StatusPill tone={PILL[status].tone} className="h-5 shrink-0 px-2">
-              {PILL[status].label}
-            </StatusPill>
+            <TaskStatusPill status={status} />
           </div>
           <span className="flex min-w-0 items-center gap-[5px] text-2xs whitespace-nowrap text-ink-4">
             {meta}
