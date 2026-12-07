@@ -70,8 +70,14 @@ export function TaskRow({
         {task.title}
       </span>
       {task.env === "starting" && <Orbit size="sm" />}
-      {task.env === "down" && (
-        <Globe width={12} height={12} strokeWidth={2} className="shrink-0 text-red" />
+      {(task.env === "running" || task.env === "down") && (
+        <Globe
+          width={12}
+          height={12}
+          strokeWidth={2}
+          aria-label={task.env === "running" ? "Environment running" : "Environment down"}
+          className={cn("shrink-0", task.env === "running" ? "text-green" : "text-red")}
+        />
       )}
       {trailing}
     </button>

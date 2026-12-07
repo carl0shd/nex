@@ -258,6 +258,7 @@ describe("sidebar and machine popover", () => {
   it("marks tasks that start or broke", () => {
     expect(sidebarEnv(env({ status: "starting" }))).toBe("starting");
     expect(sidebarEnv(env({ status: "failed" }))).toBe("down");
+    expect(sidebarEnv(env({ status: "running" }))).toBe("running");
     expect(sidebarEnv(env({ status: "paused" }))).toBeUndefined();
   });
 
