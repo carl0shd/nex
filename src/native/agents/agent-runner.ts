@@ -252,7 +252,7 @@ async function handleControl(sessionId: string, message: Record<string, unknown>
   }
   const input = (request.input as Record<string, unknown>) ?? {};
   const toolName = String(request.tool_name ?? "");
-  if (allowedByPlan(agents.get(sessionId)?.plan.allow ?? [], toolName)) {
+  if (allowedByPlan(agents.get(sessionId)?.plan.allow ?? [], toolName, input)) {
     write(sessionId, {
       type: "control_response",
       response: {

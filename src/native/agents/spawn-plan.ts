@@ -136,10 +136,41 @@ export function spawnArgs(plan: SpawnPlan, parts: SpawnArgParts): string[] {
 }
 
 const SERVER_WILDCARD = /^mcp__([A-Za-z0-9_-]+)__\*$/;
+const BASH_PREFIX = /^Bash\(([A-Za-z0-9_-]+) \*\)$/;
+const SHELL_CHAINING = /[;&|<>]/;
+const SUBSTITUTION = /`|\$\(/;
+const SINGLE_QUOTED = /'[^']*'/g;
+const DOUBLE_QUOTED = /"(?:\\.|[^"\\])*"/g;
+const QUOTED_HEREDOC = /^(.*?)\s*<<-?\s*'([A-Za-z_]+)'\s*$/;
 
-export function allowedByPlan(allow: readonly string[], toolName: string): boolean {
+function commandLine(command: string): string | null {
+  const [first = "", ...rest] = command.trim().split("\n");
+  if (rest.length === 0) return first;
+  const heredoc = QUOTED_HEREDOC.exec(first);
+  if (!heredoc) return null;
+  const end = rest.findIndex((line) => line.trim() === heredoc[2]);
+  return end === rest.length - 1 ? heredoc[1] : null;
+}
+
+function allowsCommand(program: string, command: unknown): boolean {
+  if (typeof command !== "string") return false;
+  const line = commandLine(command);
+  if (line === null || !line.startsWith(`${program} `)) return false;
+  const unquoted = line.replace(SINGLE_QUOTED, "''");
+  return (
+    !SUBSTITUTION.test(unquoted) && !SHELL_CHAINING.test(unquoted.replace(DOUBLE_QUOTED, '""'))
+  );
+}
+
+export function allowedByPlan(
+  allow: readonly string[],
+  toolName: string,
+  input: Record<string, unknown> = {},
+): boolean {
   return allow.some((rule) => {
     const server = SERVER_WILDCARD.exec(rule)?.[1];
-    return server !== undefined && toolName.startsWith(`mcp__${server}__`);
+    if (server !== undefined) return toolName.startsWith(`mcp__${server}__`);
+    const program = BASH_PREFIX.exec(rule)?.[1];
+    return program !== undefined && toolName === "Bash" && allowsCommand(program, input.command);
   });
 }

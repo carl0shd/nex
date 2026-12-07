@@ -164,6 +164,39 @@ describe("allowedByPlan", () => {
     expect(allowedByPlan(["mcp__nex__*"], "mcp__nex__show")).toBe(true);
     expect(allowedByPlan(["mcp__nex__*"], "mcp__nexus__show")).toBe(false);
     expect(allowedByPlan(["Bash(kioku *)"], "Bash")).toBe(false);
+    expect(
+      allowedByPlan(["Bash(kioku *)"], "Bash", { command: 'kioku namespace add x --summary "y"' }),
+    ).toBe(true);
+    expect(
+      allowedByPlan(["Bash(kioku *)"], "Bash", {
+        command: "kioku page save --title \"a; b\" <<'EOF'\n## Rule\n\nrm -rf && done\nEOF",
+      }),
+    ).toBe(true);
+    expect(
+      allowedByPlan(["Bash(kioku *)"], "Bash", { command: "kioku page list && rm -rf x" }),
+    ).toBe(false);
+    expect(
+      allowedByPlan(["Bash(kioku *)"], "Bash", {
+        command: "kioku page save <<'EOF'\nx\nEOF\nrm -rf x",
+      }),
+    ).toBe(false);
+    expect(allowedByPlan(["Bash(kioku *)"], "Bash", { command: "kiokux page list" })).toBe(false);
+    expect(
+      allowedByPlan(["Bash(kioku *)"], "Bash", {
+        command: 'kioku page save --title "$(rm -rf x)"',
+      }),
+    ).toBe(false);
+    expect(
+      allowedByPlan(["Bash(kioku *)"], "Bash", {
+        command: "kioku page save <<EOF\n$(rm -rf x)\nEOF",
+      }),
+    ).toBe(false);
+    expect(
+      allowedByPlan(["Bash(kioku *)"], "Bash", {
+        command: "kioku page save <<'EOF'\nx\nEOF\nrm -rf x\nEOF",
+      }),
+    ).toBe(false);
+    expect(allowedByPlan(["Bash(kioku *)"], "Read", { command: "kioku page list" })).toBe(false);
     expect(allowedByPlan(["mcp__nex__show"], "mcp__nex__show")).toBe(false);
   });
 });
