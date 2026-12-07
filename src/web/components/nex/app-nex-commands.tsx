@@ -46,7 +46,7 @@ function alert(sessionId: string, message: string) {
   const title = session.title || session.name;
   const { sound } = usePreferencesStore.getState().prefs;
   if (sound !== "None") void window.api.playSound(sound);
-  if (!document.hasFocus()) {
+  if (!window.api.isWindowFocused()) {
     const notification = new Notification(title, { body: message, silent: true });
     notification.onclick = () => {
       window.focus();
