@@ -20,6 +20,7 @@ import type {
   CreateSessionInput,
   UpdateSessionInput,
   StartWorkInput,
+  StartWorkStep,
   StartChatInput,
   SavedAgent,
   CreateSavedAgentInput,
@@ -142,6 +143,7 @@ interface NexAPI {
   discardSignIn: (configDir: string) => Promise<void>;
   onSignInUrl: (callback: (url: string) => void) => () => void;
   startWork: (input: StartWorkInput) => Promise<Session>;
+  onStartWorkStep: (callback: (step: StartWorkStep) => void) => () => void;
   detectGit: () => Promise<GitInfo>;
   cloneRepository: (url: string, parentDir: string) => Promise<CloneResult>;
   detectGh: () => Promise<GhInfo>;

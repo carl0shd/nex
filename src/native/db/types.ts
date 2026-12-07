@@ -284,6 +284,12 @@ export interface UpdateSessionInput {
   savedAgentId?: string | null;
 }
 
+export type StartWorkStep =
+  | { step: "fetch"; base: string }
+  | { step: "worktree"; branch: string }
+  | { step: "submodules" }
+  | { step: "files" };
+
 export interface StartWorkInput {
   projectId: string;
   name: string;

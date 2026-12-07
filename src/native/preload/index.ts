@@ -113,6 +113,8 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.ACCOUNT_SIGN_IN_URL, handler);
   },
   startWork: (input: unknown) => ipcRenderer.invoke("work:start", input),
+  onStartWorkStep: (callback: (step: unknown) => void) =>
+    subscribe(IPC.WORK_START_PROGRESS, callback),
   detectGit: () => ipcRenderer.invoke("git:detect"),
   cloneRepository: (url: string, parentDir: string) =>
     ipcRenderer.invoke("git:clone", url, parentDir),

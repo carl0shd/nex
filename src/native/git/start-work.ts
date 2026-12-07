@@ -1,6 +1,7 @@
 import { existsSync } from "fs";
 import { cp, mkdir, writeFile, symlink } from "fs/promises";
 import { join } from "path";
+import { BrowserWindow } from "electron";
 import * as projectRepo from "@native/db/repositories/project.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
 import { getNexDir } from "@native/paths";
@@ -18,7 +19,8 @@ import {
 import { copyEnvFiles } from "@native/git/env-files";
 import { setupSymlinks } from "@native/git/symlinks";
 import { createTerminalForSession } from "@native/agents/agent-terminal";
-import type { ProjectSetup, Session, StartWorkInput } from "@native/db/types";
+import type { ProjectSetup, Session, StartWorkInput, StartWorkStep } from "@native/db/types";
+import { IPC } from "@native/ipc/channels";
 import { spawnTerminal } from "@native/pty/manager";
 import { sendToAgent } from "@native/agents/agent-runner";
 import { adoptClaudeSession } from "@native/agents/claude-sessions";
@@ -93,6 +95,12 @@ async function linkIfMissing(target: string, link: string): Promise<void> {
   }
 }
 
+function reportStep(step: StartWorkStep): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC.WORK_START_PROGRESS, step);
+  }
+}
+
 export async function startWork(input: StartWorkInput): Promise<Session> {
   const project = projectRepo.getById(input.projectId);
   if (!project) throw new Error(`Project not found: ${input.projectId}`);
@@ -132,6 +140,7 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
     return session;
   }
 
+  reportStep({ step: "fetch", base: input.baseBranch?.trim() || project.baseBranch || "main" });
   const [detected] = await Promise.all([detectBaseBranch(project.path), fetchOrigin(project.path)]);
   const baseBranch = input.baseBranch?.trim() || project.baseBranch || detected;
   const upstream = `origin/${baseBranch}`;
@@ -140,7 +149,9 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
   const prefix = (project.branchPrefix || "").replace(/\/+$/, "");
   const branch = prefix ? `${prefix}/${input.name}` : input.name;
   const wtPath = join(project.path, ".worktrees", input.name);
+  reportStep({ step: "worktree", branch });
   await createWorktree(project.path, branch, wtPath, startPoint);
+  if (existsSync(join(wtPath, ".gitmodules"))) reportStep({ step: "submodules" });
   await initSubmodules(project.path, wtPath).catch((error: unknown) =>
     console.warn(`Submodules of ${wtPath} weren't checked out:`, error),
   );
@@ -167,6 +178,7 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
       envOff: input.environment === false,
     });
     if (input.agentSettings) saveAgentSettings(session.id, input.agentSettings);
+    if (project.setup || project.environment?.services.length) reportStep({ step: "files" });
     if (project.setup) await copySetupFiles(project.path, wtPath, project.setup);
     if (project.environment?.services.length) {
       await copyEnvFiles(project.path, wtPath, project.environment).catch((error: unknown) =>
