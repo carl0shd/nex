@@ -7,7 +7,7 @@ export type SidebarTask = {
   title: string;
   status: SidebarTaskStatus;
   openedAt: number;
-  env?: "starting" | "down";
+  env?: "starting" | "running" | "down";
   minimized?: boolean;
 };
 

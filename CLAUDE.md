@@ -313,7 +313,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   there are several workspaces, plus a clock for automatic runs ("late" when it ran late); idle rows
   past eight in a section hide behind "Show N more"; a row's context menu opens it in focus, minimizes
   it and closes it; workspaces and projects and all their actions live in the footer's
-  `ProjectsPopover`; task rows show a starting orbit or a red globe, workspace badges are an initial,
+  `ProjectsPopover`; task rows show a starting orbit, a green globe while the environment runs or a red one when it is down, workspace badges are an initial,
   an icon (`lib/workspace-icons.ts`) or an image, picked with `WorkspaceBadgePicker`; minimizing
   (`sessions.minimized`) takes a row off the Tasks strip and keeps it in the sidebar, opening it
   restores it; a hidden workspace (`workspaces.archived`) leaves the sidebar, Tasks, ⌘K and toasts

@@ -54,6 +54,7 @@ export interface SidebarSource {
 export function sidebarEnv(env: TaskEnvState | undefined): SidebarTask["env"] {
   if (env?.status === "starting") return "starting";
   if (env?.status === "down" || env?.status === "failed") return "down";
+  if (env?.status === "running") return "running";
   return undefined;
 }
 
