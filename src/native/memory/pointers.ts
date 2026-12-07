@@ -5,6 +5,7 @@ import type { SessionPlace } from "@native/chats/session-place";
 import * as projectRepo from "@native/db/repositories/project.repo";
 import * as workspaceRepo from "@native/db/repositories/workspace.repo";
 import type { Project } from "@native/db/types";
+import { envInstance } from "@native/environments/instance";
 import { plannedProjectName, projectMemoryName, workspaceMemoryName } from "@native/memory/brains";
 import {
   chatPointer,
@@ -27,6 +28,7 @@ function readText(path: string): string | null {
 }
 
 export function applyPointer(file: PointerFile): void {
+  if (!envInstance().ownsProjectFiles && !file.path.startsWith(chatsDir())) return;
   try {
     const action = pointerAction(file, readText(file.path));
     if (action === "write" && file.content !== null) {
