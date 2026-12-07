@@ -928,6 +928,7 @@ export function AgentConversation({
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
+  const lastTopRef = useRef(0);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
   const itemActions = actions;
   const search = useTextSearch(scrollerRef);
@@ -1033,10 +1034,15 @@ export function AgentConversation({
           const scroller = event.currentTarget;
           const atBottom =
             scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < STICK_THRESHOLD_PX;
-          stuckRef.current = atBottom;
+          // Content can grow between a programmatic scroll and its event; only scrolling up unsticks.
+          const scrolledUp = scroller.scrollTop < lastTopRef.current - 1;
+          lastTopRef.current = scroller.scrollTop;
+          if (atBottom) stuckRef.current = true;
+          else if (scrolledUp) stuckRef.current = false;
           setMoreAbove(scroller.scrollTop > 0);
-          if (atBottom && leftAt !== null) setLeftAt(null);
-          if (!atBottom && leftAt === null) setLeftAt(items.length);
+          if (stuckRef.current && leftAt !== null) setLeftAt(null);
+          if (!stuckRef.current && leftAt === null) setLeftAt(items.length);
+          if (stuckRef.current && !atBottom) scroller.scrollTop = scroller.scrollHeight;
         }}
         style={{ maskImage: edgeMask(moreAbove, leftAt !== null) }}
         className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[18px] pt-4 pb-2.5 select-text [cursor:default]"
