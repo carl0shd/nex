@@ -1,5 +1,15 @@
 # nex
 
+## 2.3.1
+
+### Patch Changes
+
+- 1ab0df7: We fixed an issue where opening a task or chat could stop short of the latest message and show "Back to latest".
+- dfb24fb: Claude no longer asks for your approval when it organizes its memory into new sections.
+- dfb24fb: Projects now keep their own memory by default, like workspaces; you can still turn it off for any project.
+- 491d6e6: Tasks in the sidebar now show a green globe while their environment is running.
+- dfb24fb: Starting a task now shows what it is doing, like getting the latest base branch or creating the worktree, instead of only "Starting…".
+
 ## 2.3.0
 
 ### Minor Changes
