@@ -163,3 +163,82 @@ export function taskInfoText(info: TaskInfo): string {
     .filter(Boolean)
     .join("\n");
 }
+
+export type NoteEdit = { text: string } | { error: string };
+
+export function editNote(notes: string, oldText: string, newText: string): NoteEdit {
+  if (!oldText) return { error: "Say which text to replace." };
+  const first = notes.indexOf(oldText);
+  if (first === -1) {
+    return { error: "That text isn't in the notes. Read them again with notes_read." };
+  }
+  if (notes.includes(oldText, first + oldText.length)) {
+    return { error: "That text appears more than once in the notes. Include more around it." };
+  }
+  return { text: notes.slice(0, first) + newText + notes.slice(first + oldText.length) };
+}
+
+const ESC_KEY = String.fromCharCode(27);
+
+export const SHELL_KEYS = {
+  enter: "\r",
+  tab: "\t",
+  escape: ESC_KEY,
+  up: `${ESC_KEY}[A`,
+  down: `${ESC_KEY}[B`,
+  "ctrl-c": String.fromCharCode(3),
+  "ctrl-d": String.fromCharCode(4),
+  "ctrl-z": String.fromCharCode(26),
+} as const;
+
+export type ShellKey = keyof typeof SHELL_KEYS;
+
+export const isShellKey = (value: string): value is ShellKey => Object.hasOwn(SHELL_KEYS, value);
+
+const STOP_KEYS: ReadonlySet<string> = new Set<ShellKey>(["ctrl-c", "ctrl-d", "ctrl-z", "escape"]);
+
+export function sendNeedsConsent(text: string, key: string, ownShell: boolean): boolean {
+  return Boolean(text) || !ownShell || !STOP_KEYS.has(key);
+}
+
+export type ShellAccess = { kind: "free" } | { kind: "ask" } | { kind: "refuse"; reason: string };
+
+const REFUSED_IN: Record<string, string> = {
+  plan: "This conversation is in plan mode, so nothing runs in a shell yet.",
+  dontask: "This conversation runs without asking, so shells that need the user's OK are off.",
+};
+
+export function shellAccess(needsConsent: boolean, mode: string, allowed: boolean): ShellAccess {
+  if (!needsConsent) return { kind: "free" };
+  const reason = REFUSED_IN[mode];
+  if (reason) return { kind: "refuse", reason };
+  return mode === "bypass" || allowed ? { kind: "free" } : { kind: "ask" };
+}
+
+export function freeShellName(base: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((name) => name.trim().toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  for (let suffix = 2; ; suffix++) {
+    const name = `${base} ${suffix}`;
+    if (!used.has(name.toLowerCase())) return name;
+  }
+}
+
+export interface ShellEntry {
+  name: string;
+  running: boolean;
+  port: number | null;
+  byClaude: boolean;
+}
+
+export function shellsText(entries: readonly ShellEntry[]): string {
+  if (entries.length === 0) return "There are no shells here yet. Open one with shell_open.";
+  return entries
+    .map((entry) => {
+      const state = entry.running
+        ? `running${entry.port ? ` on localhost:${entry.port}` : ""}`
+        : "not running";
+      return `- ${entry.name} · ${state} · opened by ${entry.byClaude ? "you" : "the user"}`;
+    })
+    .join("\n");
+}

@@ -630,9 +630,9 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   server to `--mcp-config`, `mcp__nex__*` to the allow rules and a short note. Tools register by group
   with `registerNexTools` (`registry.ts`), one file per group in `tools/` plus the `agents` group in
   `saved-agents/tools.ts`: `show`, `open_file`, `task_info`, `set_title`, `notes_read` /
-  `notes_write` / `notes_append`, `notify`, `handoff` (chats only), `env_status` / `env_control` /
-  `env_logs` and `commands` / `run_command` / `stop_command` / `command_output` (tasks only), and the
-  agent tools (see Saved agents). Tool lists are fixed per session kind when Claude connects. A tool that
+  `notes_write` / `notes_append` / `notes_edit`, `notify`, the shell tools (see below), `handoff`
+  (chats only), `env_status` / `env_control` / `env_logs`, `commands` / `run_command` /
+  `stop_command` and `changes` / `changes_diff` (tasks only), and the agent tools (see Saved agents). Tool lists are fixed per session kind when Claude connects. A tool that
   touches another session, creates one or changes the user's project asks first with
   `requestPermission` (a Nex permission card worded by `nexPermissionPrompt`), since the allow rule
   skips Claude's own prompt. Tools reach the renderer as `NEX_COMMAND`s (`nex-mcp/broadcast.ts`);
@@ -659,6 +659,17 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   (diff, in Changes), a chat any file of its folder (Files); the line is shown but not scrolled to.
   **`run_command`** spawns the quick command's terminal in main so it runs even off screen, and
   returns its first output.
+- **Shell tools** (`tools/shells.ts`, tasks and chats, shell terminals only, never the agent's):
+  `shells`, `shell_open(name?, command?)`, `shell_send(name, text?, submit?, key?, wait?)` (returns
+  the new output once it goes quiet), `shell_read(name, tail?)` and `shell_close(name)`. Running a
+  command, typing text, `enter` / `up` / `down` / `tab`, and any key or close in a shell the user
+  opened ask first with a permission card (`sendNeedsConsent`, `shellAccess` in `tool-text.ts`)
+  ("Always allow shells here" lasts for the conversation, in memory); bypass mode skips the card,
+  plan and don't-ask modes refuse, and text that credits Claude (`CREDIT_PATTERN`) is refused as the
+  Bash hook does. Which shells Claude opened is kept in memory, so after a restart they count as the user's.
+- **Changes tools** (`tools/changes.ts`, pure parts in `changes-text.ts`): `changes` lists files with
+  added and removed lines and `changes_diff(path?)` returns the patch (60k characters at most), both
+  from `getWorktreeDiff` like the Changes panel.
 - **Memory** (`native/memory/`, built on Kioku, verified with 0.7.5; never say Kioku, brain, page or tier
   in the UI: "memory", "memories", "Personal", the workspace or project name). Three layers: Personal
   (`<owner>/memory`, owner = the `gh` login, else the Mac user name), one per workspace (`team` tier,

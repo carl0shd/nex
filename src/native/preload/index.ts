@@ -30,6 +30,11 @@ ipcRenderer.on(IPC.USAGE_CHANGED, () => {
   for (const cb of usageSubscribers) cb();
 });
 
+let windowFocused = true;
+ipcRenderer.on(IPC.WINDOW_FOCUS, (_e, focused: boolean) => {
+  windowFocused = focused;
+});
+
 function subscribe<T>(channel: string, callback: (payload: T) => void): () => void {
   const handler = (_event: Electron.IpcRendererEvent, payload: T): void => callback(payload);
   ipcRenderer.on(channel, handler);
@@ -41,6 +46,7 @@ const api = {
   getOpenAtLogin: () => ipcRenderer.invoke(IPC.APP_GET_LOGIN_ITEM),
   setOpenAtLogin: (openAtLogin: boolean) => ipcRenderer.invoke(IPC.APP_SET_LOGIN_ITEM, openAtLogin),
   playSound: (name: string) => ipcRenderer.invoke(IPC.APP_PLAY_SOUND, name),
+  isWindowFocused: () => windowFocused,
   setDockBadge: (count: number) => ipcRenderer.invoke(IPC.APP_SET_BADGE, count),
   listShells: () => ipcRenderer.invoke(IPC.APP_LIST_SHELLS),
   installedApps: (names: string[]) => ipcRenderer.invoke(IPC.APP_INSTALLED, names),

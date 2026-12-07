@@ -47,6 +47,8 @@ export type NexToolGroup =
   | "handoff"
   | "env"
   | "commands"
+  | "shells"
+  | "changes"
   | "browser"
   | "agents";
 

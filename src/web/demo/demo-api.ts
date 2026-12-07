@@ -541,6 +541,7 @@ const overrides: Partial<NexAPI> = {
   browserScreenshot: async () => null,
   clearBrowsingData: async () => {},
   pathForFile: () => "",
+  isWindowFocused: () => true,
   setZoomFactor: () => {},
   ptyWrite: () => {},
   ptyResize: () => {},

@@ -6,7 +6,12 @@ export const NO_ATTRIBUTION_RULE =
 const CREDIT =
   'co-authored-by:[^\\\\"]*(claude|anthropic)|noreply@anthropic\\.com|generated with \\[?claude';
 
-export const BLOCK_CREDIT_HOOK = `grep -qiE '${CREDIT}' && { echo 'Nex blocks crediting Claude in git or GitHub. Remove the Co-Authored-By trailer and any Claude or AI attribution, then run it again.' >&2; exit 2; } || exit 0`;
+export const CREDIT_PATTERN = new RegExp(CREDIT, "i");
+
+export const BLOCK_CREDIT_MESSAGE =
+  "Nex blocks crediting Claude in git or GitHub. Remove the Co-Authored-By trailer and any Claude or AI attribution, then run it again.";
+
+export const BLOCK_CREDIT_HOOK = `grep -qiE '${CREDIT}' && { echo '${BLOCK_CREDIT_MESSAGE}' >&2; exit 2; } || exit 0`;
 
 export interface FlagSettingsOptions {
   ultracode: boolean;

@@ -16,7 +16,8 @@ export function remindAtReset(
     setTimeout(
       () => {
         timers.delete(task.id);
-        if (!document.hasFocus()) new Notification(`${task.title} can continue`, { silent: true });
+        if (!window.api.isWindowFocused())
+          new Notification(`${task.title} can continue`, { silent: true });
         notify({
           tone: "green",
           status: "Limit reset",

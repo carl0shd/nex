@@ -76,6 +76,7 @@ interface NexAPI {
   getOpenAtLogin: () => Promise<boolean>;
   setOpenAtLogin: (openAtLogin: boolean) => Promise<void>;
   playSound: (name: string) => Promise<void>;
+  isWindowFocused: () => boolean;
   setDockBadge: (count: number) => Promise<void>;
   listShells: () => Promise<string[]>;
   installedApps: (names: string[]) => Promise<string[]>;

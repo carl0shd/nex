@@ -16,11 +16,13 @@ import { MCP_PATH, createNexMcpServer, listenOnLoopback } from "@native/nex-mcp/
 import { dropToken, sessionForToken, tokenFor } from "@native/nex-mcp/tokens";
 import { closeAgentBrowser } from "@native/browser/agent-browser";
 import { browserTools } from "@native/nex-mcp/tools/browser";
+import { changeTools } from "@native/nex-mcp/tools/changes";
 import { commandTools } from "@native/nex-mcp/tools/commands";
 import { envTools } from "@native/nex-mcp/tools/env";
 import { handoffTools } from "@native/nex-mcp/tools/handoff";
 import { notesTools } from "@native/nex-mcp/tools/notes";
 import { notifyTools } from "@native/nex-mcp/tools/notify";
+import { forgetShells, shellTools } from "@native/nex-mcp/tools/shells";
 import { taskTools } from "@native/nex-mcp/tools/task";
 import { viewTools } from "@native/nex-mcp/tools/view";
 
@@ -101,11 +103,14 @@ export function initNexMcp(): void {
   registerNexTools("handoff", handoffTools);
   registerNexTools("env", envTools);
   registerNexTools("commands", commandTools);
+  registerNexTools("shells", shellTools);
+  registerNexTools("changes", changeTools);
   registerNexTools("browser", browserTools);
   onAgentStopped((sessionId, reason) => {
     if (reason !== "closed") return;
     dropToken(sessionId);
     closeAgentBrowser(sessionId);
+    forgetShells(sessionId);
   });
 
   startServer(START_TRIES);

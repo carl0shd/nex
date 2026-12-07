@@ -9,6 +9,7 @@ export const IPC = {
   APP_INSTALLED: "app:installed",
   REPOS_FIND: "repos:find",
   FULLSCREEN_CHANGE: "window:fullscreen-change",
+  WINDOW_FOCUS: "window:focus",
 
   WORKSPACE_GET_ALL: "workspace:get-all",
   WORKSPACE_GET_BY_ID: "workspace:get-by-id",

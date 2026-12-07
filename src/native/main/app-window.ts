@@ -65,6 +65,13 @@ export function createMainWindow(): BrowserWindow {
   mainWindow.on("show", notifyVisibility);
   mainWindow.on("hide", notifyVisibility);
 
+  const sendFocus = () => {
+    if (mainWindow) mainWindow.webContents.send(IPC.WINDOW_FOCUS, mainWindow.isFocused());
+  };
+  mainWindow.on("focus", sendFocus);
+  mainWindow.on("blur", sendFocus);
+  mainWindow.webContents.on("did-finish-load", sendFocus);
+
   mainWindow.on("enter-full-screen", () => {
     mainWindow?.webContents.send(IPC.FULLSCREEN_CHANGE, true);
   });

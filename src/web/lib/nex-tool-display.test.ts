@@ -140,6 +140,36 @@ describe("describeNexTool", () => {
     });
   });
 
+  it("describes the shell, changes and notes tools", () => {
+    expect(
+      describeNexTool(call("shell_open", { name: "tests", command: "pnpm test" }), ""),
+    ).toMatchObject({
+      verb: "Opened",
+      target: "tests",
+      aside: "running pnpm test",
+    });
+    expect(
+      describeNexTool(call("shell_send", { name: "Shell", text: "ls\nmore" }), ""),
+    ).toMatchObject({ verb: "Typed", target: "ls", aside: "in Shell" });
+    expect(describeNexTool(call("shell_send", { name: "Shell", key: "ctrl-c" }), "")).toMatchObject(
+      { verb: "Pressed", target: "ctrl-c" },
+    );
+    expect(describeNexTool(call("shell_read", { name: "dev" }), "")).toMatchObject({
+      verb: "Read the output of",
+      target: "dev",
+    });
+    expect(
+      describeNexTool(call("changes_diff", { path: "/repo/src/tax.ts" }), "/repo"),
+    ).toMatchObject({ verb: "Read the diff of", target: "src/tax.ts" });
+    expect(describeNexTool(call("changes", {}), "")).toMatchObject({
+      verb: "Listed the changes",
+      muted: true,
+    });
+    expect(
+      describeNexTool(call("notes_edit", { old_text: "- [ ] tax", new_text: "- [x] tax" }), ""),
+    ).toMatchObject({ verb: "Edited the notes", target: "- [x] tax" });
+  });
+
   it("leaves other tools alone", () => {
     expect(describeNexTool(call("brand_new_tool", {}), "")).toBeNull();
     expect(nexToolOf("mcp__github__create_issue")).toBeNull();
@@ -154,6 +184,25 @@ describe("nexPermissionPrompt", () => {
       title: "Claude wants to hand this chat off to a new task",
       subject: "Fix tax · shop",
       alwaysLabel: "Always allow",
+    });
+  });
+
+  it("shows what Claude wants to run or type in a shell", () => {
+    expect(
+      nexPermissionPrompt("mcp__nex__shell_open", { name: "tests", command: "pnpm test" }, ""),
+    ).toEqual({
+      title: "Claude wants to run a command in a new shell",
+      subject: "pnpm test",
+      alwaysLabel: "Always allow shells here",
+    });
+    expect(
+      nexPermissionPrompt("mcp__nex__shell_send", { name: "Shell", text: "git status" }, ""),
+    ).toMatchObject({ title: "Claude wants to type in Shell", subject: "git status" });
+    expect(
+      nexPermissionPrompt("mcp__nex__shell_send", { name: "Shell", key: "ctrl-c" }, ""),
+    ).toMatchObject({ title: "Claude wants to press ctrl-c in Shell" });
+    expect(nexPermissionPrompt("mcp__nex__shell_close", { name: "Shell" }, "")).toMatchObject({
+      title: "Claude wants to close Shell",
     });
   });
 

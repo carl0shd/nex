@@ -8,6 +8,7 @@ import {
   type NexToolContext,
 } from "@native/nex-mcp/registry";
 import type { Project, Session } from "@native/db/types";
+import { changeTools } from "@native/nex-mcp/tools/changes";
 
 const context = (kind: Session["kind"]): NexToolContext => ({
   sessionId: "s1",
@@ -42,5 +43,12 @@ describe("nex tool registry", () => {
     expect(findNexTool("show", context("worktree"))).toBeNull();
     expect(findNexTool("env_status", context("chat"))).toBeNull();
     expect(findNexTool("open_file", context("chat"))?.name).toBe("open_file");
+  });
+
+  it("reads changes only in tasks", () => {
+    registerNexTools("changes", changeTools);
+    const names = (kind: Session["kind"]) => nexToolsFor(context(kind)).map((item) => item.name);
+    expect(names("chat")).not.toContain("changes_diff");
+    expect(names("worktree")).toEqual(expect.arrayContaining(["changes", "changes_diff"]));
   });
 });

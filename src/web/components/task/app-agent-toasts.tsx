@@ -50,7 +50,7 @@ type AlertKind = "notifyNeedsYou" | "notifyFinished" | "notifyErrors";
 
 function viewing(sessionId: string): boolean {
   if (!usePreferencesStore.getState().prefs.onlyInBackground) return false;
-  return document.hasFocus() && useWorkspaceStore.getState().activeTaskId === sessionId;
+  return window.api.isWindowFocused() && useWorkspaceStore.getState().activeTaskId === sessionId;
 }
 
 const wants = (kind: AlertKind) => usePreferencesStore.getState().prefs[kind];
@@ -58,7 +58,7 @@ const wants = (kind: AlertKind) => usePreferencesStore.getState().prefs[kind];
 function announce(sessionId: string, title: string, body: string) {
   const { sound } = usePreferencesStore.getState().prefs;
   if (sound !== "None") void window.api.playSound(sound);
-  if (document.hasFocus()) return;
+  if (window.api.isWindowFocused()) return;
   const notification = new Notification(title, { body, silent: true });
   notification.onclick = () => {
     window.focus();
