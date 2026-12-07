@@ -6,9 +6,15 @@ import {
   appendNote,
   cleanTitle,
   commandsText,
+  editNote,
   envStatusText,
+  freeShellName,
   handoffSlug,
+  isShellKey,
   nameCandidates,
+  sendNeedsConsent,
+  shellAccess,
+  shellsText,
   tailText,
   taskInfoText,
   terminalLines,
@@ -197,5 +203,74 @@ describe("nex tools note", () => {
     expect(nexToolsNote("chat")).not.toContain("env_status");
     expect(nexToolsNote("worktree")).toContain("env_status");
     expect(nexToolsNote("folder")).toBe(nexToolsNote("worktree"));
+  });
+
+  it("offers shells everywhere and changes only in tasks", () => {
+    expect(nexToolsNote("chat")).toContain("shell_open");
+    expect(nexToolsNote("worktree")).toContain("shell_open");
+    expect(nexToolsNote("chat")).not.toContain("changes_diff");
+    expect(nexToolsNote("worktree")).toContain("changes_diff");
+  });
+});
+
+describe("editNote", () => {
+  const notes = "# Plan\n- [ ] tax\n- [ ] net\n";
+
+  it("replaces the one place the text appears", () => {
+    expect(editNote(notes, "- [ ] tax", "- [x] tax")).toEqual({
+      text: "# Plan\n- [x] tax\n- [ ] net\n",
+    });
+  });
+
+  it("refuses text that is missing or appears twice", () => {
+    expect(editNote(notes, "- [ ] vat", "x")).toHaveProperty("error");
+    expect(editNote(notes, "- [ ]", "x")).toHaveProperty("error");
+    expect(editNote(notes, "", "x")).toHaveProperty("error");
+  });
+});
+
+describe("shells", () => {
+  it("numbers a shell name that is taken", () => {
+    expect(freeShellName("Shell", [])).toBe("Shell");
+    expect(freeShellName("Shell", ["shell", "Shell 2"])).toBe("Shell 3");
+  });
+
+  it("asks before anything that can run a command", () => {
+    expect(sendNeedsConsent("git status", "", true)).toBe(true);
+    expect(sendNeedsConsent("", "enter", true)).toBe(true);
+    expect(sendNeedsConsent("", "up", true)).toBe(true);
+    expect(sendNeedsConsent("", "ctrl-c", true)).toBe(false);
+    expect(sendNeedsConsent("", "ctrl-c", false)).toBe(true);
+  });
+
+  it("lets the mode and an earlier always allow decide", () => {
+    expect(shellAccess(false, "plan", false)).toEqual({ kind: "free" });
+    expect(shellAccess(true, "auto", false)).toEqual({ kind: "ask" });
+    expect(shellAccess(true, "auto", true)).toEqual({ kind: "free" });
+    expect(shellAccess(true, "bypass", false)).toEqual({ kind: "free" });
+    expect(shellAccess(true, "plan", true)).toMatchObject({ kind: "refuse" });
+    expect(shellAccess(true, "dontask", false)).toMatchObject({ kind: "refuse" });
+  });
+
+  it("knows the keys it can press", () => {
+    expect(isShellKey("ctrl-c")).toBe(true);
+    expect(isShellKey("toString")).toBe(false);
+  });
+
+  it("lists each shell with its state and who opened it", () => {
+    expect(
+      shellsText([
+        { name: "Shell", running: true, port: null, byClaude: false },
+        { name: "tests", running: true, port: 5173, byClaude: true },
+        { name: "Setup", running: false, port: null, byClaude: false },
+      ]),
+    ).toBe(
+      [
+        "- Shell · running · opened by the user",
+        "- tests · running on localhost:5173 · opened by you",
+        "- Setup · not running · opened by the user",
+      ].join("\n"),
+    );
+    expect(shellsText([])).toContain("shell_open");
   });
 });

@@ -97,6 +97,10 @@ function rowFor(
       return row(["Wrote the notes", "Writing the notes", "Write the notes"], {
         target: firstLine(text(input.text)),
       });
+    case "notes_edit":
+      return row(["Edited the notes", "Editing the notes", "Edit the notes"], {
+        target: firstLine(text(input.new_text)) || undefined,
+      });
     case "notes_append":
       return row(["Added to the notes", "Adding to the notes", "Add to the notes"], {
         target: firstLine(text(input.text)),
@@ -135,10 +139,45 @@ function rowFor(
     case "stop_command":
       return row(["Stopped", "Stopping", "Stop"], { target: text(input.name) });
     case "command_output":
+    case "shell_read":
       return row(["Read the output of", "Reading the output of", "Read the output of"], {
         target: text(input.name),
         output: true,
       });
+    case "shells":
+      return row(["Listed shells", "Listing shells", "List shells"], { muted: true });
+    case "shell_open": {
+      const command = firstLine(text(input.command), 60);
+      return row(["Opened", "Opening", "Open"], {
+        target: text(input.name) || "a shell",
+        aside: command ? `running ${command}` : undefined,
+        output: true,
+      });
+    }
+    case "shell_send": {
+      const shell = `in ${text(input.name)}`;
+      const typed = firstLine(text(input.text), 48);
+      return typed
+        ? row(["Typed", "Typing", "Type"], { target: typed, aside: shell, output: true })
+        : row(["Pressed", "Pressing", "Press"], {
+            target: text(input.key),
+            aside: shell,
+            output: true,
+          });
+    }
+    case "shell_close":
+      return row(["Closed", "Closing", "Close"], { target: text(input.name) });
+    case "changes":
+      return row(["Listed the changes", "Listing the changes", "List the changes"], {
+        muted: true,
+        output: true,
+      });
+    case "changes_diff": {
+      const path = shortPath(text(input.path), cwd);
+      return path
+        ? row(["Read the diff of", "Reading the diff of", "Read the diff of"], { target: path })
+        : row(["Read the diff", "Reading the diff", "Read the diff"], { muted: true });
+    }
     case "browser_open":
       return row(["Opened", "Opening", "Open"], {
         target: hostOf(text(input.url)),
@@ -276,6 +315,36 @@ export function describeNexTool(call: ToolCall, cwd: string): ToolDisplay | null
   return { ...base, detail: nex.output && result ? outputDetail(result.text) : undefined };
 }
 
+const ALWAYS_SHELLS = "Always allow shells here";
+
+function shellPrompt(tool: string, input: Record<string, unknown>): PermissionPrompt | null {
+  const name = text(input.name);
+  switch (tool) {
+    case "shell_open":
+      return {
+        title: "Claude wants to run a command in a new shell",
+        subject: text(input.command),
+        alwaysLabel: ALWAYS_SHELLS,
+      };
+    case "shell_send":
+      return text(input.text)
+        ? {
+            title: `Claude wants to type in ${name}`,
+            subject: text(input.text),
+            alwaysLabel: ALWAYS_SHELLS,
+          }
+        : {
+            title: `Claude wants to press ${text(input.key)} in ${name}`,
+            subject: name,
+            alwaysLabel: ALWAYS_SHELLS,
+          };
+    case "shell_close":
+      return { title: `Claude wants to close ${name}`, subject: name, alwaysLabel: ALWAYS_SHELLS };
+    default:
+      return null;
+  }
+}
+
 export function nexPermissionPrompt(
   tool: string,
   input: Record<string, unknown>,
@@ -289,6 +358,8 @@ export function nexPermissionPrompt(
       alwaysLabel: "Always allow",
     };
   }
+  const shell = name ? shellPrompt(name, input) : null;
+  if (shell) return shell;
   const nex = name ? rowFor(name, input, cwd) : null;
   if (!nex) return null;
   return {
