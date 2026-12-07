@@ -5,26 +5,38 @@ import { cn } from "@/lib/utils";
 
 type RowIcon = ComponentType<{ width?: number; height?: number; strokeWidth?: number }>;
 
+const POPOVER_HIGHLIGHT = "-inset-x-1.5 rounded-control bg-hover";
+
 export function SessionPopover({
   title,
   meta,
+  footer,
   children,
 }: {
   title: string;
   meta?: string;
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div
       role="dialog"
       aria-label={title}
-      className="enter-pop w-[300px] rounded-menu bg-elevated px-3 py-2.5 shadow-overlay"
+      className="enter-pop flex max-h-(--popover-room,100vh) w-[300px] flex-col rounded-menu bg-elevated py-2.5 shadow-overlay"
     >
-      <div className="flex h-[22px] items-center text-xs font-medium text-ink-3">
+      <div className="flex h-[22px] shrink-0 items-center px-3 text-xs font-medium text-ink-3">
         {title}
         {meta && <span className="ml-auto font-normal text-ink-4">{meta}</span>}
       </div>
-      <GlideMenu highlightClassName="-inset-x-1.5 rounded-control bg-hover">{children}</GlideMenu>
+      <div className="quiet-scroll min-h-0 overflow-y-auto px-3">
+        <GlideMenu highlightClassName={POPOVER_HIGHLIGHT}>{children}</GlideMenu>
+      </div>
+      {footer && (
+        <div className="shrink-0 px-3">
+          <PopoverSeparator />
+          <GlideMenu highlightClassName={POPOVER_HIGHLIGHT}>{footer}</GlideMenu>
+        </div>
+      )}
     </div>
   );
 }

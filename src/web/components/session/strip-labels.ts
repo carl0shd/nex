@@ -52,6 +52,20 @@ export function connectorState(server: Pick<McpServer, "status">): ConnectorStat
   }
 }
 
+const CONNECTOR_ORDER: readonly ConnectorState[] = [
+  "connected",
+  "connecting",
+  "reconnect",
+  "sign-in",
+  "off",
+];
+
+export function sortConnectors<T extends { state: ConnectorState }>(connectors: readonly T[]): T[] {
+  return connectors.toSorted(
+    (a, b) => CONNECTOR_ORDER.indexOf(a.state) - CONNECTOR_ORDER.indexOf(b.state),
+  );
+}
+
 export const connectorsLabel = (count: number) =>
   count === 1 ? "1 connector" : `${count} connectors`;
 

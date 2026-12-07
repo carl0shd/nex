@@ -20,6 +20,7 @@ import {
 import { SessionStrip } from "@/components/session/session-strip";
 import {
   connectorsLabel,
+  sortConnectors,
   type ConnectorState,
   type EnvChipLabel,
 } from "@/components/session/strip-labels";
@@ -176,8 +177,12 @@ export function ConnectorsPopover({
 }) {
   const connected = connectors.filter((connector) => connector.state === "connected").length;
   return (
-    <SessionPopover title="Connectors" meta={`${connected} connected`}>
-      {connectors.map((connector) => {
+    <SessionPopover
+      title="Connectors"
+      meta={`${connected} connected`}
+      footer={<PopoverAction icon={Settings} label="Manage connectors" onClick={onManage} />}
+    >
+      {sortConnectors(connectors).map((connector) => {
         const action = CONNECTOR_ACTION[connector.state];
         const note = CONNECTOR_NOTE[connector.state];
         return (
@@ -205,8 +210,6 @@ export function ConnectorsPopover({
           />
         );
       })}
-      <PopoverSeparator />
-      <PopoverAction icon={Settings} label="Manage connectors" onClick={onManage} />
     </SessionPopover>
   );
 }

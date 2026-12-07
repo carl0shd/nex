@@ -5,6 +5,7 @@ import {
   connectorsLabel,
   envChipLabel,
   needsAttention,
+  sortConnectors,
   sqliteTime,
   stripSummary,
 } from "@/components/session/strip-labels";
@@ -89,5 +90,24 @@ describe("sqliteTime", () => {
   it("reads SQLite's UTC timestamps", () => {
     expect(sqliteTime("2026-12-05 09:00:00")).toBe(Date.UTC(2026, 11, 5, 9, 0));
     expect(sqliteTime("2026-12-05T09:00:00.000Z")).toBe(Date.UTC(2026, 11, 5, 9, 0));
+  });
+});
+
+describe("sortConnectors", () => {
+  it("lists connected first and keeps the order within each state", () => {
+    const connectors = [
+      { name: "figma", state: "sign-in" },
+      { name: "github", state: "connected" },
+      { name: "fusion", state: "reconnect" },
+      { name: "notion", state: "sign-in" },
+      { name: "nex", state: "connected" },
+    ] as const;
+    expect(sortConnectors(connectors).map((connector) => connector.name)).toEqual([
+      "github",
+      "nex",
+      "fusion",
+      "figma",
+      "notion",
+    ]);
   });
 });
