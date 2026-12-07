@@ -3,6 +3,7 @@ import { join } from "path";
 import { is } from "@electron-toolkit/utils";
 import * as settings from "@native/db/repositories/settings.repo";
 import { IPC } from "@native/ipc/channels";
+import { resetAttention, setWindowShown } from "@native/agents/attention";
 
 interface WindowState {
   x?: number;
@@ -60,10 +61,23 @@ export function createMainWindow(): BrowserWindow {
 
   mainWindow.on("closed", () => {
     mainWindow = null;
+    setWindowShown(false);
     notifyVisibility();
   });
   mainWindow.on("show", notifyVisibility);
   mainWindow.on("hide", notifyVisibility);
+
+  const appWindow = mainWindow;
+  const trackShown = () => setWindowShown(appWindow.isVisible() && !appWindow.isMinimized());
+  setWindowShown(false);
+  appWindow.on("show", trackShown);
+  appWindow.on("hide", trackShown);
+  appWindow.on("minimize", trackShown);
+  appWindow.on("restore", trackShown);
+  appWindow.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) resetAttention();
+  });
+  appWindow.webContents.on("render-process-gone", resetAttention);
 
   const sendFocus = () => {
     if (mainWindow) mainWindow.webContents.send(IPC.WINDOW_FOCUS, mainWindow.isFocused());

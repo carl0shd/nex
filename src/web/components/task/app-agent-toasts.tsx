@@ -13,7 +13,6 @@ import {
   type ToastTask,
 } from "@/lib/agent-toasts";
 import { URGENT_TOAST_MS, dismissToast, notify, notifyCompact } from "@/lib/notify";
-import { parseWorktreePatch } from "@/lib/worktree-changes";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
@@ -107,16 +106,22 @@ function showNeedsYou(request: PermissionRequest) {
   );
 }
 
+const DONE_TOTALS_WAIT_MS = 1500;
+
+function totalsForToast(task: ToastSession) {
+  const totals = window.api
+    .getWorktreeTotals(task.worktreePath, { baseBranch: task.baseBranch || undefined })
+    .catch(() => null);
+  const late = new Promise<null>((resolve) => setTimeout(() => resolve(null), DONE_TOTALS_WAIT_MS));
+  return Promise.race([totals, late]);
+}
+
 async function showDone(sessionId: string, event: Record<string, unknown>) {
   const task = taskOf(sessionId);
   if (!task || !wants("notifyFinished")) return;
-  const patch = task.chat
-    ? ""
-    : await window.api
-        .getWorktreeDiff(task.worktreePath, { baseBranch: task.baseBranch || undefined })
-        .catch(() => "");
+  const totals = task.chat ? null : await totalsForToast(task);
   if (viewing(sessionId)) return;
-  const changes = changesSummary(parseWorktreePatch(patch));
+  const changes = changesSummary(totals?.files ?? [], totals?.tooLarge);
   announce(
     sessionId,
     task.automatic ? `${task.title} ran` : `${task.title} is done`,

@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, memo, useMemo, useState } from "react";
 import { Expand } from "@/components/atoms/expand";
 import { FileCard } from "@/components/composer/attachments";
 import { FilePill, LinkPill, PastedPill } from "@/components/composer/inline-pill";
@@ -64,7 +64,7 @@ function PastedTextCard({ content, lines }: PastedText) {
   );
 }
 
-export function UserMessage({
+export const UserMessage = memo(function UserMessage({
   text,
   images,
   cwd,
@@ -99,7 +99,7 @@ export function UserMessage({
       )}
     </div>
   );
-}
+});
 
 export function QueuedText({ text, cwd }: { text: string; cwd: string }) {
   const message = useMemo(() => parseUserMessage(text), [text]);

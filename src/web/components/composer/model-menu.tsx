@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { ComposerPill } from "@/components/composer/composer-pill";
 import { EFFORT_LABEL, EFFORT_TONE, type Effort } from "@/components/composer/effort";
@@ -29,7 +30,7 @@ function UltracodeGlyph() {
   );
 }
 
-export function ModelChip({
+export const ModelChip = memo(function ModelChip({
   model,
   effort,
   open = false,
@@ -54,7 +55,7 @@ export function ModelChip({
       <ChevronDown width={10} height={10} strokeWidth={2.25} className="opacity-70" />
     </ComposerPill>
   );
-}
+});
 
 function ModelRow({
   option,

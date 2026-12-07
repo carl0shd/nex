@@ -1,4 +1,14 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { JSONContent } from "@tiptap/react";
 import { ArrowUp, Plus } from "lucide-react";
@@ -52,7 +62,13 @@ function nextLengthHint(previous: LengthHint, text: string): LengthHint {
   return previous.long ? { ...previous, long: false } : previous;
 }
 
-function MessageLength({ hint, onHidden }: { hint: LengthHint; onHidden: () => void }) {
+const MessageLength = memo(function MessageLength({
+  hint,
+  onHidden,
+}: {
+  hint: LengthHint;
+  onHidden: () => void;
+}) {
   return (
     <span
       aria-hidden={!hint.long}
@@ -65,9 +81,9 @@ function MessageLength({ hint, onHidden }: { hint: LengthHint; onHidden: () => v
       {hint.chars.toLocaleString()} chars · {NEW_LINE_KEYS} new line
     </span>
   );
-}
+});
 
-function SendButton({
+const SendButton = memo(function SendButton({
   working,
   onSend,
   onStop,
@@ -98,9 +114,15 @@ function SendButton({
       <ArrowUp width={14} height={14} strokeWidth={2.5} />
     </button>
   );
-}
+});
 
-function AddButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+const AddButton = memo(function AddButton({
+  open,
+  onClick,
+}: {
+  open: boolean;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"
@@ -115,7 +137,7 @@ function AddButton({ open, onClick }: { open: boolean; onClick: () => void }) {
       <Plus width={15} height={15} strokeWidth={2.25} />
     </button>
   );
-}
+});
 
 export interface PickedPath {
   name: string;
@@ -135,16 +157,21 @@ export interface ComposerHandle {
   attach: (files: File[]) => void;
 }
 
-export function Composer({
+const NO_CONNECTORS: readonly ConnectorGroup[] = [];
+const NO_ATTACHMENTS: readonly Attachment[] = [];
+const NO_HISTORY: readonly string[] = [];
+const NO_LANGUAGES: ReturnType<typeof suggestedLanguages> = [];
+
+export const Composer = memo(function Composer({
   placeholder,
   defaultMode = "auto",
   defaultModel = "opus-5-5",
   defaultEffort = "high",
   models = MODELS,
-  connectors = [],
+  connectors = NO_CONNECTORS,
   files,
   commands,
-  defaultAttachments = [],
+  defaultAttachments = NO_ATTACHMENTS,
   defaultContent,
   dictation,
   context,
@@ -160,7 +187,7 @@ export function Composer({
   onManageConnectors,
   onPickFiles,
   typeToFocus = false,
-  history = [],
+  history = NO_HISTORY,
   draftKey,
   ownDrop = true,
   contextUsage,
@@ -202,29 +229,32 @@ export function Composer({
   useTypeToFocus(typeToFocus, () => editorRef.current?.focus());
   const [historyAt, setHistoryState] = useState<number | null>(null);
   const historyRef = useRef<number | null>(null);
-  const setHistoryAt = (index: number | null) => {
+  const setHistoryAt = useCallback((index: number | null) => {
     historyRef.current = index;
     setHistoryState(index);
-  };
-  const browseHistory = (direction: "older" | "newer", text: string): string | null => {
-    const at = historyRef.current;
-    const browsing = at !== null && text === history[at];
-    if (!browsing && text !== "") return null;
-    if (direction === "older") {
-      const next = browsing ? at - 1 : history.length - 1;
-      if (next < 0) return browsing ? text : null;
+  }, []);
+  const browseHistory = useCallback(
+    (direction: "older" | "newer", text: string): string | null => {
+      const at = historyRef.current;
+      const browsing = at !== null && text === history[at];
+      if (!browsing && text !== "") return null;
+      if (direction === "older") {
+        const next = browsing ? at - 1 : history.length - 1;
+        if (next < 0) return browsing ? text : null;
+        setHistoryAt(next);
+        return history[next];
+      }
+      if (!browsing) return null;
+      const next = at + 1;
+      if (next >= history.length) {
+        setHistoryAt(null);
+        return "";
+      }
       setHistoryAt(next);
       return history[next];
-    }
-    if (!browsing) return null;
-    const next = at + 1;
-    if (next >= history.length) {
-      setHistoryAt(null);
-      return "";
-    }
-    setHistoryAt(next);
-    return history[next];
-  };
+    },
+    [history, setHistoryAt],
+  );
   const stepHistory = (direction: "older" | "newer") => {
     const at = historyRef.current;
     const current = at === null ? "" : history[at];
@@ -278,16 +308,20 @@ export function Composer({
   const stopDictation = useDictationStore((s) => s.stop);
   const setDictationLanguage = useDictationStore((s) => s.setLanguage);
   const setDictationMicrophone = useDictationStore((s) => s.setMicrophone);
-  const toggleDictation = () =>
-    dictating
-      ? stopDictation(dictationOwner)
-      : void startDictation(dictationOwner, (text) => editorRef.current?.append(text));
+  const toggleDictation = useCallback(
+    () =>
+      dictating
+        ? stopDictation(dictationOwner)
+        : void startDictation(dictationOwner, (text) => editorRef.current?.append(text)),
+    [dictating, dictationOwner, startDictation, stopDictation],
+  );
   const listening = dictation ? Boolean(dictation.pending) : dictating;
   useAppHotkey("dictate", toggleDictation, typeToFocus);
-  useMicLevel(
-    dictationMicrophones.find((input) => input.id === dictationPrefs.microphone)?.name,
-    menu === "dictation" && !dictating,
+  const microphoneName = useMemo(
+    () => dictationMicrophones.find((input) => input.id === dictationPrefs.microphone)?.name,
+    [dictationMicrophones, dictationPrefs.microphone],
   );
+  useMicLevel(microphoneName, menu === "dictation" && !dictating);
   const [draft] = useState(() => (draftKey ? readDraft(draftKey) : undefined));
   const [attachments, setAttachments] = useState<Attachment[]>(
     () => draft?.attachments ?? [...defaultAttachments],
@@ -295,45 +329,60 @@ export function Composer({
   useEffect(() => {
     if (draftKey) saveDraft(draftKey, { attachments });
   }, [draftKey, attachments]);
-  const addPaths = (paths: readonly PickedPath[]) =>
-    setAttachments((previous) => [
-      ...previous,
-      ...paths.map((picked) => ({
-        id: crypto.randomUUID(),
-        kind: "file" as const,
-        name: picked.name,
-        size: "",
-        path: picked.path,
-      })),
-    ]);
-  const closeMenu = () => {
+  const addPaths = useCallback(
+    (paths: readonly PickedPath[]) =>
+      setAttachments((previous) => [
+        ...previous,
+        ...paths.map((picked) => ({
+          id: crypto.randomUUID(),
+          kind: "file" as const,
+          name: picked.name,
+          size: "",
+          path: picked.path,
+        })),
+      ]),
+    [],
+  );
+  const closeMenu = useCallback(() => {
     setMenu(null);
     setConnectorsOpen(false);
-  };
-  const addFiles = () => {
+  }, []);
+  const addFiles = useCallback(() => {
     closeMenu();
     void onPickFiles?.().then(addPaths);
-  };
+  }, [closeMenu, onPickFiles, addPaths]);
   useHotkey("Mod+U", addFiles, { target: rootRef, enabled: Boolean(onPickFiles) });
-  const attachFiles = (dropped: File[]) =>
-    setAttachments((previous) => [...previous, ...dropped.map(fileAttachment)]);
+  const attachFiles = useCallback(
+    (dropped: File[]) =>
+      setAttachments((previous) => [...previous, ...dropped.map(fileAttachment)]),
+    [],
+  );
   const { dragging, dropHandlers } = useFileDrop(attachFiles);
-  useImperativeHandle(ref, () => ({
-    focus: () => editorRef.current?.focus(),
-    replace: (text: string) => editorRef.current?.replace(text),
-    insert: (text: string) => editorRef.current?.insert(text),
-    attach: (files: File[]) => attachFiles(files),
-  }));
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => editorRef.current?.focus(),
+      replace: (text: string) => editorRef.current?.replace(text),
+      insert: (text: string) => editorRef.current?.insert(text),
+      attach: (files: File[]) => attachFiles(files),
+    }),
+    [attachFiles],
+  );
 
-  const allConnectors = groups.flatMap((group) => group.connectors);
-  const enabled = allConnectors.filter(
-    (connector) => connector.enabled && !connector.failed && !connector.needsSignIn,
-  ).length;
-  const current = resolveModel(models, model) ?? models[0];
-  const modes =
-    current?.autoMode === false
-      ? PERMISSION_MODES.filter((option) => option !== "auto")
-      : PERMISSION_MODES;
+  const enabled = useMemo(
+    () =>
+      groups
+        .flatMap((group) => group.connectors)
+        .filter((connector) => connector.enabled && !connector.failed && !connector.needsSignIn)
+        .length,
+    [groups],
+  );
+  const current = useMemo(() => resolveModel(models, model) ?? models[0], [models, model]);
+  const noAutoMode = current?.autoMode === false;
+  const modes = useMemo(
+    () => (noAutoMode ? PERMISSION_MODES.filter((option) => option !== "auto") : PERMISSION_MODES),
+    [noAutoMode],
+  );
   const modeMenuOpen = menu === "mode";
   useHotkey("Shift+Tab", () => setMode(stepPermissionMode(mode, 1, modes)), {
     target: rootRef,
@@ -348,15 +397,19 @@ export function Composer({
     enabled: modeMenuOpen,
   });
 
+  const setMenuOpen = useCallback((name: ComposerMenu, open: boolean) => {
+    setMenu(open ? name : null);
+    if (!open) setConnectorsOpen(false);
+  }, []);
   const menuProps = (name: ComposerMenu) => ({
     strategy: "fixed" as const,
     open: menu === name,
-    onOpenChange: (open: boolean) => {
-      setMenu(open ? name : null);
-      if (!open) setConnectorsOpen(false);
-    },
+    onOpenChange: (open: boolean) => setMenuOpen(name, open),
   });
-  const toggle = (name: ComposerMenu) => () => menuProps(name).onOpenChange(menu !== name);
+  const toggles = useMemo(() => {
+    const toggle = (name: ComposerMenu) => () => setMenuOpen(name, menu !== name);
+    return { mode: toggle("mode"), model: toggle("model"), add: toggle("add") };
+  }, [menu, setMenuOpen]);
   const updateConnector = (id: string, change: { enabled?: boolean; failed?: boolean }) =>
     setGroups((previous) =>
       previous.map((group) => ({
@@ -366,6 +419,96 @@ export function Composer({
         ),
       })),
     );
+
+  const removeAttachment = useCallback(
+    (id: string) =>
+      setAttachments((previous) => {
+        previous.filter((attachment) => attachment.id === id).forEach(releaseAttachment);
+        return previous.filter((attachment) => attachment.id !== id);
+      }),
+    [],
+  );
+  const saveContent = useCallback(
+    (content: JSONContent) => {
+      if (draftKey) saveDraft(draftKey, { content });
+    },
+    [draftKey],
+  );
+  const trackText = useCallback(
+    (text: string) => {
+      setLengthHint((previous) => nextLengthHint(previous, text));
+      const at = historyRef.current;
+      if (at !== null && text !== history[at]) setHistoryAt(null);
+    },
+    [history, setHistoryAt],
+  );
+  const attachPastedText = useCallback(
+    (text: string) =>
+      setAttachments((previous) => [
+        ...previous,
+        {
+          id: crypto.randomUUID(),
+          kind: "text",
+          name: "Pasted text",
+          lines: text.split("\n").length,
+          content: text,
+        },
+      ]),
+    [],
+  );
+  const submit = useCallback(
+    (text: string) => {
+      onSubmit?.({ text, attachments });
+      attachments.forEach(releaseAttachment);
+      setAttachments([]);
+    },
+    [onSubmit, attachments],
+  );
+  const send = useCallback(() => editorRef.current?.submit(), []);
+  const hideLengthHint = useCallback(
+    () => setLengthHint((previous) => ({ ...previous, shown: false })),
+    [],
+  );
+  const contextCard = useMemo(
+    () =>
+      contextUsage
+        ? (close: () => void) => (
+            <ContextCard
+              usage={contextUsage}
+              onCompact={
+                onCompact &&
+                (() => {
+                  close();
+                  onCompact();
+                })
+              }
+            />
+          )
+        : undefined,
+    [contextUsage, onCompact],
+  );
+  const dictationMenuOpen = menu === "dictation";
+  const dictate = useCallback(() => {
+    toggleDictation();
+    if (dictationMenuOpen) setMenu(null);
+  }, [toggleDictation, dictationMenuOpen]);
+  const openDictationMenu = useCallback(
+    (open: boolean) => {
+      if (open) {
+        loadDictation();
+        setLanguageQuery("");
+      }
+      setMenuOpen("dictation", open);
+    },
+    [loadDictation, setMenuOpen],
+  );
+  const suggested = useMemo(
+    () =>
+      dictationMenuOpen
+        ? suggestedLanguages(dictationLanguages, dictationPrefs.recent, navigator.languages)
+        : NO_LANGUAGES,
+    [dictationMenuOpen, dictationLanguages, dictationPrefs.recent],
+  );
 
   return (
     <div
@@ -386,15 +529,7 @@ export function Composer({
           onNewer={() => stepHistory("newer")}
         />
       )}
-      <AttachmentTray
-        attachments={attachments}
-        onRemove={(id) =>
-          setAttachments((previous) => {
-            previous.filter((attachment) => attachment.id === id).forEach(releaseAttachment);
-            return previous.filter((attachment) => attachment.id !== id);
-          })
-        }
-      />
+      <AttachmentTray attachments={attachments} onRemove={removeAttachment} />
       {dictation ? (
         <div className="min-h-16 px-3.5 pt-3 pb-1 text-sm leading-6 text-ink">
           <DictationText
@@ -407,42 +542,21 @@ export function Composer({
           ref={editorRef}
           placeholder={attachments.length ? "Add a message…" : placeholder}
           defaultContent={draft?.content ?? defaultContent}
-          onContentChange={(content) => {
-            if (draftKey) saveDraft(draftKey, { content });
-          }}
+          onContentChange={saveContent}
           files={files}
           commands={commands}
           onAttachFiles={attachFiles}
           onHistory={browseHistory}
           ghostText={dictationPending}
-          onTextChange={(text) => {
-            setLengthHint((previous) => nextLengthHint(previous, text));
-            const at = historyRef.current;
-            if (at !== null && text !== history[at]) setHistoryAt(null);
-          }}
-          onPasteText={(text) =>
-            setAttachments((previous) => [
-              ...previous,
-              {
-                id: crypto.randomUUID(),
-                kind: "text",
-                name: "Pasted text",
-                lines: text.split("\n").length,
-                content: text,
-              },
-            ])
-          }
-          onSubmit={(text) => {
-            onSubmit?.({ text, attachments });
-            attachments.forEach(releaseAttachment);
-            setAttachments([]);
-          }}
+          onTextChange={trackText}
+          onPasteText={attachPastedText}
+          onSubmit={submit}
         />
       )}
       <div className="flex h-11 items-center gap-1.5 px-2">
         <AnchoredPopover
           {...menuProps("mode")}
-          trigger={<PermissionChip mode={mode} open={menu === "mode"} onClick={toggle("mode")} />}
+          trigger={<PermissionChip mode={mode} open={menu === "mode"} onClick={toggles.mode} />}
         >
           <PermissionMenu mode={mode} modes={modes} onChange={setMode} defaultMode={defaultMode} />
         </AnchoredPopover>
@@ -453,7 +567,7 @@ export function Composer({
               model={current.name}
               effort={current.efforts?.length === 0 ? null : effort}
               open={menu === "model"}
-              onClick={toggle("model")}
+              onClick={toggles.model}
             />
           }
         >
@@ -467,7 +581,7 @@ export function Composer({
         </AnchoredPopover>
         <AnchoredPopover
           {...menuProps("add")}
-          trigger={<AddButton open={menu === "add"} onClick={toggle("add")} />}
+          trigger={<AddButton open={menu === "add"} onClick={toggles.add} />}
         >
           <AddMenu
             connectorCount={enabled}
@@ -516,33 +630,10 @@ export function Composer({
             />
           </AddMenu>
         </AnchoredPopover>
-        {lengthHint.shown && (
-          <MessageLength
-            hint={lengthHint}
-            onHidden={() => setLengthHint((previous) => ({ ...previous, shown: false }))}
-          />
-        )}
+        {lengthHint.shown && <MessageLength hint={lengthHint} onHidden={hideLengthHint} />}
         <span className={cn("flex items-center gap-1", !lengthHint.shown && "ml-auto")}>
           {(contextUsage || context !== undefined) && (
-            <ContextRing
-              percent={contextUsage?.percent ?? context ?? 0}
-              card={
-                contextUsage
-                  ? (close) => (
-                      <ContextCard
-                        usage={contextUsage}
-                        onCompact={
-                          onCompact &&
-                          (() => {
-                            close();
-                            onCompact();
-                          })
-                        }
-                      />
-                    )
-                  : undefined
-              }
-            />
+            <ContextRing percent={contextUsage?.percent ?? context ?? 0} card={contextCard} />
           )}
           <AnchoredPopover
             {...menuProps("dictation")}
@@ -552,28 +643,15 @@ export function Composer({
                 listening={listening}
                 starting={micStarting}
                 live={dictating}
-                menuOpen={menu === "dictation"}
-                onDictate={() => {
-                  toggleDictation();
-                  if (menu === "dictation") setMenu(null);
-                }}
-                onMenuOpenChange={(open) => {
-                  if (open) {
-                    loadDictation();
-                    setLanguageQuery("");
-                  }
-                  menuProps("dictation").onOpenChange(open);
-                }}
+                menuOpen={dictationMenuOpen}
+                onDictate={dictate}
+                onMenuOpenChange={openDictationMenu}
               />
             }
           >
             <DictationMenu
               languages={dictationLanguages}
-              suggested={suggestedLanguages(
-                dictationLanguages,
-                dictationPrefs.recent,
-                navigator.languages,
-              )}
+              suggested={suggested}
               language={dictationPrefs.language}
               onLanguageChange={setDictationLanguage}
               microphones={dictationMicrophones}
@@ -584,14 +662,10 @@ export function Composer({
               onQueryChange={setLanguageQuery}
             />
           </AnchoredPopover>
-          <SendButton
-            working={state === "working"}
-            onSend={() => editorRef.current?.submit()}
-            onStop={onStop}
-          />
+          <SendButton working={state === "working"} onSend={send} onStop={onStop} />
         </span>
       </div>
       {dragging && <DropOverlay images={dragging.images} files={dragging.files} />}
     </div>
   );
-}
+});

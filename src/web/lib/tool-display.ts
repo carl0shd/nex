@@ -443,8 +443,36 @@ function memoryDisplay(base: ToolDisplay, memory: MemoryAction, failed: boolean)
   };
 }
 
+interface DescribedCall {
+  cwd: string;
+  call: ToolCall;
+  display: ToolDisplay;
+}
+
+const DESCRIBED_PER_INPUT = 4;
+const described = new WeakMap<object, DescribedCall[]>();
+
+function describedSame(a: ToolCall, b: ToolCall): boolean {
+  return (
+    a.name === b.name &&
+    a.startedAt === b.startedAt &&
+    a.endedAt === b.endedAt &&
+    a.backgroundStatus === b.backgroundStatus &&
+    a.result?.isError === b.result?.isError &&
+    a.result?.data === b.result?.data &&
+    a.result?.text === b.result?.text
+  );
+}
+
 export function describeTool(call: ToolCall, cwd: string): ToolDisplay {
-  return planFile(call, describeCall(call, cwd));
+  const known = described.get(call.input);
+  const hit = known?.find((entry) => entry.cwd === cwd && describedSame(entry.call, call));
+  if (hit) return hit.display;
+  const display = planFile(call, describeCall(call, cwd));
+  const snapshot = { ...call, result: call.result && { ...call.result } };
+  const entries = [...(known ?? []), { cwd, call: snapshot, display }].slice(-DESCRIBED_PER_INPUT);
+  described.set(call.input, entries);
+  return display;
 }
 
 function describeCall(call: ToolCall, cwd: string): ToolDisplay {

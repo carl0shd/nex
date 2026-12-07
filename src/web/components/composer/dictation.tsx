@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Mic, Search } from "lucide-react";
 import { SelectionMark } from "@/components/atoms/selection-mark";
 import { Spinner } from "@/components/atoms/spinner";
@@ -69,7 +69,7 @@ export function DictationText({ confirmed, pending }: { confirmed: string; pendi
   );
 }
 
-export function DictateButton({
+export const DictateButton = memo(function DictateButton({
   listening = false,
   starting = false,
   live = false,
@@ -161,7 +161,7 @@ export function DictateButton({
       </span>
     </span>
   );
-}
+});
 
 function CompactRow({
   children,

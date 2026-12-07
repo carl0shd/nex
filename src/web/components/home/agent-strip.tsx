@@ -9,6 +9,7 @@ import {
 import { useStripDrag } from "@/hooks/use-strip-drag";
 import { STRIP_CARD_MAX, STRIP_PEEK_PX } from "@/lib/agent-strip";
 import { cn } from "@/lib/utils";
+import { useAttentionStore } from "@/stores/attention.store";
 
 export interface StripItem {
   id: string;
@@ -119,11 +120,7 @@ function ScrollMap({
   );
 }
 
-function useVisible(
-  rootRef: React.RefObject<HTMLElement | null>,
-  attribute: string,
-  deps: unknown,
-) {
+function useVisible(rootRef: RefObject<HTMLElement | null>, attribute: string, idsKey: string) {
   const [visible, setVisible] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     const root = rootRef.current;
@@ -143,9 +140,38 @@ function useVisible(
     );
     root.querySelectorAll(`[${attribute}]`).forEach((node) => observer.observe(node));
     return () => observer.disconnect();
-  }, [rootRef, attribute, deps]);
+  }, [rootRef, attribute, idsKey]);
   return visible;
 }
+
+function usePublishOnScreen(rootRef: RefObject<HTMLElement | null>, idsKey: string) {
+  const setVisibleIds = useAttentionStore((s) => s.setVisibleIds);
+  const onScreenRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const onScreen = onScreenRef.current;
+    const cards = [...root.querySelectorAll("[data-strip-id]")];
+    const ids = new Set(cards.map((card) => card.getAttribute("data-strip-id") ?? ""));
+    for (const id of onScreen) if (!ids.has(id)) onScreen.delete(id);
+    setVisibleIds([...onScreen]);
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const id = entry.target.getAttribute("data-strip-id") ?? "";
+        if (entry.isIntersecting) onScreen.add(id);
+        else onScreen.delete(id);
+      }
+      setVisibleIds([...onScreen]);
+    });
+    cards.forEach((card) => observer.observe(card));
+    return () => observer.disconnect();
+  }, [rootRef, idsKey, setVisibleIds]);
+
+  useEffect(() => () => setVisibleIds([]), [setVisibleIds]);
+}
+
+const idsOf = (items: readonly { id: string }[]) => items.map((item) => item.id).join("\n");
 
 const scrollMemory = new Map<string, number>();
 
@@ -197,7 +223,7 @@ function StripRow({
   onReorder?: (ids: string[]) => void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const visible = useVisible(scrollerRef, "data-strip-id", items);
+  const visible = useVisible(scrollerRef, "data-strip-id", idsOf(items));
   useScrollMemory(scrollerRef, scrollKey, "scrollLeft");
   const { onPointerDown, itemStyle } = useStripDrag(
     scrollerRef,
@@ -271,7 +297,7 @@ function WorkspaceRows({
   onReorder?: (ids: string[]) => void;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
-  const visible = useVisible(scrollerRef, "data-row-id", groups);
+  const visible = useVisible(scrollerRef, "data-row-id", idsOf(groups));
   useScrollMemory(scrollerRef, "rows", "scrollTop");
 
   const jumpToRow = (rowId: string, behavior: ScrollBehavior = "smooth") => {
@@ -330,8 +356,13 @@ export function AgentStrip({
   onSelect?: (id: string) => void;
   onReorder?: (ids: string[]) => void;
 }) {
+  const stripRef = useRef<HTMLDivElement>(null);
+  usePublishOnScreen(
+    stripRef,
+    groups ? groups.map((group) => `${group.id}:${idsOf(group.items)}`).join("\n\n") : idsOf(items),
+  );
   return (
-    <div className="relative flex min-w-0 flex-1 flex-col">
+    <div ref={stripRef} className="relative flex min-w-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center px-3">
         <GlassPill>{summary}</GlassPill>
       </div>

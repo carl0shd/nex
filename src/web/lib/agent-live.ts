@@ -1,7 +1,35 @@
+export const LIVE_TOOL_FIELDS = [
+  "command",
+  "description",
+  "file_path",
+  "pattern",
+  "url",
+  "query",
+] as const;
+
+export type LiveToolInput = Readonly<Record<(typeof LIVE_TOOL_FIELDS)[number], string>>;
+
+export interface JsonScan {
+  depth: number;
+  inString: boolean;
+  escaped: boolean;
+  expectKey: boolean;
+  key: string | null;
+  stringKind: "key" | "field" | "other";
+  start: number;
+}
+
 export type LiveBlock =
   | { kind: "text"; index: number; text: string }
   | { kind: "thinking"; index: number }
-  | { kind: "tool"; index: number; name: string; json: string };
+  | {
+      kind: "tool";
+      index: number;
+      name: string;
+      json: string;
+      input: LiveToolInput;
+      scan: JsonScan;
+    };
 
 export interface TurnTokens {
   finished: number;
@@ -116,12 +144,102 @@ function normalize(message: Record<string, unknown>): Record<string, unknown> {
   return { ...rest, toolUseResult };
 }
 
+const TRACKED_FIELDS: ReadonlySet<string> = new Set(LIVE_TOOL_FIELDS);
+const EMPTY_TOOL_INPUT: LiveToolInput = Object.freeze(
+  Object.fromEntries(LIVE_TOOL_FIELDS.map((field) => [field, ""])) as LiveToolInput,
+);
+const NEW_SCAN: JsonScan = {
+  depth: 0,
+  inString: false,
+  escaped: false,
+  expectKey: false,
+  key: null,
+  stringKind: "other",
+  start: 0,
+};
+
+function decodeJsonString(raw: string): string {
+  try {
+    return JSON.parse(`"${raw}"`) as string;
+  } catch {
+    return raw;
+  }
+}
+
+function scanToolJson(
+  json: string,
+  from: number,
+  previous: JsonScan,
+  input: LiveToolInput,
+): { scan: JsonScan; input: LiveToolInput } {
+  const scan = { ...previous };
+  let fields = input;
+  const setField = (raw: string) => {
+    const field = scan.key as keyof LiveToolInput;
+    const value = decodeJsonString(raw);
+    if (fields[field] === value) return;
+    fields = { ...fields, [field]: value };
+  };
+  for (let at = from; at < json.length; at++) {
+    const char = json[at];
+    if (scan.inString) {
+      if (scan.escaped) scan.escaped = false;
+      else if (char === "\\") scan.escaped = true;
+      else if (char === '"') {
+        scan.inString = false;
+        if (scan.stringKind === "key") {
+          scan.key = decodeJsonString(json.slice(scan.start, at));
+          scan.expectKey = false;
+        } else if (scan.stringKind === "field") setField(json.slice(scan.start, at));
+      }
+      continue;
+    }
+    if (char === '"') {
+      scan.inString = true;
+      scan.start = at + 1;
+      scan.stringKind =
+        scan.depth !== 1
+          ? "other"
+          : scan.expectKey
+            ? "key"
+            : scan.key !== null && TRACKED_FIELDS.has(scan.key)
+              ? "field"
+              : "other";
+    } else if (char === "{" || char === "[") {
+      scan.depth++;
+      if (scan.depth === 1) scan.expectKey = char === "{";
+    } else if (char === "}" || char === "]") {
+      scan.depth--;
+    } else if (char === "," && scan.depth === 1) {
+      scan.expectKey = true;
+      scan.key = null;
+    }
+  }
+  if (scan.inString && scan.stringKind === "field") {
+    const raw = json.slice(scan.start);
+    setField(scan.escaped ? raw.slice(0, -1) : raw);
+  }
+  return { scan, input: fields };
+}
+
+function growBlock(block: LiveBlock, delta: StreamEvent["delta"]): LiveBlock {
+  if (block.kind === "text" && delta?.type === "text_delta") {
+    return delta.text ? { ...block, text: block.text + delta.text } : block;
+  }
+  if (block.kind === "tool" && delta?.type === "input_json_delta" && delta.partial_json) {
+    const json = block.json + delta.partial_json;
+    const { scan, input } = scanToolJson(json, block.json.length, block.scan, block.input);
+    return { ...block, json, scan, input };
+  }
+  return block;
+}
+
 function applyStream(blocks: LiveBlock[], event: StreamEvent): LiveBlock[] {
   const index = event.index ?? 0;
   switch (event.type) {
     case "message_start":
     case "message_stop":
-      return [];
+      return blocks.length === 0 ? blocks : [];
     case "content_block_start": {
       const type = event.content_block?.type;
       const block: LiveBlock | null =
@@ -130,23 +248,30 @@ function applyStream(blocks: LiveBlock[], event: StreamEvent): LiveBlock[] {
           : type === "thinking" || type === "redacted_thinking"
             ? { kind: "thinking", index }
             : type === "tool_use"
-              ? { kind: "tool", index, name: event.content_block?.name ?? "", json: "" }
+              ? {
+                  kind: "tool",
+                  index,
+                  name: event.content_block?.name ?? "",
+                  json: "",
+                  input: EMPTY_TOOL_INPUT,
+                  scan: NEW_SCAN,
+                }
               : null;
       return block ? [...blocks.filter((item) => item.index !== index), block] : blocks;
     }
-    case "content_block_delta":
-      return blocks.map((block) => {
-        if (block.index !== index) return block;
-        if (block.kind === "text" && event.delta?.type === "text_delta") {
-          return { ...block, text: block.text + (event.delta.text ?? "") };
-        }
-        if (block.kind === "tool" && event.delta?.type === "input_json_delta") {
-          return { ...block, json: block.json + (event.delta.partial_json ?? "") };
-        }
-        return block;
-      });
+    case "content_block_delta": {
+      const at = blocks.findIndex((block) => block.index === index);
+      if (at < 0) return blocks;
+      const grown = growBlock(blocks[at], event.delta);
+      if (grown === blocks[at]) return blocks;
+      const next = blocks.slice();
+      next[at] = grown;
+      return next;
+    }
     case "content_block_stop":
-      return blocks.filter((block) => block.index !== index);
+      return blocks.some((block) => block.index === index)
+        ? blocks.filter((block) => block.index !== index)
+        : blocks;
     default:
       return blocks;
   }

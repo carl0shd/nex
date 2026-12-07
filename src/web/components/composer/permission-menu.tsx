@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import { memo, type ComponentType } from "react";
 import { useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import {
   Ban,
@@ -134,7 +134,7 @@ function AccessMark({ access }: { access: Capability["access"] }) {
   );
 }
 
-export function PermissionChip({
+export const PermissionChip = memo(function PermissionChip({
   mode,
   open = false,
   onClick,
@@ -153,7 +153,7 @@ export function PermissionChip({
       <ChevronDown width={10} height={10} strokeWidth={2.25} className="opacity-70" />
     </ComposerPill>
   );
-}
+});
 
 export function PermissionMenu({
   mode,

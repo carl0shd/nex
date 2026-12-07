@@ -77,7 +77,11 @@ export function doneMeta(task: ToastTask, durationMs: number | undefined): strin
   return durationMs ? `${task.project} · ${formatDuration(durationMs)}` : task.project;
 }
 
-export function changesSummary(files: readonly { added: number; removed: number }[]): string {
+export function changesSummary(
+  files: readonly { added: number; removed: number }[],
+  tooLarge = false,
+): string {
+  if (tooLarge) return "Too many new files to count";
   if (files.length === 0) return "";
   const added = files.reduce((sum, file) => sum + file.added, 0);
   const removed = files.reduce((sum, file) => sum + file.removed, 0);

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +47,7 @@ function RingButton({
   );
 }
 
-export function ContextRing({
+export const ContextRing = memo(function ContextRing({
   percent,
   card,
 }: {
@@ -67,4 +67,4 @@ export function ContextRing({
       {card(() => setOpen(false))}
     </AnchoredPopover>
   );
-}
+});

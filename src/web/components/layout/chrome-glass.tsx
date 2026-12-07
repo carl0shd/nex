@@ -30,6 +30,7 @@ export function ChromeGlass({ solid = false }: { solid?: boolean }) {
           "chrome-glass pointer-events-none absolute inset-0 backdrop-blur-[40px] backdrop-saturate-[1.2]",
           solid ? "bg-surface" : "bg-page-glass",
         )}
+        data-solid={solid || undefined}
         style={edges}
       />
       <div
@@ -38,6 +39,7 @@ export function ChromeGlass({ solid = false }: { solid?: boolean }) {
           "chrome-corner pointer-events-none absolute backdrop-blur-[40px] backdrop-saturate-[1.2]",
           solid ? "bg-surface" : "bg-page-glass",
         )}
+        data-solid={solid || undefined}
         style={edges}
       />
     </>

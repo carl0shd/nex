@@ -6,7 +6,7 @@ import { createApplicationMenu } from "./menu";
 import { registerIPCHandlers } from "@native/ipc/handlers";
 import { startServices } from "@native/main/services";
 import { initDatabase, closeDatabase } from "@native/db/database";
-import { scanAllTranscripts } from "@native/usage/ingest";
+import { scanTranscriptsSoon } from "@native/usage/ingest";
 import { registerScheme, registerHandler } from "@native/protocol/nex-file";
 import { flushAllBuffers, killAllTerminals, sweepOrphanBuffers } from "@native/pty/manager";
 import { getAllIds, resetAllStatus } from "@native/db/repositories/terminal.repo";
@@ -52,7 +52,7 @@ app.whenReady().then(() => {
 
   // Catches up on anything the agents wrote while Nex was closed. Deferred so
   // the first paint is never blocked by a cold full scan.
-  setImmediate(() => scanAllTranscripts());
+  setImmediate(scanTranscriptsSoon);
   setTimeout(refreshAgentModels, MODELS_REFRESH_DELAY_MS);
 
   app.on("activate", activateMainWindow);

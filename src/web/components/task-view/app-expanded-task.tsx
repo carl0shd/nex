@@ -32,7 +32,7 @@ import { TaskViewHeader } from "@/components/task-view/task-view-header";
 import { OPEN_OVERLAY } from "@/components/task-view/use-focus-hotkey";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { useSessionFiles } from "@/hooks/use-session-files";
-import { useWorktreeChanges } from "@/hooks/use-worktree-changes";
+import { useWorktreeChanges, useWorktreeTooLarge } from "@/hooks/use-worktree-changes";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { dockFor, dockTab, dockTabsFor, type DockTab } from "@/lib/dock";
 import { notifyCompact } from "@/lib/notify";
@@ -126,10 +126,12 @@ function useFocusEscape(
 function ExpandedSession({
   session,
   changes,
+  tooLarge,
   files,
 }: {
   session: Session;
   changes: readonly ChangedFile[];
+  tooLarge: boolean;
   files: readonly SessionFile[] | null;
 }) {
   const sessionId = session.id;
@@ -397,7 +399,7 @@ function ExpandedSession({
           tabs={tabs}
           tab={activeTab}
           onTabChange={(tab) => setDock(sessionId, { tab })}
-          diff={chat ? NO_DIFF : diffTotals(changes)}
+          diff={chat ? NO_DIFF : { ...diffTotals(changes), tooLarge }}
           fileCount={files?.length ?? null}
           expanded={dock.expanded}
           onExpandedChange={(expanded) => setDock(sessionId, { expanded })}
@@ -465,12 +467,13 @@ function ExpandedSession({
 
 function ExpandedTask({ session }: { session: Session }) {
   const changes = useWorktreeChanges(session.worktreePath, session.baseBranch);
-  return <ExpandedSession session={session} changes={changes} files={null} />;
+  const tooLarge = useWorktreeTooLarge(session.worktreePath, session.baseBranch);
+  return <ExpandedSession session={session} changes={changes} tooLarge={tooLarge} files={null} />;
 }
 
 function ExpandedChat({ session }: { session: Session }) {
   const files = useSessionFiles(session.id);
-  return <ExpandedSession session={session} changes={NO_CHANGES} files={files} />;
+  return <ExpandedSession session={session} changes={NO_CHANGES} tooLarge={false} files={files} />;
 }
 
 export function AppExpandedTask({

@@ -24,14 +24,18 @@ function readPalette(phase: ScenePhase): Uint32Array {
 export function DitherScene({
   phase,
   focusRef,
+  paused = false,
   className,
 }: {
   phase: ScenePhase;
   focusRef?: RefObject<HTMLElement | null>;
+  paused?: boolean;
   className?: string;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pausedRef = useRef(paused);
+  const runRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const box = frameRef.current;
@@ -80,6 +84,7 @@ export function DitherScene({
     let visible = false;
     let last = 0;
     const tick = (time: number) => {
+      if (pausedRef.current) return;
       frame = requestAnimationFrame(tick);
       if (time - last < FRAME_MS) return;
       last = time;
@@ -89,8 +94,9 @@ export function DitherScene({
       cancelAnimationFrame(frame);
       resize();
       draw(still ? 0 : performance.now());
-      if (!still && visible) frame = requestAnimationFrame(tick);
+      if (!still && visible && !pausedRef.current) frame = requestAnimationFrame(tick);
     };
+    runRef.current = run;
 
     // Rebuilding takes a few frames, so a live resize rebuilds at most every 120ms; between rebuilds
     // the canvas keeps its pixel size and is cropped, never stretched.
@@ -116,11 +122,12 @@ export function DitherScene({
     const theme = new MutationObserver(() => {
       palette = readPalette(phase);
       striped = isLight();
-      if (still || !visible) draw(0);
+      if (still || !visible || pausedRef.current) draw(still ? 0 : performance.now());
     });
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
     return () => {
+      runRef.current = null;
       cancelAnimationFrame(frame);
       window.clearTimeout(settle);
       sizing.disconnect();
@@ -128,6 +135,12 @@ export function DitherScene({
       theme.disconnect();
     };
   }, [phase, focusRef]);
+
+  useEffect(() => {
+    if (pausedRef.current === paused) return;
+    pausedRef.current = paused;
+    if (!paused) runRef.current?.();
+  }, [paused]);
 
   return (
     <div

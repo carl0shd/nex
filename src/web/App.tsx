@@ -13,6 +13,7 @@ import { useSettingsStore } from "@/stores/settings.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useMemoryStore } from "@/stores/memory.store";
+import { watchWindowVisibility } from "@/stores/attention.store";
 
 const routes: RouteObject[] = [
   { index: true, element: <Home /> },
@@ -30,6 +31,8 @@ function App(): React.JSX.Element {
   const startPermissions = usePermissionStore((s) => s.start);
   const loadSavedAgents = useSavedAgentsStore((s) => s.load);
   const loadMemory = useMemoryStore((s) => s.load);
+
+  useEffect(() => watchWindowVisibility(), []);
 
   useEffect(() => {
     void Promise.all([

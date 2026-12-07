@@ -1,6 +1,7 @@
 import { spawn, type IPty } from "node-pty";
 import { app } from "electron";
-import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "fs";
+import { mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "fs";
+import { writeFile } from "fs/promises";
 import { join } from "path";
 import { IPC } from "@native/ipc/channels";
 import { getMainWindow } from "@native/main/app-window";
@@ -10,6 +11,13 @@ import type { SessionTrackerHandle } from "@native/agents/resume";
 import type { AgentStatusMarkers } from "@native/agents/status-markers";
 import { createStatusDetector, type StatusDetectorHandle } from "@native/pty/status-detector";
 import { createPortDetector, type PortDetectorHandle } from "@native/pty/port-detector";
+import {
+  isPtyMark,
+  replaySince,
+  trimScrollback,
+  type PtyMark,
+  type PtyReplay,
+} from "@native/pty/scrollback";
 import { whichBinary } from "@native/which";
 import { getNexDir } from "@native/paths";
 import { preferredShell } from "@native/main/preferences";
@@ -19,6 +27,8 @@ interface ManagedTerminal {
   type: TerminalType;
   pty: IPty;
   buffer: string;
+  epoch: number;
+  end: number;
   cols: number;
   rows: number;
   exited: boolean;
@@ -27,6 +37,9 @@ interface ManagedTerminal {
   flushHandle: NodeJS.Immediate | null;
   diskDirty: boolean;
   diskFlushTimer: NodeJS.Timeout | null;
+  diskWriting: boolean;
+  diskGeneration: number;
+  diskClosed: boolean;
   sessionTracker: SessionTrackerHandle | null;
   statusDetector: StatusDetectorHandle | null;
   portDetector: PortDetectorHandle | null;
@@ -39,8 +52,7 @@ export interface TerminalRuntime {
   port: number | null;
 }
 
-const MAX_BUFFER = 1_000_000;
-const DISK_FLUSH_INTERVAL_MS = 500;
+const DISK_FLUSH_INTERVAL_MS = 3_000;
 const RESUME_DIVIDER = "\r\n\x1b[2m─── resumed ───\x1b[0m\r\n";
 
 interface SpawnOptions {
@@ -94,46 +106,72 @@ function writeBufferFile(id: string, data: string): void {
 }
 
 function unlinkBufferFile(id: string): void {
+  removeQuietly(bufferPath(id));
+}
+
+function removeQuietly(path: string): void {
   try {
-    unlinkSync(bufferPath(id));
+    unlinkSync(path);
   } catch {
     /* */
   }
 }
 
-function trimBufferAtNewline(buffer: string): string {
-  if (buffer.length <= MAX_BUFFER) return buffer;
-  const overflow = buffer.length - MAX_BUFFER;
-  const newlineIdx = buffer.indexOf("\n", overflow);
-  if (newlineIdx === -1) return buffer.slice(overflow);
-  return buffer.slice(newlineIdx + 1);
+function scheduleDiskFlush(term: ManagedTerminal): void {
+  if (term.type !== "shell" || term.diskClosed) return;
+  term.diskDirty = true;
+  if (term.diskFlushTimer || term.diskWriting) return;
+  term.diskFlushTimer = setTimeout(() => void flushDiskAsync(term), DISK_FLUSH_INTERVAL_MS);
 }
 
-function scheduleDiskFlush(term: ManagedTerminal): void {
-  if (term.type !== "shell") return;
-  term.diskDirty = true;
-  if (term.diskFlushTimer) return;
-  term.diskFlushTimer = setTimeout(() => {
-    term.diskFlushTimer = null;
-    if (!term.diskDirty) return;
-    term.diskDirty = false;
-    writeBufferFile(term.id, term.buffer);
-  }, DISK_FLUSH_INTERVAL_MS);
+// A sync flush or a kill bumps the generation, so an older write in flight
+// is dropped instead of renamed over the newer file (or recreating a deleted one).
+async function flushDiskAsync(term: ManagedTerminal): Promise<void> {
+  term.diskFlushTimer = null;
+  if (!term.diskDirty || term.diskClosed) return;
+  term.diskDirty = false;
+  term.diskWriting = true;
+  const generation = ++term.diskGeneration;
+  const temp = `${bufferPath(term.id)}.${generation}.tmp`;
+  ensureBufferDir();
+  try {
+    await writeFile(temp, term.buffer, "utf8");
+    if (generation === term.diskGeneration && !term.diskClosed) {
+      renameSync(temp, bufferPath(term.id));
+    } else {
+      removeQuietly(temp);
+    }
+  } catch {
+    removeQuietly(temp);
+  }
+  term.diskWriting = false;
+  if (term.diskDirty) scheduleDiskFlush(term);
 }
 
 function flushDiskSync(term: ManagedTerminal): void {
-  if (term.type !== "shell") return;
+  if (term.type !== "shell" || term.diskClosed) return;
   if (term.diskFlushTimer) {
     clearTimeout(term.diskFlushTimer);
     term.diskFlushTimer = null;
   }
-  if (!term.diskDirty) return;
+  if (!term.diskDirty && !term.diskWriting) return;
   term.diskDirty = false;
+  term.diskGeneration++;
   writeBufferFile(term.id, term.buffer);
+}
+
+function closeDisk(term: ManagedTerminal): void {
+  if (term.diskFlushTimer) clearTimeout(term.diskFlushTimer);
+  term.diskFlushTimer = null;
+  term.diskDirty = false;
+  term.diskClosed = true;
+  term.diskGeneration++;
 }
 
 const terminals = new Map<string, ManagedTerminal>();
 const freshTerminalIds = new Set<string>();
+const attachments = new Map<string, number>();
+let nextEpoch = 1;
 
 export function markTerminalFresh(id: string): void {
   freshTerminalIds.add(id);
@@ -167,7 +205,40 @@ function flushPending(term: ManagedTerminal): void {
   if (!term.pendingData) return;
   const data = term.pendingData;
   term.pendingData = "";
-  send(IPC.PTY_DATA, { id: term.id, data });
+  send(IPC.PTY_DATA, { id: term.id, data, epoch: term.epoch, end: term.end });
+}
+
+function markOf(term: ManagedTerminal): PtyMark {
+  return { epoch: term.epoch, end: term.end };
+}
+
+export function attachTerminal(id: string, since: unknown): PtyReplay | null {
+  attachments.set(id, (attachments.get(id) ?? 0) + 1);
+  const term = terminals.get(id);
+  if (term) {
+    const mark = markOf(term);
+    const replay = replaySince(term.buffer, mark, isPtyMark(since) ? since : null);
+    return { ...mark, ...replay, alive: !term.exited };
+  }
+  const disk = readBufferFile(id);
+  if (!disk) return null;
+  return { epoch: 0, end: disk.length, data: disk, reset: true, alive: false };
+}
+
+export function detachTerminal(id: string): void {
+  const count = (attachments.get(id) ?? 0) - 1;
+  if (count > 0) {
+    attachments.set(id, count);
+    return;
+  }
+  attachments.delete(id);
+  const term = terminals.get(id);
+  if (term) term.pendingData = "";
+}
+
+export function detachAllTerminals(): void {
+  attachments.clear();
+  for (const term of terminals.values()) term.pendingData = "";
 }
 
 function runtimeOf(term: ManagedTerminal): TerminalRuntime {
@@ -247,6 +318,8 @@ export function spawnTerminal(opts: SpawnOptions): void {
     type: opts.type,
     pty,
     buffer: seededBuffer,
+    epoch: nextEpoch++,
+    end: seededBuffer.length,
     cols,
     rows,
     exited: false,
@@ -255,6 +328,9 @@ export function spawnTerminal(opts: SpawnOptions): void {
     flushHandle: null,
     diskDirty: false,
     diskFlushTimer: null,
+    diskWriting: false,
+    diskGeneration: 0,
+    diskClosed: false,
     sessionTracker: null,
     statusDetector: null,
     portDetector: null,
@@ -278,13 +354,11 @@ export function spawnTerminal(opts: SpawnOptions): void {
   }
 
   pty.onData((data) => {
-    term.buffer += data;
-    if (term.buffer.length > MAX_BUFFER) {
-      term.buffer = trimBufferAtNewline(term.buffer);
-    }
-    term.pendingData += data;
-    if (!term.flushHandle) {
-      term.flushHandle = setImmediate(() => flushPending(term));
+    term.buffer = trimScrollback(term.buffer + data);
+    term.end += data.length;
+    if (attachments.has(term.id)) {
+      term.pendingData += data;
+      term.flushHandle ??= setImmediate(() => flushPending(term));
     }
     term.statusDetector?.push(data);
     term.portDetector?.push(data);
@@ -294,6 +368,7 @@ export function spawnTerminal(opts: SpawnOptions): void {
   pty.onExit(({ exitCode, signal }) => {
     term.exited = true;
     if (term.pendingData) flushPending(term);
+    flushDiskSync(term);
     term.statusDetector?.stop();
     term.statusDetector = null;
     term.portDetector = null;
@@ -344,7 +419,7 @@ export function resizeTerminal(id: string, cols: number, rows: number): void {
 export function killTerminal(id: string): void {
   const term = terminals.get(id);
   if (term) {
-    flushDiskSync(term);
+    closeDisk(term);
     term.sessionTracker?.stop();
     term.sessionTracker = null;
     term.statusDetector?.stop();
@@ -360,11 +435,11 @@ export function killTerminal(id: string): void {
   unlinkBufferFile(id);
 }
 
-export function getSnapshot(id: string): { data: string; alive: boolean } | null {
+export function getSnapshot(id: string): { data: string; alive: boolean; end: number } | null {
   const term = terminals.get(id);
-  if (term) return { data: term.buffer, alive: !term.exited };
+  if (term) return { data: term.buffer, alive: !term.exited, end: term.end };
   const disk = readBufferFile(id);
-  if (disk) return { data: disk, alive: false };
+  if (disk) return { data: disk, alive: false, end: disk.length };
   return null;
 }
 
@@ -403,14 +478,11 @@ export function sweepOrphanBuffers(validIds: Set<string>): void {
     return;
   }
   for (const entry of entries) {
+    if (entry.endsWith(".tmp")) removeQuietly(join(dir, entry));
     if (!entry.endsWith(".log")) continue;
     const id = entry.slice(0, -4);
     if (validIds.has(id)) continue;
-    try {
-      unlinkSync(join(dir, entry));
-    } catch {
-      /* */
-    }
+    removeQuietly(join(dir, entry));
   }
 }
 

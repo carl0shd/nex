@@ -104,7 +104,12 @@ export function TerminalSurface({
       });
     },
     clear: () => termRef.current?.clear(),
-    reset: () => termRef.current?.reset(),
+    reset: () => {
+      cancelAnimationFrame(writeFrameRef.current);
+      writeFrameRef.current = 0;
+      pendingRef.current = "";
+      termRef.current?.reset();
+    },
     focus: () => termRef.current?.focus(),
     serialize: () => (serializeRef.current?.serialize() ?? "") + pendingRef.current,
   }));

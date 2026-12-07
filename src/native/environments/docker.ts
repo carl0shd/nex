@@ -42,16 +42,24 @@ export const dockerRun = (args: readonly string[], options: RunOptions = {}) =>
 export const dockerOk = (args: readonly string[], options: RunOptions = {}) =>
   runOk(docker(), args, { ...options, env: dockerEnv() });
 
-let composeCommand: { binary: string; prefix: string[] } | null = null;
+interface ComposeCommand {
+  binary: string;
+  prefix: string[];
+}
 
-async function compose(): Promise<{ binary: string; prefix: string[] }> {
-  if (composeCommand) return composeCommand;
+let composeCommand: ComposeCommand | null = null;
+
+async function probeCompose(): Promise<{ command: ComposeCommand | null; works: boolean }> {
   const plugin = await dockerRun(["compose", "version"]);
-  if (plugin.code === 0) composeCommand = { binary: docker(), prefix: ["compose"] };
-  else {
-    const standalone = standaloneComposePath();
-    if (standalone) composeCommand = { binary: standalone, prefix: [] };
-  }
+  if (plugin.code === 0) return { command: { binary: docker(), prefix: ["compose"] }, works: true };
+  const standalone = standaloneComposePath();
+  if (!standalone) return { command: null, works: false };
+  const version = await run(standalone, ["version"]);
+  return { command: { binary: standalone, prefix: [] }, works: version.code === 0 };
+}
+
+async function compose(): Promise<ComposeCommand> {
+  composeCommand ??= (await probeCompose()).command;
   return composeCommand ?? { binary: docker(), prefix: ["compose"] };
 }
 
@@ -92,17 +100,15 @@ export interface DockerTools {
 export async function detectTools(): Promise<DockerTools> {
   const colima = colimaPath();
   const dockerBinary = dockerPath();
-  composeCommand = null;
-  const [version, composeVersion] = await Promise.all([
+  const [version, composeProbe] = await Promise.all([
     colima ? run(colima, ["version"]) : null,
-    dockerBinary
-      ? compose().then(({ binary, prefix }) => run(binary, [...prefix, "version"]))
-      : null,
+    dockerBinary ? probeCompose() : null,
   ]);
+  composeCommand = composeProbe?.command ?? null;
   return {
     colima,
     docker: dockerBinary,
-    compose: composeVersion?.code === 0,
+    compose: composeProbe?.works ?? false,
     colimaVersion:
       version?.code === 0 ? (/colima version (\S+)/.exec(version.stdout)?.[1] ?? null) : null,
   };

@@ -103,21 +103,32 @@ export interface JournalOptions {
   sourceOf: SourceOf;
 }
 
-export function journalEvents(content: string, options: JournalOptions): MemoryEvent[] {
-  const seen = new Set<string>();
+export interface JournalCursor {
+  lines: number;
+  seen: Set<string>;
+}
+
+export const newJournalCursor = (): JournalCursor => ({ lines: 0, seen: new Set() });
+
+export function journalEventsFrom(
+  lines: readonly string[],
+  cursor: JournalCursor,
+  options: JournalOptions,
+): MemoryEvent[] {
   const events: MemoryEvent[] = [];
-  content.split("\n").forEach((line, index) => {
+  for (const line of lines) {
+    const index = cursor.lines++;
     const entry = line.trim() ? parseJournalLine(line) : null;
-    if (!entry || !(READS.has(entry.what) || WRITES.has(entry.what))) return;
+    if (!entry || !(READS.has(entry.what) || WRITES.has(entry.what))) continue;
     const key = entryKey(entry);
-    if (seen.has(key)) return;
-    seen.add(key);
+    if (cursor.seen.has(key)) continue;
+    cursor.seen.add(key);
     const hits: MemoryHit[] = entryHits(entry).map((hit) => ({
       ...hit,
       source: options.sourceOf(hit.brain, tierFor(entry, hit.brain)),
       updatedAt: null,
     }));
-    if (hits.length === 0) return;
+    if (hits.length === 0) continue;
     const base = {
       id: `${options.claudeSessionId}:${index}`,
       sessionId: options.sessionId,
@@ -129,8 +140,21 @@ export function journalEvents(content: string, options: JournalOptions): MemoryE
         ? { ...base, kind: "saved", hit: hits[0] }
         : { ...base, kind: "recalled", hits },
     );
-  });
+  }
   return events;
+}
+
+export function journalEvents(content: string, options: JournalOptions): MemoryEvent[] {
+  return journalEventsFrom(content.split("\n"), newJournalCursor(), options);
+}
+
+const NEWLINE = 0x0a;
+const utf8 = new TextDecoder();
+
+export function completeLines(bytes: Uint8Array): { lines: string[]; bytes: number } {
+  const end = bytes.lastIndexOf(NEWLINE);
+  if (end < 0) return { lines: [], bytes: 0 };
+  return { lines: utf8.decode(bytes.subarray(0, end)).split("\n"), bytes: end + 1 };
 }
 
 export interface PageMention {

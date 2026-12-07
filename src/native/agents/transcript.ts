@@ -109,7 +109,7 @@ function pastEntries(terminalId: string, currentPath: string): unknown[] {
 const clip = (text: unknown) =>
   typeof text === "string" && text.length > MAX_TEXT ? text.slice(-MAX_TEXT) : text;
 
-function slim(entry: Record<string, unknown>): Record<string, unknown> {
+export function slim(entry: Record<string, unknown>): Record<string, unknown> {
   const result = entry.toolUseResult;
   if (result && typeof result === "object") {
     const copy = { ...(result as Record<string, unknown>) };

@@ -1,5 +1,7 @@
 import {
-  Fragment,
+  memo,
+  useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -7,6 +9,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   Ban,
@@ -32,6 +35,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useHotkey } from "@tanstack/react-hotkeys";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { Expand } from "@/components/atoms/expand";
 import { LogoTile } from "@/components/atoms/logo-tile";
 import {
@@ -67,19 +71,32 @@ import {
   ThinkingLine,
   ThoughtToggle,
 } from "@/components/task/agent-flow";
+import { ConversationFrozen, useConversationClock } from "@/components/task/conversation-frozen";
+import {
+  HoveredResponse,
+  RowId,
+  RowMemory,
+  createHoverStore,
+  responseKeyAt,
+  useResponseHovered,
+  useRowState,
+} from "@/components/task/conversation-rows";
 import { ConversationSearch } from "@/components/task/conversation-search";
 import { JumpToLatest } from "@/components/task/jump-to-latest";
 import { MarkdownText } from "@/components/task/markdown-text";
 import { QueuedText, UserMessage, type ImageNames } from "@/components/task/user-message";
+import { useAgentLiveSelect } from "@/hooks/use-agent-live";
 import { useRevealedLength } from "@/hooks/use-revealed-length";
-import { useNow } from "@/hooks/use-now";
+import { useClock } from "@/hooks/use-clock";
 import { useSettled } from "@/hooks/use-settled";
 import { useTextSearch } from "@/hooks/use-text-search";
+import { useSelectedRows } from "@/hooks/use-selected-rows";
 import {
-  partialField,
+  turnTokens,
   type AgentExit,
   type ApiRetry,
   type LiveBlock,
+  type LiveState,
   type SubagentStep,
 } from "@/lib/agent-live";
 import type { AgentTask } from "@native/agents/agent-tasks";
@@ -93,6 +110,15 @@ import { compactTokens } from "@/lib/usage";
 import { limitResetAt, limitResetLabel } from "@/lib/usage-limit";
 import { cn } from "@/lib/utils";
 import { insertsAfterItems, type ConversationInsert } from "@/lib/conversation-inserts";
+import { reuseItems } from "@/lib/conversation-reuse";
+import {
+  WINDOW_AFTER_ITEMS,
+  alwaysShownFrom,
+  estimateRowHeight,
+  shownIndexes,
+  windowSlots,
+  type WindowSlot,
+} from "@/lib/conversation-window";
 
 const elapsedLabel = (seconds: number) =>
   seconds < 10 ? `${seconds}s` : formatDuration(seconds * 1000);
@@ -193,7 +219,7 @@ function activityRows(task: AgentTask) {
   ];
 }
 
-function ToolBlock({
+const ToolBlock = memo(function ToolBlock({
   call,
   cwd,
   live,
@@ -213,10 +239,10 @@ function ToolBlock({
   actions: ConversationActions;
 }) {
   const display = describeTool(call, cwd);
-  const [open, setOpen] = useState<boolean | null>(null);
+  const [open, setOpen] = useRowState<boolean | null>("open", null);
   const running = live && !call.result;
   const taskRunning = task?.status === "running";
-  const now = useNow(running || taskRunning ? 1000 : 60_000);
+  const now = useConversationClock(running || taskRunning ? 1000 : task ? 60_000 : null);
   const elapsed = call.startedAt ? Math.round((now - Date.parse(call.startedAt)) / 1000) : 0;
   const isAgent = AGENT_TOOLS.has(call.name);
   const openSubagent =
@@ -361,7 +387,7 @@ function ToolBlock({
       )}
     </div>
   );
-}
+});
 
 const isFinished = (call: ToolCall) =>
   Boolean(call.result) &&
@@ -388,8 +414,10 @@ function AgentsBlock({
   actions: ConversationActions;
 }) {
   const done = calls.filter(isFinished).length;
-  const [open, setOpen] = useState<boolean | null>(null);
-  const now = useNow(calls.some((call) => tasks[call.id]?.status === "running") ? 1000 : 60_000);
+  const [open, setOpen] = useRowState<boolean | null>("open", null);
+  const now = useConversationClock(
+    calls.some((call) => tasks[call.id]?.status === "running") ? 1000 : null,
+  );
   const shown = open ?? done < calls.length;
   return (
     <div className="flex flex-col">
@@ -430,7 +458,7 @@ function AgentsBlock({
 const SHORT_OUTPUT_CHARS = 90;
 
 function CommandBlock({ name, output }: { name: string; output?: string }) {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useRowState("open", true);
   const short = output && !output.includes("\n") && output.length <= SHORT_OUTPUT_CHARS;
   if (!output || short) {
     return (
@@ -471,10 +499,10 @@ function McpCommandBlock({
   onLoad?: () => Promise<McpServer[]>;
   controls?: McpControls;
 }) {
-  const [loaded, setServers] = useState<readonly McpServer[] | null>(null);
+  const [loaded, setServers] = useRowState<readonly McpServer[] | null>("servers", null);
   const servers = loaded && controls?.servers.length ? controls.servers : loaded;
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useRowState("open", true);
   const canLoad = Boolean(onLoad);
   const load = useEffectEvent(() => onLoad?.());
   useEffect(() => {
@@ -490,7 +518,7 @@ function McpCommandBlock({
     return () => {
       cancelled = true;
     };
-  }, [canLoad]);
+  }, [canLoad, setServers]);
   if (!servers && (!canLoad || failed)) return <CommandBlock name={name} output={output} />;
   const connected = servers?.filter((server) => server.status === "connected").length ?? 0;
   return (
@@ -517,7 +545,7 @@ function McpCommandBlock({
 }
 
 function ReadsBlock({ calls, cwd }: { calls: ToolCall[]; cwd: string }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRowState("open", false);
   const lineCount = (call: ToolCall) =>
     Number((call.result?.data?.file as { numLines?: number } | undefined)?.numLines ?? 0);
   const total = calls.reduce((sum, call) => sum + lineCount(call), 0);
@@ -544,7 +572,7 @@ function ReadsBlock({ calls, cwd }: { calls: ToolCall[]; cwd: string }) {
 }
 
 function ThoughtBlock({ text, seconds }: { text: string; seconds: number }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRowState("open", false);
   if (!text) return <ThoughtToggle seconds={seconds} />;
   return (
     <div className="flex flex-col">
@@ -567,7 +595,7 @@ function CompactedBlock({
   after?: number;
   summary?: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useRowState("open", false);
   const tokens =
     before !== undefined && after !== undefined
       ? ` · ${compactTokens(before)} → ${compactTokens(after)} tokens`
@@ -600,7 +628,7 @@ function CompactedBlock({
 const NOW_TICK_MS = 60_000;
 
 function LimitCard({ text, actions }: { text: string; actions: ConversationActions }) {
-  const now = new Date(useNow(NOW_TICK_MS));
+  const now = new Date(useConversationClock(NOW_TICK_MS));
   const resetAt = limitResetAt(text, now);
   const notify = actions.onNotifyAtReset;
   return (
@@ -614,16 +642,7 @@ function LimitCard({ text, actions }: { text: string; actions: ConversationActio
   );
 }
 
-function Item({
-  item,
-  cwd,
-  live,
-  subagents,
-  tasks,
-  branch,
-  base,
-  actions,
-}: {
+interface ItemProps {
   item: ConversationItem;
   cwd: string;
   live: boolean;
@@ -632,7 +651,39 @@ function Item({
   branch: string;
   base: string;
   actions: ConversationActions;
-}) {
+}
+
+function callIds(item: ConversationItem): string[] {
+  if (item.kind === "tool") return [item.call.id];
+  if (item.kind === "agents") return item.calls.map((call) => call.id);
+  return [];
+}
+
+function sameItemProps(previous: ItemProps, next: ItemProps): boolean {
+  return (
+    previous.item === next.item &&
+    previous.cwd === next.cwd &&
+    previous.branch === next.branch &&
+    previous.base === next.base &&
+    previous.actions === next.actions &&
+    (next.item.kind !== "tool" || previous.live === next.live) &&
+    callIds(next.item).every(
+      (id) =>
+        previous.subagents[id] === next.subagents[id] && previous.tasks[id] === next.tasks[id],
+    )
+  );
+}
+
+const Item = memo(function Item({
+  item,
+  cwd,
+  live,
+  subagents,
+  tasks,
+  branch,
+  base,
+  actions,
+}: ItemProps) {
   switch (item.kind) {
     case "user":
       return (
@@ -719,7 +770,7 @@ function Item({
         />
       );
   }
-}
+}, sameItemProps);
 
 function turnChanges(items: readonly ConversationItem[], cwd: string) {
   const files = new Set<string>();
@@ -740,7 +791,7 @@ function turnChanges(items: readonly ConversationItem[], cwd: string) {
 }
 
 function RetryRow({ retry }: { retry: ApiRetry }) {
-  const now = useNow(1000);
+  const now = useConversationClock(1000);
   const wait = Math.max(0, retry.retryAt - now);
   return (
     <BlockRow
@@ -770,7 +821,7 @@ function ExitRow({
   onCloseTask?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const now = useNow(60_000);
+  const now = useConversationClock(60_000);
   if (exit.missingWorktree) {
     return (
       <SystemRow
@@ -809,8 +860,8 @@ function ExitRow({
 
 const BLURRED_TAIL = 6;
 
-function LiveText({ text }: { text: string }) {
-  const shown = text.slice(0, useRevealedLength(text));
+function LiveText({ text, live }: { text: string; live: boolean }) {
+  const shown = text.slice(0, useRevealedLength(text, live));
   const split = Math.max(0, shown.length - BLURRED_TAIL);
   return (
     <div className="select-text">
@@ -819,16 +870,10 @@ function LiveText({ text }: { text: string }) {
   );
 }
 
-function LiveBlockView({ block, cwd }: { block: LiveBlock; cwd: string }) {
-  if (block.kind === "text") return <LiveText text={block.text} />;
+function LiveBlockView({ block, cwd, live }: { block: LiveBlock; cwd: string; live: boolean }) {
+  if (block.kind === "text") return <LiveText text={block.text} live={live} />;
   if (block.kind === "tool") {
-    const input = Object.fromEntries(
-      ["command", "description", "file_path", "pattern", "url", "query"].map((field) => [
-        field,
-        partialField(block.json, field),
-      ]),
-    );
-    const display = describeTool({ id: "live", name: block.name, input }, cwd);
+    const display = describeTool({ id: "live", name: block.name, input: block.input }, cwd);
     return (
       <BlockRow
         running
@@ -860,6 +905,136 @@ function responses(items: readonly ConversationItem[]): number[][] {
   return groups;
 }
 
+interface ResponseGroup {
+  key: string;
+  indices: number[];
+  interrupted: boolean;
+  summary: {
+    text: string;
+    at: number | null;
+    changes: ReturnType<typeof turnChanges>;
+  } | null;
+}
+
+function responseGroups(items: readonly ConversationItem[], cwd: string): ResponseGroup[] {
+  return responses(items).map((indices) => {
+    const group = indices.map((index) => items[index]);
+    const texts = group.flatMap((item) => (item.kind === "text" ? [item] : []));
+    const lastText = texts.at(-1);
+    const lastInGroup = group[group.length - 1];
+    return {
+      key: group[0].id,
+      indices,
+      interrupted: lastInGroup.kind === "divider" && lastInGroup.label === "Interrupted by you",
+      summary:
+        group[0].kind === "user" || !lastText
+          ? null
+          : {
+              text: texts.map((item) => item.text).join("\n\n"),
+              at: lastText.at ? Date.parse(lastText.at) : null,
+              changes: turnChanges(group, cwd),
+            },
+    };
+  });
+}
+
+function groupIndexes(groups: readonly ResponseGroup[], count: number): number[] {
+  const of = Array.from<number>({ length: count });
+  groups.forEach((group, groupIndex) => {
+    for (const index of group.indices) of[index] = groupIndex;
+  });
+  return of;
+}
+
+function rowFooter(
+  groups: readonly ResponseGroup[],
+  groupIndex: number,
+  index: number,
+  streaming: boolean,
+): ResponseGroup["summary"] {
+  const group = groups[groupIndex];
+  if (group.indices.at(-1) !== index || streaming || group.interrupted) return null;
+  return group.summary;
+}
+
+function useReusedItems(items: readonly ConversationItem[]): readonly ConversationItem[] {
+  const [built, setBuilt] = useState({ from: items, items });
+  if (built.from === items) return built.items;
+  const reused = reuseItems(built.items, items);
+  setBuilt({ from: items, items: reused });
+  return reused;
+}
+
+const selectBlocks = (state: LiveState) => state.blocks;
+const selectRetry = (state: LiveState) => state.retry;
+const NO_BLOCKS: readonly LiveBlock[] = [];
+
+function LiveTail({
+  sessionId,
+  staticBlocks,
+  staticTokens,
+  cwd,
+  working,
+  thinkingSince,
+  toolRunning,
+  justSent,
+  spaced,
+  footer,
+  compacting,
+}: {
+  sessionId?: string;
+  staticBlocks: readonly LiveBlock[];
+  staticTokens: number;
+  cwd: string;
+  working: boolean;
+  thinkingSince: number | null;
+  toolRunning: boolean;
+  justSent: boolean;
+  spaced: boolean;
+  footer: boolean;
+  compacting: boolean;
+}) {
+  const frozen = useContext(ConversationFrozen);
+  const paused = frozen || sessionId === undefined;
+  const liveBlocks = useAgentLiveSelect(sessionId ?? "", selectBlocks, paused);
+  const liveTokens = useAgentLiveSelect(sessionId ?? "", turnTokens, paused);
+  const retry = useAgentLiveSelect(sessionId ?? "", selectRetry, paused);
+  const blocks = sessionId === undefined ? staticBlocks : liveBlocks;
+  const tokens = sessionId === undefined ? staticTokens : liveTokens;
+  const writing = blocks.some((block) => block.kind !== "thinking");
+  const waitingForClaude = working && !writing && !toolRunning;
+  const settledWorking = useSettled(waitingForClaude, THINKING_DELAY_MS);
+  const showWorking = waitingForClaude && (justSent || settledWorking);
+  const step = cn("enter-step", spaced && "mt-3");
+  return (
+    <>
+      {working &&
+        blocks
+          .filter((block) => block.kind !== "thinking")
+          .map((block) => (
+            <div key={block.index} className={step}>
+              <LiveBlockView block={block} cwd={cwd} live={!frozen} />
+            </div>
+          ))}
+      {working && retry && (
+        <div className={step}>
+          <RetryRow retry={retry} />
+        </div>
+      )}
+      {compacting && (
+        <div className={step}>
+          <BlockRow running verb="Compacting conversation" meta="esc to cancel" />
+        </div>
+      )}
+      {showWorking && !footer && !retry && !compacting && (
+        <div className={step}>
+          <ThinkingLine since={thinkingSince} tokens={tokens} />
+        </div>
+      )}
+    </>
+  );
+}
+
 function isToolRow(item: ConversationItem | undefined) {
   return (
     item?.kind === "tool" ||
@@ -869,46 +1044,174 @@ function isToolRow(item: ConversationItem | undefined) {
   );
 }
 
-export function AgentConversation({
-  items,
-  inserts = NO_INSERTS,
-  cwd,
-  working,
-  thinkingSeconds,
-  thinkingTokens,
-  liveBlocks,
-  subagents = {},
-  tasks = NO_TASKS,
-  retry = null,
-  compacting = false,
-  interrupting = false,
-  exit = null,
-  offline = false,
-  endedAt = null,
-  context = null,
-  branch,
-  base,
-  sending = [],
-  queued = [],
-  onQueuedSend,
-  onQueuedEdit,
-  onQueuedCancel,
-  actions = {},
-  searchable = false,
-  footer,
-  className,
+function ResponseFooter({
+  responseKey,
+  summary,
+  now,
+  onViewChanges,
 }: {
+  responseKey: string;
+  summary: NonNullable<ResponseGroup["summary"]>;
+  now: number;
+  onViewChanges?: () => void;
+}) {
+  const hovered = useResponseHovered(responseKey);
+  return (
+    <>
+      {summary.changes && (
+        <div className="mt-3">
+          <TurnSummary
+            files={summary.changes.files}
+            diff={summary.changes.diff}
+            onView={onViewChanges}
+          />
+        </div>
+      )}
+      <div className="mt-2">
+        <ResponseActions
+          text={summary.text}
+          time={summary.at ? relativeTimeLong(summary.at, now) : ""}
+          exact={summary.at ? exactTime(summary.at) : ""}
+          visible={hovered}
+        />
+      </div>
+    </>
+  );
+}
+
+interface RowAnchor {
+  index: number;
+  top: number;
+}
+
+function firstVisibleRow(scroller: HTMLElement): RowAnchor | null {
+  const top = scroller.getBoundingClientRect().top;
+  for (const row of scroller.querySelectorAll<HTMLElement>("[data-index]")) {
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom > top) return { index: Number(row.dataset.index), top: rect.top - top };
+  }
+  return null;
+}
+
+function restoreRow(scroller: HTMLElement, anchor: RowAnchor) {
+  const row = scroller.querySelector(`[data-index="${anchor.index}"]`);
+  if (!row) return;
+  const top = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+  scroller.scrollTop += top - anchor.top;
+}
+
+const HISTORY_OVERSCAN = 8;
+const ALWAYS_SHOWN_ROWS = 12;
+const neverAdjustScroll = () => false;
+
+function HistoryList({
+  items,
+  heights,
+  responseKeys,
+  getItemKey,
+  windowed,
+  scrollerRef,
+  renderRow,
+}: {
+  items: readonly ConversationItem[];
+  getItemKey: (index: number) => string;
+  heights: readonly number[];
+  responseKeys: readonly string[];
+  windowed: boolean;
+  scrollerRef: RefObject<HTMLDivElement | null>;
+  renderRow: (index: number, entering: boolean) => ReactNode;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [margin, setMargin] = useState(0);
+  // oxlint-disable-next-line react/incompatible-library
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    enabled: windowed,
+    getScrollElement: () => scrollerRef.current,
+    estimateSize: (index) => heights[index] ?? 0,
+    getItemKey,
+    overscan: HISTORY_OVERSCAN,
+    scrollMargin: margin,
+    initialRect: { width: 0, height: window.innerHeight },
+    initialOffset: () => scrollerRef.current?.scrollTop ?? Number.MAX_SAFE_INTEGER,
+  });
+  // Chromium's scroll anchoring already holds the view as rows measure; adjusting here would double it.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = neverAdjustScroll;
+  const range = virtualizer.getVirtualItems();
+  const from = windowed ? alwaysShownFrom(heights, ALWAYS_SHOWN_ROWS, window.innerHeight) : 0;
+  // A row that unmounts drops out of the selection, so every row it spans stays mounted.
+  const selected = useSelectedRows(listRef, windowed);
+
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const scroller = scrollerRef.current;
+    if (!windowed || !list || !scroller) return;
+    const offset =
+      list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    if (Math.abs(offset - margin) > 0.5) setMargin(offset);
+  }, [windowed, items, margin, scrollerRef]);
+
+  const slots: WindowSlot[] = windowed
+    ? windowSlots(
+        shownIndexes(
+          range.map((row) => row.index),
+          from,
+          items.length,
+          selected,
+        ),
+        (index) => virtualizer.measurementsCache[index],
+        margin,
+        margin + virtualizer.getTotalSize(),
+      )
+    : items.map((_, index) => ({ kind: "row", index }));
+
+  return (
+    <div ref={listRef} className="flex flex-col">
+      {slots.map((slot) =>
+        slot.kind === "gap" ? (
+          <div
+            key={slot.key}
+            aria-hidden
+            className="shrink-0 [overflow-anchor:none]"
+            style={{ height: slot.size }}
+          />
+        ) : (
+          <div
+            key={items[slot.index].id}
+            data-index={slot.index}
+            data-response={responseKeys[slot.index]}
+            ref={windowed ? virtualizer.measureElement : undefined}
+            className={cn("-mx-3 flex flex-col px-3", !windowed && "-mb-2 pb-2")}
+            style={
+              windowed
+                ? undefined
+                : {
+                    contentVisibility: "auto",
+                    containIntrinsicBlockSize: `auto ${heights[slot.index]}px`,
+                  }
+            }
+          >
+            <RowId value={items[slot.index].id}>{renderRow(slot.index, slot.index >= from)}</RowId>
+          </div>
+        ),
+      )}
+    </div>
+  );
+}
+
+interface AgentConversationProps {
   searchable?: boolean;
   items: readonly ConversationItem[];
   inserts?: readonly ConversationInsert[];
   cwd: string;
   working: boolean;
-  thinkingSeconds: number;
-  thinkingTokens: number;
-  liveBlocks: readonly LiveBlock[];
+  thinkingSince: number | null;
+  sessionId?: string;
+  frozen?: boolean;
+  thinkingTokens?: number;
+  liveBlocks?: readonly LiveBlock[];
   subagents?: Record<string, SubagentStep[]>;
   tasks?: TasksByCall;
-  retry?: ApiRetry | null;
   compacting?: boolean;
   interrupting?: boolean;
   exit?: AgentExit | null;
@@ -925,12 +1228,48 @@ export function AgentConversation({
   actions?: ConversationActions;
   footer?: ReactNode;
   className?: string;
-}) {
+}
+
+const NO_SUBAGENTS: Record<string, SubagentStep[]> = {};
+const NO_ACTIONS: ConversationActions = {};
+const NO_MESSAGES: readonly { id: string; text: string }[] = [];
+
+function Conversation({
+  items: builtItems,
+  inserts = NO_INSERTS,
+  cwd,
+  working,
+  thinkingSince,
+  sessionId,
+  frozen = false,
+  thinkingTokens = 0,
+  liveBlocks = NO_BLOCKS,
+  subagents = NO_SUBAGENTS,
+  tasks = NO_TASKS,
+  compacting = false,
+  interrupting = false,
+  exit = null,
+  offline = false,
+  endedAt = null,
+  context = null,
+  branch,
+  base,
+  sending = NO_MESSAGES,
+  queued = NO_MESSAGES,
+  onQueuedSend,
+  onQueuedEdit,
+  onQueuedCancel,
+  actions = NO_ACTIONS,
+  searchable = false,
+  footer,
+  className,
+}: AgentConversationProps) {
+  const items = useReusedItems(builtItems);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stuckRef = useRef(true);
   const lastTopRef = useRef(0);
+  const anchorRef = useRef<RowAnchor | null>(null);
   const [searchQuery, setSearchQuery] = useState<string | null>(null);
-  const itemActions = actions;
   const search = useTextSearch(scrollerRef);
   const closeSearch = () => {
     setSearchQuery(null);
@@ -940,15 +1279,22 @@ export function AgentConversation({
   useHotkey(
     "Mod+F",
     () => {
+      const scroller = scrollerRef.current;
+      if (scroller && !stuckRef.current) anchorRef.current = firstVisibleRow(scroller);
       setSearchQuery((query) => query ?? "");
       setSearchFocus((count) => count + 1);
     },
     { enabled: searchable },
   );
-  const now = useNow(60_000);
+  const now = useClock(frozen ? null : 60_000);
   const [leftAt, setLeftAt] = useState<number | null>(null);
   const [moreAbove, setMoreAbove] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string> | null>(null);
+  const [seenFrozen, setSeenFrozen] = useState(frozen);
+  if (seenFrozen !== frozen) {
+    setSeenFrozen(frozen);
+    if (!frozen && items.length > 0) setSeen(new Set(items.map((item) => item.id)));
+  }
   if (seen === null && items.length > 0) setSeen(new Set(items.map((item) => item.id)));
   const [shownSending, setShownSending] = useState<ReadonlySet<string>>(new Set());
   const sendingTexts = new Set(sending.map((message) => message.text));
@@ -967,18 +1313,95 @@ export function AgentConversation({
     if (stuckRef.current) scroller.scrollTop = scroller.scrollHeight;
     setMoreAbove(scroller.scrollTop > 0);
   };
+  const jumpingRef = useRef(false);
+  const cancelJump = () => {
+    jumpingRef.current = false;
+  };
   const jumpToLatest = () => {
     const scroller = scrollerRef.current;
-    scroller?.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
+    if (!scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 1) return;
+    jumpingRef.current = true;
+    const finish = () => {
+      if (!jumpingRef.current) return;
+      jumpingRef.current = false;
+      stuckRef.current = true;
+      scroller.scrollTop = scroller.scrollHeight;
+    };
+    scroller.addEventListener("scrollend", finish, { once: true });
+    scroller.scrollTo({ top: scroller.scrollHeight, behavior: "smooth" });
   };
   const last = items.at(-1);
   const turnStart = items.findLastIndex((item) => item.kind === "user");
   const insertsAfter = useMemo(() => insertsAfterItems(inserts, items), [inserts, items]);
-  const writing = liveBlocks.some((block) => block.kind !== "thinking");
-  const waitingForClaude = working && !writing && !(last?.kind === "tool" && !last.call.result);
-  const justSent = sending.length > 0 || last?.kind === "user";
-  const settledWorking = useSettled(waitingForClaude, THINKING_DELAY_MS);
-  const showWorking = waitingForClaude && (justSent || settledWorking);
+  const groups = useMemo(() => responseGroups(items, cwd), [items, cwd]);
+  const groupOf = useMemo(() => groupIndexes(groups, items.length), [groups, items.length]);
+  const streamingGroup = (working || interrupting) && sending.length === 0 ? groups.length - 1 : -1;
+  const footerAt = (index: number) =>
+    rowFooter(groups, groupOf[index], index, groupOf[index] === streamingGroup);
+  const responseKeys = useMemo(
+    () => groupOf.map((groupIndex) => groups[groupIndex].key),
+    [groups, groupOf],
+  );
+  const heights = useMemo(
+    () =>
+      items.map((item, index) => {
+        const summary = rowFooter(groups, groupOf[index], index, groupOf[index] === streamingGroup);
+        return estimateRowHeight(item, {
+          gap: index === 0 ? 0 : isToolRow(item) && isToolRow(items[index - 1]) ? 2 : 12,
+          inserts: insertsAfter.get(index)?.length ?? 0,
+          summary: summary !== null,
+          changes: Boolean(summary?.changes),
+        });
+      }),
+    [items, groups, groupOf, insertsAfter, streamingGroup],
+  );
+  const getItemKey = useCallback((index: number) => items[index].id, [items]);
+  const wantsWindow = items.length > WINDOW_AFTER_ITEMS && searchQuery === null;
+  const [windowed, setWindowed] = useState(wantsWindow);
+  if (windowed !== wantsWindow && (!wantsWindow || leftAt === null)) setWindowed(wantsWindow);
+  const [hover] = useState(createHoverStore);
+  const [rowMemory] = useState(() => new Map<string, unknown>());
+  const renderRow = (index: number, entering: boolean) => {
+    const item = items[index];
+    const summary = footerAt(index);
+    return (
+      <>
+        <div
+          className={cn(
+            "flex flex-col",
+            index > 0 && (isToolRow(item) && isToolRow(items[index - 1]) ? "mt-0.5" : "mt-3"),
+            entering && entrance(item),
+          )}
+        >
+          <Item
+            item={item}
+            cwd={cwd}
+            live={working && index > turnStart}
+            subagents={subagents}
+            tasks={tasks}
+            branch={branch}
+            base={base}
+            actions={actions}
+          />
+        </div>
+        {insertsAfter.get(index)?.map((insert) => (
+          <div key={insert.id} className="mt-3 flex flex-col">
+            {insert.node}
+          </div>
+        ))}
+        {summary && (
+          <ResponseFooter
+            responseKey={responseKeys[index]}
+            summary={summary}
+            now={now}
+            onViewChanges={actions.onViewChanges}
+          />
+        )}
+      </>
+    );
+  };
+  const hasFooter = Boolean(footer);
+  const spaced = items.length > 0;
 
   const sentCount = useRef(sending.length + queued.length);
   useLayoutEffect(() => {
@@ -988,16 +1411,21 @@ export function AgentConversation({
   }, [sending.length, queued.length]);
   useLayoutEffect(stickToBottom, [
     items,
-    showWorking,
-    footer,
-    liveBlocks,
-    sending,
-    queued,
+    hasFooter,
+    sending.length,
+    queued.length,
     exit,
     compacting,
     offline,
     endedAt,
   ]);
+
+  useLayoutEffect(() => {
+    const scroller = scrollerRef.current;
+    const anchor = anchorRef.current;
+    anchorRef.current = null;
+    if (scroller && anchor && !stuckRef.current) restoreRow(scroller, anchor);
+  }, [windowed]);
 
   const contentRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -1013,199 +1441,150 @@ export function AgentConversation({
   }, []);
 
   return (
-    <div className={cn("relative flex min-h-0 flex-1 flex-col", className)}>
-      {searchQuery !== null && (
-        <ConversationSearch
-          query={searchQuery}
-          focusRequest={searchFocus}
-          current={search.current}
-          total={search.total}
-          onQueryChange={(query) => {
-            setSearchQuery(query);
-            search.search(query);
+    <ConversationFrozen value={frozen}>
+      <div className={cn("relative flex min-h-0 flex-1 flex-col", className)}>
+        {searchQuery !== null && (
+          <ConversationSearch
+            query={searchQuery}
+            focusRequest={searchFocus}
+            current={search.current}
+            total={search.total}
+            onQueryChange={(query) => {
+              setSearchQuery(query);
+              search.search(query);
+            }}
+            onStep={(delta) => search.step(searchQuery, delta)}
+            onClose={closeSearch}
+          />
+        )}
+        <div
+          ref={scrollerRef}
+          onWheel={cancelJump}
+          onPointerDown={cancelJump}
+          onScroll={(event) => {
+            const scroller = event.currentTarget;
+            const atBottom =
+              scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
+              STICK_THRESHOLD_PX;
+            // Content can grow between a programmatic scroll and its event; only scrolling up unsticks.
+            const scrolledUp = scroller.scrollTop < lastTopRef.current - 1;
+            lastTopRef.current = scroller.scrollTop;
+            if (atBottom) stuckRef.current = true;
+            else if (scrolledUp) stuckRef.current = false;
+            setMoreAbove(scroller.scrollTop > 0);
+            if (stuckRef.current && leftAt !== null) setLeftAt(null);
+            if (!stuckRef.current && leftAt === null) setLeftAt(items.length);
+            if (stuckRef.current && !atBottom) scroller.scrollTop = scroller.scrollHeight;
           }}
-          onStep={(delta) => search.step(searchQuery, delta)}
-          onClose={closeSearch}
-        />
-      )}
-      <div
-        ref={scrollerRef}
-        onScroll={(event) => {
-          const scroller = event.currentTarget;
-          const atBottom =
-            scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < STICK_THRESHOLD_PX;
-          // Content can grow between a programmatic scroll and its event; only scrolling up unsticks.
-          const scrolledUp = scroller.scrollTop < lastTopRef.current - 1;
-          lastTopRef.current = scroller.scrollTop;
-          if (atBottom) stuckRef.current = true;
-          else if (scrolledUp) stuckRef.current = false;
-          setMoreAbove(scroller.scrollTop > 0);
-          if (stuckRef.current && leftAt !== null) setLeftAt(null);
-          if (!stuckRef.current && leftAt === null) setLeftAt(items.length);
-          if (stuckRef.current && !atBottom) scroller.scrollTop = scroller.scrollHeight;
-        }}
-        style={{ maskImage: edgeMask(moreAbove, leftAt !== null) }}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto px-[18px] pt-4 pb-2.5 select-text [cursor:default]"
-      >
-        <div ref={contentRef} className="mx-auto mt-auto flex w-full max-w-(--chat-width) flex-col">
-          {responses(items).map((group, groupIndex, groups) => {
-            const rows = group.map((index) => (
-              <Fragment key={items[index].id}>
-                <div
-                  className={cn(
-                    "flex flex-col",
-                    index > 0 &&
-                      (isToolRow(items[index]) && isToolRow(items[index - 1]) ? "mt-0.5" : "mt-3"),
-                    entrance(items[index]),
-                  )}
-                >
-                  <Item
-                    item={items[index]}
-                    cwd={cwd}
-                    live={working && index > turnStart}
-                    subagents={subagents}
-                    tasks={tasks}
-                    branch={branch}
-                    base={base}
-                    actions={itemActions}
-                  />
-                </div>
-                {insertsAfter.get(index)?.map((insert) => (
-                  <div key={insert.id} className="mt-3 flex flex-col">
-                    {insert.node}
-                  </div>
-                ))}
-              </Fragment>
-            ));
-            const texts = group.map((index) => items[index]).filter((item) => item.kind === "text");
-            const lastText = texts.at(-1);
-            const streaming =
-              (working || interrupting) && groupIndex === groups.length - 1 && sending.length === 0;
-            const lastInGroup = items[group[group.length - 1]];
-            const interrupted =
-              lastInGroup.kind === "divider" && lastInGroup.label === "Interrupted by you";
-            if (items[group[0]].kind === "user" || !lastText || streaming || interrupted) {
-              return <Fragment key={items[group[0]].id}>{rows}</Fragment>;
-            }
-            const at = lastText.at ? Date.parse(lastText.at) : null;
-            const changes = turnChanges(
-              group.map((index) => items[index]),
-              cwd,
-            );
-            return (
-              <div key={items[group[0]].id} className="group/response flex flex-col">
-                {rows}
-                {changes && (
-                  <div className="mt-3">
-                    <TurnSummary
-                      files={changes.files}
-                      diff={changes.diff}
-                      onView={actions.onViewChanges}
-                    />
-                  </div>
-                )}
-                <div className="mt-2">
-                  <ResponseActions
-                    text={texts.map((item) => item.text).join("\n\n")}
-                    time={at ? relativeTimeLong(at, now) : ""}
-                    exact={at ? exactTime(at) : ""}
-                  />
-                </div>
+          style={{ maskImage: edgeMask(moreAbove, leftAt !== null) }}
+          className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-[18px] pt-4 pb-2.5 select-text [cursor:default]"
+        >
+          <div
+            ref={contentRef}
+            onPointerOver={(event) => hover.set(responseKeyAt(event.target))}
+            onPointerLeave={(event) => event.pointerType === "mouse" && hover.set(null)}
+            className="mx-auto mt-auto flex w-full max-w-(--chat-width) flex-col"
+          >
+            <HoveredResponse value={hover}>
+              <RowMemory value={rowMemory}>
+                <HistoryList
+                  items={items}
+                  heights={heights}
+                  responseKeys={responseKeys}
+                  getItemKey={getItemKey}
+                  windowed={windowed}
+                  scrollerRef={scrollerRef}
+                  renderRow={renderRow}
+                />
+              </RowMemory>
+            </HoveredResponse>
+            {sending.map((message) => (
+              <div key={message.id} className="enter-message mt-3 flex flex-col">
+                <UserMessage text={message.text} cwd={cwd} onOpenUrl={actions.onOpenUrl} />
               </div>
-            );
-          })}
-          {sending.map((message) => (
-            <div key={message.id} className="enter-message mt-3 flex flex-col">
-              <UserMessage text={message.text} cwd={cwd} onOpenUrl={actions.onOpenUrl} />
-            </div>
-          ))}
-          {queued.map((message) => (
-            <div key={message.id} className="enter-message mt-3 flex flex-col">
-              <QueuedMessage
-                onSendNow={() => onQueuedSend?.(message.id)}
-                onEdit={() => onQueuedEdit?.(message.id)}
-                onCancel={() => onQueuedCancel?.(message.id)}
-              >
-                <QueuedText text={message.text} cwd={cwd} />
-              </QueuedMessage>
-            </div>
-          ))}
-          {working &&
-            liveBlocks
-              .filter((block) => block.kind !== "thinking")
-              .map((block) => (
-                <div key={block.index} className={cn("enter-step", items.length > 0 && "mt-3")}>
-                  <LiveBlockView block={block} cwd={cwd} />
-                </div>
-              ))}
-          {interrupting && !working && (
-            <div className={cn(items.length > 0 && "mt-3")}>
-              <SystemDivider>Interrupted by you</SystemDivider>
-            </div>
-          )}
-          {working && retry && (
-            <div className={cn("enter-step", items.length > 0 && "mt-3")}>
-              <RetryRow retry={retry} />
-            </div>
-          )}
-          {compacting && (
-            <div className={cn("enter-step", items.length > 0 && "mt-3")}>
-              <BlockRow running verb="Compacting conversation" meta="esc to cancel" />
-            </div>
-          )}
-          {showWorking && !footer && !retry && !compacting && (
-            <div className={cn("enter-step", items.length > 0 && "mt-3")}>
-              <ThinkingLine seconds={thinkingSeconds} tokens={thinkingTokens} />
-            </div>
-          )}
-          {offline && (
-            <div className={cn("enter-step", items.length > 0 && "mt-3")}>
-              <SystemRow
-                kind="offline"
-                title="You're offline"
-                description="Claude keeps working locally. Links and connectors wait."
-                actions={[{ label: "Retry", primary: true, onClick: actions.onRetryOnline }]}
-              />
-            </div>
-          )}
-          {endedAt !== null && !working && !exit && (
-            <div className={cn("enter-step", items.length > 0 && "mt-3")}>
-              <SystemRow
-                kind="ended"
-                title={`This session ended ${relativeTimeLong(endedAt, now)}`}
-                description="Resume to keep the conversation and context."
-                actions={[
-                  { label: "Start fresh", onClick: actions.onStartFresh },
-                  { label: "Resume", primary: true, onClick: actions.onResume },
-                ]}
-              />
-            </div>
-          )}
-          {exit && !working && (
-            <div className={cn("enter-step", items.length > 0 && "mt-3")}>
-              <ExitRow
-                exit={exit}
-                onRestart={actions.onRestart}
-                onCloseTask={actions.onCloseTask}
-              />
-            </div>
-          )}
-          {!working && !footer && context !== null && context >= CONTEXT_WARNING && (
-            <div className={cn("enter-step", items.length > 0 && "mt-3")}>
-              <ContextMeter percent={context} onCompact={actions.onCompact} />
-            </div>
-          )}
-          {footer && <div className={cn("enter-step", items.length > 0 && "mt-3")}>{footer}</div>}
+            ))}
+            {queued.map((message) => (
+              <div key={message.id} className="enter-message mt-3 flex flex-col">
+                <QueuedMessage
+                  onSendNow={() => onQueuedSend?.(message.id)}
+                  onEdit={() => onQueuedEdit?.(message.id)}
+                  onCancel={() => onQueuedCancel?.(message.id)}
+                >
+                  <QueuedText text={message.text} cwd={cwd} />
+                </QueuedMessage>
+              </div>
+            ))}
+            {interrupting && !working && (
+              <div className={cn(spaced && "mt-3")}>
+                <SystemDivider>Interrupted by you</SystemDivider>
+              </div>
+            )}
+            <LiveTail
+              sessionId={sessionId}
+              staticBlocks={liveBlocks}
+              staticTokens={thinkingTokens}
+              cwd={cwd}
+              working={working}
+              thinkingSince={thinkingSince}
+              toolRunning={last?.kind === "tool" && !last.call.result}
+              justSent={sending.length > 0 || last?.kind === "user"}
+              spaced={spaced}
+              footer={hasFooter}
+              compacting={compacting}
+            />
+            {offline && (
+              <div className={cn("enter-step", spaced && "mt-3")}>
+                <SystemRow
+                  kind="offline"
+                  title="You're offline"
+                  description="Claude keeps working locally. Links and connectors wait."
+                  actions={[{ label: "Retry", primary: true, onClick: actions.onRetryOnline }]}
+                />
+              </div>
+            )}
+            {endedAt !== null && !working && !exit && (
+              <div className={cn("enter-step", spaced && "mt-3")}>
+                <SystemRow
+                  kind="ended"
+                  title={`This session ended ${relativeTimeLong(endedAt, now)}`}
+                  description="Resume to keep the conversation and context."
+                  actions={[
+                    { label: "Start fresh", onClick: actions.onStartFresh },
+                    { label: "Resume", primary: true, onClick: actions.onResume },
+                  ]}
+                />
+              </div>
+            )}
+            {exit && !working && (
+              <div className={cn("enter-step", spaced && "mt-3")}>
+                <ExitRow
+                  exit={exit}
+                  onRestart={actions.onRestart}
+                  onCloseTask={actions.onCloseTask}
+                />
+              </div>
+            )}
+            {!working && !footer && context !== null && context >= CONTEXT_WARNING && (
+              <div className={cn("enter-step", spaced && "mt-3")}>
+                <ContextMeter percent={context} onCompact={actions.onCompact} />
+              </div>
+            )}
+            {footer && <div className={cn("enter-step", spaced && "mt-3")}>{footer}</div>}
+          </div>
         </div>
+        {leftAt !== null && (
+          <JumpToLatest
+            newSteps={Math.max(0, items.length - leftAt)}
+            needsYou={Boolean(footer)}
+            onClick={jumpToLatest}
+            className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2"
+          />
+        )}
       </div>
-      {leftAt !== null && (
-        <JumpToLatest
-          newSteps={Math.max(0, items.length - leftAt)}
-          needsYou={Boolean(footer)}
-          onClick={jumpToLatest}
-          className="absolute bottom-3 left-1/2 z-10 -translate-x-1/2"
-        />
-      )}
-    </div>
+    </ConversationFrozen>
   );
 }
+
+export const AgentConversation = memo(Conversation, (previous, next) =>
+  Boolean(previous.frozen && next.frozen),
+);

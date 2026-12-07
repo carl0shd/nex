@@ -30,9 +30,44 @@ export function insertsByTurn(
   return turns;
 }
 
+interface TimedCall {
+  startedAt?: string;
+  endedAt?: string;
+}
+
+interface PlacedItem {
+  kind: string;
+  at?: string;
+  call?: TimedCall;
+  calls?: readonly TimedCall[];
+}
+
+const callTime = (call: TimedCall) => time(call.startedAt ?? call.endedAt);
+
+function itemTime(item: PlacedItem): number {
+  if (item.at) return time(item.at);
+  if (item.call) return callTime(item.call);
+  const last = item.calls?.at(-1);
+  return last ? callTime(last) : Number.NaN;
+}
+
+// An "end" insert sits after the last step that started before it, so a memory saved
+// mid-turn stays where it happened instead of following the turn's newest step.
+function endIndex(items: readonly PlacedItem[], from: number, to: number, at: number): number {
+  if (Number.isNaN(at)) return to;
+  let timed = false;
+  for (let index = to; index > from; index--) {
+    const started = itemTime(items[index]);
+    if (Number.isNaN(started)) continue;
+    if (started <= at) return index;
+    timed = true;
+  }
+  return timed ? from : to;
+}
+
 export function insertsAfterItems(
   inserts: readonly ConversationInsert[],
-  items: readonly { kind: string; at?: string }[],
+  items: readonly PlacedItem[],
 ): Map<number, ConversationInsert[]> {
   const after = new Map<number, ConversationInsert[]>();
   if (inserts.length === 0 || items.length === 0) return after;
@@ -51,10 +86,10 @@ export function insertsAfterItems(
       start,
       list.filter((insert) => insert.place === "start"),
     );
-    add(
-      lastOfTurn,
-      list.filter((insert) => insert.place === "end"),
-    );
+    for (const insert of list) {
+      if (insert.place === "end")
+        add(endIndex(items, start, lastOfTurn, time(insert.at)), [insert]);
+    }
   }
   return after;
 }

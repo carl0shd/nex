@@ -1,22 +1,11 @@
-/** Shimmering label — signals the agent is processing. */
+import { cn } from "@/lib/utils";
+
 export function Shimmer({
   children,
-  className = "",
+  className,
 }: {
   children: React.ReactNode;
   className?: string;
 }) {
-  return (
-    <span
-      className={`inline-block bg-clip-text text-transparent ${className}`}
-      style={{
-        backgroundImage:
-          "linear-gradient(90deg, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%)",
-        backgroundSize: "200% 100%",
-        animation: "shimmer-text 1.8s linear infinite",
-      }}
-    >
-      {children}
-    </span>
-  );
+  return <span className={cn("shimmer-text", className)}>{children}</span>;
 }

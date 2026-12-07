@@ -3,6 +3,8 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "fs";
 import { cpus, totalmem } from "os";
 import { join } from "path";
 import * as settings from "@native/db/repositories/settings.repo";
+import { runJob } from "@native/jobs/jobs";
+import { windowTier } from "@native/jobs/tiers";
 import { readPreferences } from "@native/main/preferences";
 import { getNexDir } from "@native/paths";
 import { removeAppleLeftovers } from "./apple-leftovers";
@@ -14,17 +16,27 @@ import {
   composeRun,
   deleteColima,
   detectTools,
+  dockerPath,
   dockerRun,
   installTools,
   missingFormulas,
   startColima,
   stopColima,
   type ColimaSize,
+  type DockerTools,
 } from "./docker";
+import {
+  engineEpoch,
+  engineUsage,
+  forgetEngine,
+  freshEngine,
+  recordEngine,
+  type EngineSnapshot,
+} from "./engine-snapshot";
 import { envInstance } from "./instance";
 import { NEX_DOMAIN, NEX_LABEL, PROJECT_LABEL, projectKey } from "./labels";
 import { refreshNexAddresses, registerAddressCommands, unregisterAddressCommands } from "./nex-dns";
-import { adminAppleScript, friendlyError, gbFromBytes, memoryChoices } from "./parse";
+import { adminAppleScript, friendlyError, memoryChoices } from "./parse";
 import { blockedPorts } from "./proxy";
 import {
   completeSetup,
@@ -116,6 +128,7 @@ export async function ensureEngine(): Promise<void> {
     await startColima(colimaSize(), log);
   })().finally(() => {
     startingEngine = null;
+    forgetChecks();
   });
   await startingEngine;
   if (!(await colimaRunning())) throw new Error("Colima didn’t start.");
@@ -279,19 +292,50 @@ export function setupEnvironments(): EnvSetupState {
     writeFileSync(environmentLogPath(), `Nex environments setup · ${new Date().toISOString()}\n`);
     publish(newSetup(Date.now()));
   }
+  forgetChecks();
   running = exclusive(() => runSetup(from)).finally(() => {
     running = null;
+    forgetChecks();
   });
   return latest();
 }
 
-async function hostSupport(): Promise<{ macos: string; reason: EnvUnsupportedReason | null }> {
-  const macos = (await run("sw_vers", ["-productVersion"])).stdout.trim();
-  const major = Number(macos.split(".")[0]) || 0;
-  return { macos, reason: major >= MIN_MACOS ? null : "macos" };
+interface HostSupport {
+  macos: string;
+  reason: EnvUnsupportedReason | null;
 }
 
-async function nexUsage() {
+let knownHost: HostSupport | null = null;
+let knownTools: { binaries: string; tools: DockerTools } | null = null;
+
+function forgetChecks() {
+  knownTools = null;
+  forgetEngine();
+}
+
+async function hostSupport(): Promise<HostSupport> {
+  if (knownHost) return knownHost;
+  const macos = (await run("sw_vers", ["-productVersion"])).stdout.trim();
+  const major = Number(macos.split(".")[0]) || 0;
+  const host = { macos, reason: major >= MIN_MACOS ? null : ("macos" as const) };
+  if (macos) knownHost = host;
+  return host;
+}
+
+async function installedTools(): Promise<DockerTools> {
+  const binaries = `${colimaPath()}|${dockerPath()}`;
+  if (knownTools?.binaries === binaries) return knownTools.tools;
+  const tools = await detectTools();
+  knownTools = missingFormulas(tools).length === 0 ? { binaries, tools } : null;
+  return tools;
+}
+
+async function probeEngine(): Promise<EngineSnapshot> {
+  const since = engineEpoch();
+  if (!(await colimaRunning())) {
+    recordEngine(since, false);
+    return { at: Date.now(), running: false, containers: [], memory: new Map() };
+  }
   const [listed, stats] = await Promise.all([
     dockerRun([
       "ps",
@@ -304,15 +348,9 @@ async function nexUsage() {
     dockerRun(["stats", "--no-stream", "--format", "{{.Name}}\t{{.MemUsage}}"]),
   ]);
   const containers = listed.code === 0 ? parseDockerPs(listed.stdout) : [];
-  const prefix = `${envInstance().prefix}-`;
-  const bytes = [...(stats.code === 0 ? parseStats(stats.stdout) : new Map<string, number>())]
-    .filter(([name]) => name.startsWith(prefix))
-    .reduce((sum, [, value]) => sum + value, 0);
-  return {
-    containers: containers.length,
-    running: containers.filter((item) => item.state === "running").length,
-    usedGb: gbFromBytes(bytes),
-  };
+  const memory = stats.code === 0 ? parseStats(stats.stdout) : new Map<string, number>();
+  recordEngine(since, true, containers, memory);
+  return { at: Date.now(), running: true, containers, memory };
 }
 
 const NO_USAGE = { containers: 0, running: 0, usedGb: 0 };
@@ -320,9 +358,18 @@ const NO_USAGE = { containers: 0, running: 0, usedGb: 0 };
 export async function getEnvironmentStatus(): Promise<EnvironmentStatus> {
   const host = await hostSupport();
   const stored = readState();
-  const tools = await detectTools();
+  const tools = await installedTools();
   const installed = missingFormulas(tools).length === 0;
-  const up = installed && (await colimaRunning());
+  const engine = installed
+    ? (freshEngine() ??
+      (await runJob({
+        key: "environments:probe",
+        kind: "awaited",
+        tier: windowTier,
+        run: probeEngine,
+      })))
+    : null;
+  const up = engine?.running ?? false;
   return {
     supported: host.reason === null,
     reasonUnsupported: host.reason,
@@ -343,7 +390,7 @@ export async function getEnvironmentStatus(): Promise<EnvironmentStatus> {
       registered: !envInstance().ownsMacNetwork || refreshNexAddresses(),
     },
     blockedPorts: blockedPorts(),
-    usage: up ? await nexUsage() : NO_USAGE,
+    usage: engine?.running ? engineUsage(engine, `${envInstance().prefix}-`) : NO_USAGE,
     setup,
   };
 }
@@ -386,23 +433,26 @@ export async function removeProjectEnvironments(projectPath: string): Promise<vo
 }
 
 export function restartEnvironments(): Promise<void> {
+  forgetChecks();
   return exclusive(async () => {
     log("Restarting Colima");
     if (await colimaRunning()) await stopColima(log);
     await startColima(colimaSize(), log);
-  });
+  }).finally(forgetChecks);
 }
 
 export function repairAddresses(): Promise<void> {
+  forgetChecks();
   return exclusive(async () => {
     log("Repairing .nex addresses");
     if (envInstance().ownsMacNetwork && !refreshNexAddresses()) {
       await registerAddresses(() => {});
     }
-  });
+  }).finally(forgetChecks);
 }
 
 export function uninstallEnvironments(): Promise<void> {
+  forgetChecks();
   return exclusive(async () => {
     log("Removing environments");
     if (await colimaRunning()) {
@@ -416,5 +466,5 @@ export function uninstallEnvironments(): Promise<void> {
     for (const dir of [...LEGACY_DIRS, "compose"]) {
       rmSync(join(envDir(), dir), { recursive: true, force: true });
     }
-  });
+  }).finally(forgetChecks);
 }

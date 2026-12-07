@@ -283,7 +283,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `segmented-control` (text or icons), `switch`, `select-button`, `text-field`, `selection-mark`
   (clickable when it gets `onClick`), `option-card`,
   `agent-tile` (`ClaudeTile`), `agent-logo` (Claude or shell), `entity-chip` (`Monogram`, and `WorkspaceMonogram`, the one workspace badge everywhere, fed by `lib/workspace-mark.ts` `workspaceMark`), `meter`, `orbit`,
-  `shimmer`, `stream-text` (block caret), `spinner` (`Spinner`, `SpinnerArc` icon), `color-swatches`, `dither-progress`, `dither-field` (the effort slider's dot field), `dither-scene` (`DitherScene`: a dithered sea and sky at dawn, day, dusk or night — `scenePhase` from the hour — with drifting cumulus (clusters of puffs lit from above, clear of the sun or moon at the start), waves, the light's reflection, stars and meteors at night; opaque, drawn at half resolution with a 4×4 screen in three tones (`--scene-<phase>-0..2`), the only colored backdrop in the app; the light theme has its own palettes, paper as tone 0 and the phase's color as tone 2, so `HomeHero` follows the app theme; in Tasks it steps back by phase (`TASKS_SCENE_QUIET`: day dimmed with a filter, washed out in light, dawn and dusk under a 60% veil of tone 0, night as is); `focusRef` centers the quiet area behind that element; the Home background preference (`homeScene`: time of day, a fixed phase or off) goes through `homeScenePhase`; math in `lib/dither-scene.ts`), `slider` (`Slider`: a range input with a thin track and a round thumb), `checkbox` (square), `search-field` (search input with an optional key hint), `hover-swap` (`HoverSwap`: a row's detail cross-fades into its hover action), `expand` (`Expand`: a detail opens and closes by height and fade; its content mounts on first open), `side-scroll` (`SideScroll`: a row that scrolls sideways — wheel too — with a dark blurred fade on each edge that has more, centering the `data-scroll-focus` item when `focusKey` changes), `inline-code`, `inline-rename` (`InlineRename`) and `editable-text` (`EditableText`: text that turns into `InlineRename` on click, used for the task title), `service-chip` (`ServiceChip`: a status dot and a service name, pressed while its detail is open), `nex-logo` (`NexLogo`, the isotype on its own — never inside a tile — and `NexWordmark`), `logo-tile` (connector and MCP
+  `shimmer`, `stream-text` (block caret), `spinner` (`Spinner`, `SpinnerArc` icon), `color-swatches`, `dither-progress`, `dither-field` (the effort slider's dot field), `dither-scene` (`DitherScene`: a dithered sea and sky at dawn, day, dusk or night — `scenePhase` from the hour — with drifting cumulus (clusters of puffs lit from above, clear of the sun or moon at the start), waves, the light's reflection, stars and meteors at night; opaque, drawn at half resolution with a 4×4 screen in three tones (`--scene-<phase>-0..2`), the only colored backdrop in the app; the light theme has its own palettes, paper as tone 0 and the phase's color as tone 2, so `HomeHero` follows the app theme; in Tasks it steps back by phase (`TASKS_SCENE_QUIET`: day dimmed with a filter, washed out in light, dawn and dusk under a 60% veil of tone 0, night as is); `focusRef` centers the quiet area behind that element; the Home background preference (`homeScene`: time of day, a fixed phase or off) goes through `homeScenePhase`; `paused` holds the last frame (see Attention); math in `lib/dither-scene.ts`), `slider` (`Slider`: a range input with a thin track and a round thumb), `checkbox` (square), `search-field` (search input with an optional key hint), `hover-swap` (`HoverSwap`: a row's detail cross-fades into its hover action), `expand` (`Expand`: a detail opens and closes by height and fade; its content mounts on first open), `side-scroll` (`SideScroll`: a row that scrolls sideways — wheel too — with a dark blurred fade on each edge that has more, centering the `data-scroll-focus` item when `focusKey` changes), `inline-code`, `inline-rename` (`InlineRename`) and `editable-text` (`EditableText`: text that turns into `InlineRename` on click, used for the task title), `service-chip` (`ServiceChip`: a status dot and a service name, pressed while its detail is open), `nex-logo` (`NexLogo`, the isotype on its own — never inside a tile — and `NexWordmark`), `logo-tile` (connector and MCP
   logos). `segmented-control` also has a `bar` variant (icon-only, full width) and `switch` /
   `selection-mark` take `size="sm"`.
 - primitives: `menu` (`Menu`, `MenuItem`, `MenuLabel`, `MenuSeparator` over `GlideMenu`),
@@ -357,7 +357,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   in and out (`@tiptap/markdown`) — only what markdown can store, so no text color or underline —
   to-do lists and a `FormatToolbar` bubble on selection), `terminal/`
   (`ShellView` = `TerminalTabs` + one `TerminalSurface` (xterm) per terminal, themed from the
-  palette by `lib/terminal-theme.ts`), `browser/` (`AppTaskBrowser` = `BrowserPanel` (`AddressBar` with back, forward, reload or stop,
+  palette by `lib/terminal-theme.ts`; `PtyTerminal` attaches through `pty-link.ts`, see Attention), `browser/` (`AppTaskBrowser` = `BrowserPanel` (`AddressBar` with back, forward, reload or stop,
   the phone width toggle and a menu with "Open in your browser" and "Copy address") over
   `BrowserViewport` holding a real `<webview>` (`BrowserWebview`, partition `persist:nex-browser`,
   because the window's CSP header is set on the default session); `BrowserStart` when there is no
@@ -546,9 +546,12 @@ beautiful-ui everywhere:
   closing mounts the strip under the view (`useFocusMorphStore` `closing`), fades the content out and
   shrinks the surface onto the card's current rect while it fades and the card's content fades in. The
   strip keeps its scroll across focus (`scrollMemory` in `agent-strip.tsx`). The view fills the area beside the sidebar edge to edge, and while it is
-  open `ChromeGlass` turns solid (`bg-surface`, 200ms) so titlebar, sidebar and view are one surface. ⌘↵ and reduced motion stay instant.
+  open `ChromeGlass` turns solid (`bg-surface`, 200ms) and drops its blur once opaque, so titlebar, sidebar and view are one surface. ⌘↵ and reduced motion stay instant.
 - Rotations and toggles animate (chevrons, the switch knob); long-running agent states use `Shimmer`
-  or `Orbit`.
+  (the `shimmer-text` class) or `Orbit`.
+- **Nothing animates unseen:** under `[data-attention="background"]` or `"hidden"` (set on a task's
+  agent view, see Attention) every CSS animation is paused, and a sent bubble's sparkle runs once,
+  looping only on hover.
 - Focus is a 2px outline that follows the element's radius; fields use `shadow-focus`, and `GlideMenu`
   rows show focus with the sliding highlight instead of an outline.
 
@@ -566,7 +569,8 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
 --permission-prompt-tool stdio`, with `--session-id` for a new conversation and `--resume` after.
 
 - **In:** user messages and control requests (`initialize`, `interrupt`) as JSON lines on stdin.
-- **Out:** every line is forwarded as `AGENT_EVENT`; `stream_event` deltas are the live text, and
+- **Out:** each line goes out as `AGENT_EVENT` through the session's stream gate (see Attention), live
+  `user` lines with their tool result clipped by `slim`; `stream_event` deltas are the live text, and
   `result` ends the turn (`AGENT_STATE`). `can_use_tool` control requests become Nex permission
   cards (`agents/permissions.ts`); "Always allow" returns Claude's own `permission_suggestions`.
 - **History** is the transcript Claude writes (`agents/transcript.ts`); live messages carry the same
@@ -703,12 +707,14 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
     the note changes, and the agent restarts between turns, only when a layer is turned on or off.
   - **Journal** (`journal.ts`, parsing in `journal-parse.ts`, shared with the renderer through
     `lib/memory-journal.ts`): the hooks append `<KIOKU_HOME>/.kioku/sessions/<claude session id>.jsonl`
-    (the same file across `--resume`). Main watches that folder, maps the id to the task through its agent
+    (the same file across `--resume`). Main watches that folder, reads each file from its last complete
+    line (from the start again when its inode changes or it shrinks), maps the id to the task through its agent
     terminal and `pastClaudeSessions`, and sends `MEMORY_EVENT`s: `recalled`, `searched` hits and `opened`
     are reads, `saved`, `updated`, `replaced`, `merged` and `promoted` are writes. Lines repeated by a second
     copy of the hooks are dropped. Prompt recall only fires once the memories hold 30 pages; below that
     Claude searches, which counts too. `use-conversation-inserts.ts` turns them into one "Used N memories"
-    row per turn (`place: "start"`) and a "Saved to …" row per write (`place: "end"`).
+    row per turn (`place: "start"`) and a "Saved to …" row per write (`place: "end"`), placed after the
+    turn's last step that started before it (`insertsAfterItems`), so it stays where it happened.
   - **In the conversation** Claude's own `kioku` commands and its skill are memory rows
     (`lib/memory-tool-display.ts`: "Searched memory", "Saved to memory · <title>"; any other `kioku`
     call, such as `handoff`, `sync` or `doctor`, is a muted "Checked memory"), and the `/` picker
@@ -716,6 +722,90 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   - **Status** (`memoryStatus`): `off`, `installing`, `ready`, `failed` or `missing` (on but the install
     or the Personal memory is gone), with counts from `page list --count` (cached until a write).
 - Never drive the agent through a pty or by simulating keys.
+
+### Attention
+
+Nex spends on what the user looks at. Background tasks keep running (agents, environments,
+permissions, toasts, Needs you, the tray) but cost close to nothing until they are seen.
+
+- **Tiers** (`lib/attention.ts` `attentionFor`): `focused` (the focus view), `visible` (a strip card
+  on screen), `background` (off screen) and `hidden` (`document.hidden`: the window is hidden or
+  minimized; a visible window without focus, on a second screen, stays live). `isLive` is focused or
+  visible. `attention.store.ts` holds `visibleIds` (`AgentStrip`'s `usePublishOnScreen`, an
+  `IntersectionObserver` over the cards) and `windowVisible` (`watchWindowVisibility`, mounted in
+  `App.tsx`); the focused id is `workspace.store`'s `focusedTaskId`. Components read
+  `useTaskAttention(id)`, other code `attentionOf(id)`. The store sends main a report through
+  `setAttention` (`AGENT_ATTENTION`, at most every 50 ms and only when it changes); main
+  (`agents/attention.ts`) counts sessions as live only while the window is shown and not minimized, and
+  forgets them on a reload or a renderer crash.
+- **Stream gate** (`agents/stream-gate.ts`, one `StreamGate` per session in `agent-runner.ts`, pure
+  and tested): only `content_block_*` stream events are ever held. For a live session the text,
+  thinking and tool input deltas of one block merge and go out every 33 ms (`STREAM_FLUSH_MS`),
+  flushed before any other line and on every state change. For a background session they are
+  withheld while the gate tracks the open message (its start, each block's start, merged deltas and
+  stop, thinking tokens, usage); when the session turns live it replays that as `message_start`, each
+  block's start, one merged delta per block and its stop. `assistant`, `user`, `result`, `system` and
+  `message_*` lines, `AGENT_STATE`, permissions and everything main tracks always pass, so toasts,
+  Needs you, the tray and push never wait. Subagent stream events are dropped.
+- **Renderer fold** (`hooks/use-agent-live.ts`): events fold into each session's `LiveState` as they
+  arrive, with listeners per session; a live session publishes once per animation frame (100 ms
+  fallback), a non-live one at most once a second, and one that turns live publishes at once.
+- **Frozen cards:** an off-screen card stays mounted (`AppTaskAgent` keeps the queued messages and
+  `flushQueue`, so "Send now" works off screen; never unmount it to save work), but its conversation
+  freezes: `useTranscript(id, paused)` and `useAgentLiveSelect(id, select, paused)` hold their last
+  value, `AgentConversation` skips renders while `frozen` (`ConversationFrozen` context), streaming
+  text stops revealing and its root carries `data-attention`, which pauses its CSS animations. The
+  conversation and the +/- totals may be stale off screen; back on screen they catch up at once.
+- **One clock:** `hooks/use-clock.ts` (`useClock(interval)`, `usePassed(deadline)`) shares one timer
+  per interval, stops while the window is hidden and ticks once when it shows. Only the leaves that
+  print a time read it (`useConversationClock` stops for a frozen conversation); the conversation
+  itself ticks once a minute and the card has no timer of its own.
+- **Streaming text:** `useRevealedLength(text, live)` reveals by animation frame and shows everything
+  at once when not live; `MarkdownText` lexes the settled part once and only re-lexes past
+  `settledLength` (`lib/markdown-stream.ts`), the last open block.
+- **Chat history virtualization** (`HistoryList` in `agent-conversation.tsx`, math in
+  `lib/conversation-window.ts`): past 40 items (`WINDOW_AFTER_ITEMS`) and not while searching, rows go
+  through `@tanstack/react-virtual` with estimated heights (`estimateRowHeight`) and gaps for the
+  rest; the last 12 rows and a window's height of rows are always rendered (`alwaysShownFrom`), so
+  opening lands on the latest message, and `LiveTail` (the streaming blocks, which read the live
+  state themselves) sits after the list and is never virtualized. Every row a text selection spans
+  stays mounted (`useSelectedRows`), so copy gets all of it. Shorter histories use
+  `content-visibility: auto`. Chromium's scroll anchoring holds the view; the virtualizer never adjusts it.
+- **Scene:** `DitherScene` `paused` keeps its last frame and stops drawing while the focus view's
+  chrome is solid or the window is hidden (`HomeBackdrop`).
+- **Terminals** (`pty/manager.ts`, `pty/scrollback.ts`, `terminal/pty-link.ts`): main sends `PTY_DATA`
+  only to attached terminals, each chunk with its `{ epoch, end }` mark. A mounted `PtyTerminal`
+  attaches (`ptyAttach`) with the last mark it saw and gets only what came after, or the whole
+  scrollback with `reset` when the epoch changed or that part was trimmed (`replaySince`; 1 MB kept,
+  trimmed past 1.5 MB). It detaches (`ptyDetach`) when the window hides or it unmounts, keeping its
+  screen and mark in `lib/terminal-snapshots.ts`; off-screen shells unmount through `useNearViewport`.
+  Shell scrollback reaches disk every 3 s, written async and renamed into place.
+- **Usage** (`usage/ingest.ts`, plan in `scan-plan.ts`): a transcript change rescans only the files
+  that changed; a full scan runs hourly, when a new account folder is watched or when the watcher
+  can't name the file, and stale scan state is pruned in chunks of 500. Scans are a `refresh` job
+  (the launch scan too), so they wait while the window is hidden; Refresh in the panel runs at once.
+- **Background jobs** (`native/jobs/`, scheduling pure in `job-plan.ts`): main's polling and git work
+  goes through `runJob({ key, kind, tier, run })`. The tier follows attention (`jobs/tiers.ts`:
+  `worktreeTier` from the live sessions on that worktree, `windowTier` for app-wide work) and is
+  re-read while a job waits: `focused` runs at once (2 at a time), `visible` shares 2 live slots,
+  `background` and `hidden` share 1 slot. One run per key: requests during a run fold into one
+  follow-up and every caller settles with it. `awaited` jobs (diff, totals and file lists from IPC,
+  Claude's tools) never wait for an interval or the window; the renderer's diff and totals count as at
+  least `visible` (`viewedWorktreeTier`: a card asks before its attention report lands), so low
+  priority covers the environments and usage work, not git a card waits on; `upkeep` (the
+  environments tick) and `refresh` (usage scans) repeat at most every 15 s off screen (30 s hidden),
+  and `refresh` pauses while the window is hidden. A run over 5 s or a failure backs its key off
+  (2 s doubling to 60 s); a `tooLarge` result trips the breaker, which answers with that result
+  (requests made during that run too) for 20 s doubling to 3 min; when anyone got that held answer,
+  the hold's end calls the job's `askAgain` (totals nudge the worktree's watcher, so the card asks
+  again). The done toast waits at most 1.5 s for totals, then goes out with the reply instead.
+- **Low priority:** a job at `background` or `hidden` runs inside an `AsyncLocalStorage` scope
+  (`jobs/qos.ts`), and `runGit` and the environments' `run` start their commands through
+  `/usr/sbin/taskpolicy -b` there (efficiency cores, throttled I/O; it execs in place, so kill and
+  exit codes still work). Long-lived work started from a job (environment starts and idle pauses, the
+  proxy's listeners) runs `outsideJobs`. Diff, totals and listings stay in main: with no spawn per
+  untracked file a pass is a handful of git calls, so a `utilityProcess` isn't needed.
+- Git, environments and the memory journal have their own rules in Diff viewer, Environments and Memory.
 
 ### Environments
 
@@ -775,7 +865,14 @@ filled from the image and traefik all behave as in compose.
   main service as below.
 - **Status:** a 15 s poll reads `docker ps` filtered by Nex's label (project, service, state, exit code)
   and `docker stats`; a service that stops is "down" with its exit code and last log line. When Nex
-  starts it reconciles the stored records with what runs (all stopped → paused).
+  starts it reconciles the stored records with what runs (all stopped → paused). The poll records an
+  `engine-snapshot.ts` that the environment status reuses for 20 s instead of asking Docker again;
+  the macOS version is read once, and the installed tools, once none is missing, are kept until setup,
+  repair, restart, uninstall or starting the engine forget them (`forgetChecks`). The renderer's 20 s status refresh skips while the window is hidden
+  and catches up when it shows. The poll is the `environments:tick` upkeep job (never overlaps, keeps
+  running while hidden every 30 s) and skips `docker stats` while the window is hidden, since only
+  the screen and the queue use memory and admitting a queued environment measures again; a status
+  read with no fresh snapshot is the `environments:probe` job.
 - **Hot reload** (verified on Colima 0.10): edits on the Mac don't fire inotify inside the containers
   through virtiofs, even with `--mount-inotify` (only new files show up, as an attribute change). Nex
   watches each running task's worktree, maps the paths through the compose's writable bind mounts
@@ -888,8 +985,8 @@ overrides are mix targets, not the final colors. Never set `scrollbar-width`/`sc
 inside `.nex-diff-list`: Chromium then drops the `::-webkit-scrollbar` rules Pierre measures. Use
 `CodeView`, not the standalone `FileDiff` (it renders an empty `<pre>` here). Virtualization is turned off on
 purpose (`DiffList` sets an overscan taller than any diff): measuring files as they scroll in made
-the list jump; the estimates in `ITEM_METRICS` still have to match the header and line heights. Git data is not wired
-yet; when it is, these rules from the previous version apply:
+the list jump; the estimates in `ITEM_METRICS` still have to match the header and line heights. The
+patch is parsed into files by `lib/worktree-changes.ts`:
 
 - **What it shows:** what isn't pushed yet — from `merge-base(origin/<branch>, HEAD)` (or the
   upstream) when the branch is on origin, else from `merge-base(baseBranch, HEAD)`, through the
@@ -897,8 +994,27 @@ yet; when it is, these rules from the previous version apply:
   recreated would otherwise appear twice, so untracked files already present in the tracked diff
   are filtered out — the renderer keys files by path and needs them unique.
 - **Refresh:** `native/git/watcher.ts` watches the worktree (recursive, skipping `node_modules` and
-  build dirs) plus its git dir for commits and the shared `refs/remotes` for pushes, debounced, and pushes `GIT_WORKTREE_CHANGED`. The
-  renderer subscribes through `hooks/use-worktree-diff.ts`. There is no polling.
+  build dirs) plus its git dir for commits and the shared `refs/remotes` for pushes, debounced 250 ms
+  and at most 1 s after the first event, and pushes `GIT_WORKTREE_CHANGED`; `worktreeVersion` lets
+  `listWorktreeFiles` keep its listing until a file event. There is no polling.
+- **Totals vs patch** (`hooks/use-worktree-changes.ts`): a strip card's +/- and file list come from
+  `getWorktreeTotals` (`git diff --raw --numstat -z`, `native/git/diff-totals.ts`, plus line counts
+  of untracked files); the full patch (`getWorktreeDiff`) loads only for the Changes view and the focus
+  view. One cache per worktree and base (24 idle entries kept) shares a single watcher, watches only
+  while the card is live and the window visible, and runs one load at a time with one queued after it;
+  main runs each diff, totals and file listing as a job (see Attention) keyed per worktree.
+- **Untracked files** (`git/untracked-patch.ts`, tested against real git): one `ls-files --others`,
+  then Node `lstat`s and reads each file and writes the "new file" patch git would (mode 100755 or
+  120000 for links, `index 0000000..<blob id>`, `Binary files … differ` for a NUL in the first 8000
+  bytes, the no-newline marker, a tab after a name with a space); only names git would C-quote
+  spawn `git diff --no-index`. At most 200 files, 2 MB each (bigger ones skipped) and 16 MB in all:
+  past the count or the budget the result is `tooLarge`, shown as "too large to count" where the +/-
+  goes (`DiffStat`) and in the done toast, and the totals job's breaker holds it (see Attention).
+- **Self-triggers:** `git diff <base>` refreshes `.git/index` even with `GIT_OPTIONAL_LOCKS=0`, so the
+  git dir watcher ignores `index` and `index.lock`; `.pnpm-store` is skipped like `node_modules`.
+
+These rules come from the previous version and apply once the viewer's own stores are back:
+
 - **Re-render contract:** `CodeView` only re-reads an item when its `version` changes, and Pierre
   only re-highlights when the `cacheKey` changes. `diff.store.ts` therefore hashes each file's
   content into a version and derives the cache key from it; `diff-viewer.tsx` folds the collapsed

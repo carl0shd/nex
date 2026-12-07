@@ -1,16 +1,36 @@
-import { mkdirSync, readdirSync, readFileSync, statSync, watch, type FSWatcher } from "fs";
+import {
+  closeSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  statSync,
+  watch,
+  type FSWatcher,
+} from "fs";
 import { join } from "path";
 import { pastClaudeSessions } from "@native/agents/agent-history";
 import * as terminalRepo from "@native/db/repositories/terminal.repo";
 import { forgetCount, sourceOf } from "@native/memory/brains";
 import { memoryChanged, sendMemoryEvent } from "@native/memory/events";
-import { journalEvents, pageMentions, type PageMention } from "@native/memory/journal-parse";
+import {
+  completeLines,
+  journalEventsFrom,
+  newJournalCursor,
+  pageMentions,
+  type JournalCursor,
+  type PageMention,
+} from "@native/memory/journal-parse";
 import { memoryPaths } from "@native/memory/kioku";
 import type { MemoryEvent, MemoryRef } from "@native/memory/types";
 
 interface JournalFile {
+  ino: number;
   size: number;
   mtimeMs: number;
+  offset: number;
+  cursor: JournalCursor;
   events: MemoryEvent[];
   sent: Set<string>;
 }
@@ -45,6 +65,33 @@ function claudeSessionsOf(sessionId: string): string[] {
   return [...new Set([...pastClaudeSessions(sessionId), ...current])];
 }
 
+function readBytes(path: string, from: number, to: number): Buffer | null {
+  let fd: number;
+  try {
+    fd = openSync(path, "r");
+  } catch {
+    return null;
+  }
+  try {
+    const buffer = Buffer.allocUnsafe(Math.max(to - from, 0));
+    return buffer.subarray(0, readSync(fd, buffer, 0, buffer.length, from));
+  } catch {
+    return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+const emptyJournal = (ino: number, sent: Set<string>): JournalFile => ({
+  ino,
+  size: 0,
+  mtimeMs: 0,
+  offset: 0,
+  cursor: newJournalCursor(),
+  events: [],
+  sent,
+});
+
 function readJournal(claudeSessionId: string, sessionId: string): JournalFile | null {
   const path = journalPath(claudeSessionId);
   let stat;
@@ -55,20 +102,25 @@ function readJournal(claudeSessionId: string, sessionId: string): JournalFile | 
     return null;
   }
   const known = files.get(path);
-  if (known && known.size === stat.size && known.mtimeMs === stat.mtimeMs) return known;
-  let content: string;
-  try {
-    content = readFileSync(path, "utf8");
-  } catch {
-    return known ?? null;
+  if (
+    known &&
+    known.ino === stat.ino &&
+    known.size === stat.size &&
+    known.mtimeMs === stat.mtimeMs
+  ) {
+    return known;
   }
-  const events = journalEvents(content, { sessionId, claudeSessionId, sourceOf });
-  const file = {
-    size: stat.size,
-    mtimeMs: stat.mtimeMs,
-    events,
-    sent: known?.sent ?? new Set<string>(),
-  };
+  const rewritten = !known || known.ino !== stat.ino || stat.size < known.offset;
+  const file = rewritten ? emptyJournal(stat.ino, known?.sent ?? new Set()) : known;
+  const bytes = readBytes(path, file.offset, stat.size);
+  if (!bytes) return known ?? null;
+  const { lines, bytes: consumed } = completeLines(bytes);
+  const options = { sessionId, claudeSessionId, sourceOf };
+  for (const event of journalEventsFrom(lines, file.cursor, options)) file.events.push(event);
+  file.offset += consumed;
+  file.ino = stat.ino;
+  file.size = stat.size;
+  file.mtimeMs = stat.mtimeMs;
   files.set(path, file);
   return file;
 }
@@ -78,7 +130,9 @@ export function memoryEvents(sessionId: string): MemoryEvent[] {
     const file = readJournal(claudeSessionId, sessionId);
     if (!file) return [];
     for (const event of file.events) file.sent.add(event.id);
-    return file.events;
+    return file.events.map((event) =>
+      event.sessionId === sessionId ? event : { ...event, sessionId },
+    );
   });
 }
 
@@ -91,7 +145,7 @@ function journalChanged(claudeSessionId: string) {
   for (const event of file.events) {
     if (file.sent.has(event.id)) continue;
     file.sent.add(event.id);
-    sendMemoryEvent(event);
+    sendMemoryEvent(event.sessionId === sessionId ? event : { ...event, sessionId });
     if (event.kind === "saved") {
       forgetCount(event.hit.brain);
       wrote = true;

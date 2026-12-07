@@ -79,7 +79,7 @@ export function SubagentSheetView({
             branch={branch}
             base={base}
             working={running}
-            thinkingSeconds={0}
+            thinkingSince={null}
             thinkingTokens={0}
             liveBlocks={[]}
             className="min-h-0 flex-1"

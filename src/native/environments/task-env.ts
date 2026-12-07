@@ -11,8 +11,13 @@ import * as settings from "@native/db/repositories/settings.repo";
 import * as terminalRepo from "@native/db/repositories/terminal.repo";
 import type { Project, ProjectEnvironment, Session, Terminal } from "@native/db/types";
 import { isIgnored } from "@native/git/watcher";
+import { isWindowLive } from "@native/agents/attention";
+import { runJob } from "@native/jobs/jobs";
+import { outsideJobs } from "@native/jobs/qos";
+import { windowTier } from "@native/jobs/tiers";
 import { readPreferences } from "@native/main/preferences";
 import { awaitServices } from "./compose-ready";
+import { engineEpoch, recordEngine } from "./engine-snapshot";
 import {
   containerMemory,
   downProject,
@@ -987,23 +992,40 @@ async function observe(live: Live, containers: readonly DockerContainer[]) {
   }
 }
 
+// Memory only feeds what's on screen; admitting a queued environment measures it again.
+async function measureShown(
+  since: number,
+  containers: readonly DockerContainer[],
+): Promise<ReadonlyMap<string, number> | null> {
+  if (!isWindowLive()) return null;
+  const memory = await measure();
+  recordEngine(since, true, containers, memory);
+  return memory;
+}
+
 async function tick(): Promise<void> {
   refreshNexAddresses();
   if (!environmentsEnabled()) return;
-  await reconcileOnce();
+  await outsideJobs(reconcileOnce);
   const watched = [...envs.values()].filter((live) => ACTIVE.has(live.state.status));
   if (watched.length === 0 && queue.length === 0) return;
-  if (!(await engineRunning())) return;
+  const since = engineEpoch();
+  if (!(await engineRunning())) {
+    recordEngine(since, false);
+    return;
+  }
   await checkProxyPorts().catch(() => {});
   const containers = await nexContainers();
-  const memory = await measure();
+  const memory = await measureShown(since, containers);
   for (const live of watched) {
-    const project = `${composeProject(live.state.slug)}-`;
-    const bytes = [...memory]
-      .filter(([name]) => name.startsWith(project))
-      .reduce((sum, [, value]) => sum + value, 0);
-    const usedGb = gbFromBytes(bytes);
-    if (usedGb !== live.state.usedGb) update(live, { usedGb });
+    if (memory) {
+      const project = `${composeProject(live.state.slug)}-`;
+      const bytes = [...memory]
+        .filter(([name]) => name.startsWith(project))
+        .reduce((sum, [, value]) => sum + value, 0);
+      const usedGb = gbFromBytes(bytes);
+      if (usedGb !== live.state.usedGb) update(live, { usedGb });
+    }
     if (live.state.status === "running" || live.state.status === "down") {
       await observe(live, containers);
     }
@@ -1016,10 +1038,12 @@ async function tick(): Promise<void> {
     if (idle !== live.state.idle) update(live, { idle });
   }
   const after = pauseAfterMs(readPreferences().envPauseAfter);
-  for (const sessionId of idleToPause(all, now, after)) {
-    void pauseTaskEnvironment(sessionId, "idle", after ? Math.round(after / 60_000) : undefined);
-  }
-  if (queue.length > 0) void advance();
+  outsideJobs(() => {
+    for (const sessionId of idleToPause(all, now, after)) {
+      void pauseTaskEnvironment(sessionId, "idle", after ? Math.round(after / 60_000) : undefined);
+    }
+    if (queue.length > 0) void advance();
+  });
 }
 
 async function reconcile(): Promise<void> {
@@ -1110,7 +1134,13 @@ export async function initTaskEnvironments(): Promise<void> {
     const live = liveFor(sessionId);
     if (live && startsByItself(live.state, turnedOff(sessionId))) startTaskEnvironment(sessionId);
   });
-  setInterval(() => void tick().catch(() => {}), POLL_MS);
+  setInterval(
+    () =>
+      void runJob({ key: "environments:tick", kind: "upkeep", tier: windowTier, run: tick }).catch(
+        () => {},
+      ),
+    POLL_MS,
+  );
   await reconcileOnce();
 }
 

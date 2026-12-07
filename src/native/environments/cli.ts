@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import { lowPriority } from "@native/jobs/qos";
 import { friendlyError } from "./parse";
 
 export type EnvLog = (line: string) => void;
@@ -46,7 +47,8 @@ export function run(command: string, args: readonly string[], options: RunOption
     };
     const outLines = splitLines(emit);
     const errLines = splitLines(emit);
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], env: options.env });
+    const [program, argv] = lowPriority(command, args);
+    const child = spawn(program, argv, { stdio: ["ignore", "pipe", "pipe"], env: options.env });
     const timer = setTimeout(() => child.kill("SIGTERM"), timeoutMs);
     options.signal?.addEventListener("abort", () => child.kill("SIGTERM"), { once: true });
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {

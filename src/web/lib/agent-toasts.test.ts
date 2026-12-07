@@ -55,6 +55,7 @@ describe("summaries", () => {
       ]),
     ).toBe("2 files changed · +13 −2");
     expect(changesSummary([])).toBe("");
+    expect(changesSummary([{ added: 1, removed: 0 }], true)).toBe("Too many new files to count");
   });
 
   it("keeps the first line of the reply", () => {

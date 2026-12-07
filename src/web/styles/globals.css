@@ -2159,6 +2159,16 @@ body {
     clip-path 250ms var(--ease-out-strong),
     background-color 200ms var(--ease-out-strong);
 }
+/* The blur goes only once the fill is opaque, so the scene never shows through sharp. */
+.chrome-glass[data-solid],
+.chrome-corner[data-solid] {
+  backdrop-filter: none;
+  transition:
+    left 250ms var(--ease-out-strong),
+    clip-path 250ms var(--ease-out-strong),
+    background-color 200ms var(--ease-out-strong),
+    backdrop-filter 0s linear 200ms;
+}
 
 .dither-scene {
   image-rendering: pixelated;
@@ -3530,4 +3540,33 @@ body[data-dragging] * {
 }
 .reduce-transparency * {
   backdrop-filter: none !important;
+}
+
+.shimmer-text {
+  display: inline-block;
+  color: transparent;
+  background-image: linear-gradient(90deg, var(--ink-3) 35%, var(--ink) 50%, var(--ink-3) 65%);
+  background-size: 200% 100%;
+  background-clip: text;
+  animation: shimmer-text 1.8s linear infinite;
+}
+
+[data-attention="background"] *,
+[data-attention="background"] *::before,
+[data-attention="background"] *::after,
+[data-attention="hidden"] *,
+[data-attention="hidden"] *::before,
+[data-attention="hidden"] *::after {
+  animation-play-state: paused !important;
+}
+
+.user-bubble .sparkle-word,
+.user-bubble .sparkle-word::before,
+.user-bubble .sparkle-word::after {
+  animation-iteration-count: 1;
+}
+.user-bubble:hover .sparkle-word,
+.user-bubble:hover .sparkle-word::before,
+.user-bubble:hover .sparkle-word::after {
+  animation-iteration-count: infinite;
 }

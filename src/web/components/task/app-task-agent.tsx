@@ -1,4 +1,13 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import type { AgentMessage } from "@native/agents/agent-runner";
 import type { AgentSettings } from "@native/agents/agent-settings";
 import { modeFromCli } from "@native/agents/cli-modes";
@@ -6,12 +15,13 @@ import type { McpServer } from "@native/agents/mcp-servers";
 import type { PermissionRequest } from "@native/agents/permissions";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { AddServerDialog } from "@/components/composer/add-server-dialog";
+import type { Attachment } from "@/components/composer/attachments";
 import { Composer, type ComposerHandle } from "@/components/composer/composer";
 import { Overlay } from "@/components/primitives/overlay";
 import type { Effort } from "@/components/composer/effort";
 import type { PermissionMode } from "@/components/composer/permission-menu";
 import type { ChangedFile } from "@/components/changes/diff-file";
-import { AgentConversation } from "@/components/task/agent-conversation";
+import { AgentConversation, type ConversationActions } from "@/components/task/agent-conversation";
 import { PlanApproval } from "@/components/task/block-cards";
 import { DropOverlay } from "@/components/composer/drop-overlay";
 import { ImageViewer } from "@/components/task/image-viewer";
@@ -22,15 +32,15 @@ import { TaskEmptyState } from "@/components/task/task-empty-state";
 import { AppEnvStartStatus } from "@/components/environment/app-task-environment";
 import type { ImageNames } from "@/components/task/user-message";
 import { useAgentContext } from "@/hooks/use-agent-context";
-import { clearAgentExit, useAgentLive } from "@/hooks/use-agent-live";
+import { clearAgentExit, useAgentLiveSelect } from "@/hooks/use-agent-live";
 import { useFileDrop } from "@/hooks/use-file-drop";
-import { useNow } from "@/hooks/use-now";
+import { usePassed } from "@/hooks/use-clock";
 import { useOnline } from "@/hooks/use-online";
 import { useTranscript } from "@/hooks/use-transcript";
 import { useAgentTasks } from "@/hooks/use-agent-tasks";
 import { useConversationInserts } from "@/hooks/use-conversation-inserts";
 import { SubagentSheet } from "@/components/task/subagent-sheet";
-import { mergeEntries, turnTokens } from "@/lib/agent-live";
+import { mergeEntries, type LiveState } from "@/lib/agent-live";
 import { connectorGroups } from "@/lib/connectors";
 import { notifyCompact } from "@/lib/notify";
 import { agentMessage, messageText } from "@/lib/agent-message";
@@ -44,6 +54,7 @@ import { remindAtReset } from "@/lib/limit-reminders";
 import { slashSettings } from "@/lib/slash-settings";
 import { buildConversation, recentFiles } from "@/lib/transcript";
 import { withoutImageMarkers } from "@/lib/user-message";
+import { isLive, useTaskAttention } from "@/stores/attention.store";
 import { useCloseTaskStore } from "@/stores/close-task.store";
 import { usePermissionStore } from "@/stores/permission.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
@@ -114,6 +125,24 @@ export interface AgentHandle {
   focusReply: (insert?: string) => void;
 }
 
+const selectEntries = (state: LiveState) => state.entries;
+const selectExit = (state: LiveState) => state.exit;
+const selectCompacting = (state: LiveState) => Boolean(state.compacting);
+const selectPermissionMode = (state: LiveState) => state.permissionMode;
+const selectSubagents = (state: LiveState) => state.subagents;
+const manageConnectors = () =>
+  void window.api.openExternalUrl("https://claude.ai/settings/connectors");
+const pickFiles = async () =>
+  (await window.api.pickFiles()).map((path) => ({ name: baseName(path), path }));
+
+function useStableEvent<A extends unknown[], R>(handler: (...args: A) => R): (...args: A) => R {
+  const latest = useRef(handler);
+  useLayoutEffect(() => {
+    latest.current = handler;
+  });
+  return useCallback((...args: A) => latest.current(...args), []);
+}
+
 export function AppTaskAgent({
   sessionId,
   terminalId,
@@ -129,7 +158,7 @@ export function AppTaskAgent({
 }: {
   ref?: Ref<AgentHandle>;
   focused: boolean;
-  changedFiles: readonly ChangedFile[];
+  changedFiles: readonly Pick<ChangedFile, "path" | "status">[];
   sessionId: string;
   terminalId: string;
   cwd: string;
@@ -139,7 +168,10 @@ export function AppTaskAgent({
   onOpenInTerminal?: (command: string) => void;
   onViewChanges?: () => void;
 }) {
-  const transcript = useTranscript(terminalId);
+  const attention = useTaskAttention(sessionId);
+  const onScreen = isLive(attention);
+  const frozen = !onScreen;
+  const transcript = useTranscript(terminalId, frozen);
   const agentTasks = useAgentTasks(sessionId);
   const inserts = useConversationInserts(sessionId);
   const tasksByCall = useMemo(
@@ -147,7 +179,10 @@ export function AppTaskAgent({
     [agentTasks],
   );
   const [subagent, setSubagent] = useState<{ toolUseId: string; title: string } | null>(null);
-  const stopTask = (taskId: string) => void window.api.stopAgentTask(sessionId, taskId);
+  const stopTask = useCallback(
+    (taskId: string) => void window.api.stopAgentTask(sessionId, taskId),
+    [sessionId],
+  );
   const [settings, setSettings] = useState<AgentSettings | null>(
     () => knownSettings.get(sessionId) ?? null,
   );
@@ -155,9 +190,12 @@ export function AppTaskAgent({
   const [commands, setCommands] = useState<SlashCommand[]>([]);
   const [servers, setServers] = useState<McpServer[]>([]);
   const [addingServer, setAddingServer] = useState(false);
-  const loadServers = () => void window.api.mcpStatus(sessionId).then(setServers);
+  const loadServers = useCallback(
+    () => void window.api.mcpStatus(sessionId).then(setServers),
+    [sessionId],
+  );
   const mcpRequest = useRef<Promise<McpServer[]> | null>(null);
-  const fetchServers = () => {
+  const fetchServers = useCallback(() => {
     mcpRequest.current ??= window.api
       .mcpStatus(sessionId)
       .then((next) => {
@@ -168,40 +206,58 @@ export function AppTaskAgent({
         mcpRequest.current = null;
       });
     return mcpRequest.current;
-  };
+  }, [sessionId]);
   const [busyServers, setBusyServers] = useState<ReadonlySet<string>>(new Set());
-  const updateServer = (name: string, change: () => Promise<McpServer[]>) => {
+  const updateServer = useCallback((name: string, change: () => Promise<McpServer[]>) => {
     setBusyServers((current) => new Set([...current, name]));
     void change()
       .then(setServers)
       .finally(() =>
         setBusyServers((current) => new Set([...current].filter((item) => item !== name))),
       );
-  };
-  const toggleServer = (name: string, enabled: boolean) =>
-    updateServer(name, () => window.api.mcpToggle(sessionId, name, enabled));
-  const retryServer = (name: string) =>
+  }, []);
+  const toggleServer = useCallback(
+    (name: string, enabled: boolean) =>
+      updateServer(name, () => window.api.mcpToggle(sessionId, name, enabled)),
+    [sessionId, updateServer],
+  );
+  const retryServer = useStableEvent((name: string) =>
     updateServer(name, () =>
       servers.find((server) => server.name === name)?.status === "needs-auth"
         ? window.api.mcpSignIn(sessionId, name)
         : window.api.mcpReconnect(sessionId, name),
-    );
-  useEffect(() => {
-    let cancelled = false;
+    ),
+  );
+  const removeServer = useCallback(
+    (name: string) => updateServer(name, () => window.api.mcpRemove(sessionId, name)),
+    [sessionId, updateServer],
+  );
+  const addServer = useCallback(() => setAddingServer(true), []);
+  const connectors = useMemo(() => connectorGroups(servers, busyServers), [servers, busyServers]);
+  const filesFor = useRef<string | null>(null);
+  const loadWorktreeFiles = () => {
+    if (filesFor.current === cwd) return;
+    filesFor.current = cwd;
     void window.api
       .listWorktreeFiles(cwd)
       .then(
         (entries) =>
-          !cancelled &&
+          filesFor.current === cwd &&
           setWorktreeFiles(
             entries.filter((entry) => entry.type === "file").map((entry) => entry.path),
           ),
       )
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [cwd]);
+      .catch(() => {
+        if (filesFor.current === cwd) filesFor.current = null;
+      });
+  };
+  const loadWorktreeFilesNow = useRef(loadWorktreeFiles);
+  useEffect(() => {
+    loadWorktreeFilesNow.current = loadWorktreeFiles;
+  });
+  useEffect(() => {
+    if (onScreen) loadWorktreeFilesNow.current();
+  }, [onScreen, cwd]);
   useEffect(() => {
     let cancelled = false;
     const load = () =>
@@ -235,7 +291,11 @@ export function AppTaskAgent({
       cancelled = true;
     };
   }, [sessionId]);
-  const live = useAgentLive(sessionId);
+  const liveEntries = useAgentLiveSelect(sessionId, selectEntries, frozen);
+  const exit = useAgentLiveSelect(sessionId, selectExit, frozen);
+  const busyCompacting = useAgentLiveSelect(sessionId, selectCompacting, frozen);
+  const permissionMode = useAgentLiveSelect(sessionId, selectPermissionMode, frozen);
+  const subagents = useAgentLiveSelect(sessionId, selectSubagents, frozen);
   const containerRef = useRef<HTMLDivElement>(null);
   const models = useAgentModels();
   const composerRef = useRef<ComposerHandle>(null);
@@ -254,9 +314,7 @@ export function AppTaskAgent({
   const runningSince = useWorkspaceStore((s) => s.runningSince[sessionId]);
   const setAgentRunning = useWorkspaceStore((s) => s.setAgentRunning);
   const showCloseTask = useCloseTaskStore((s) => s.show);
-  const now = useNow(working ? 1000 : 5000);
-  const thinkingSeconds = runningSince ? Math.max(0, Math.round((now - runningSince) / 1000)) : 0;
-  const entries = useMemo(() => mergeEntries(transcript, live.entries), [transcript, live.entries]);
+  const entries = useMemo(() => mergeEntries(transcript, liveEntries), [transcript, liveEntries]);
   const items = useMemo(() => buildConversation(entries), [entries]);
   const recent = useMemo(() => recentFiles(items, cwd), [items, cwd]);
   const files = useMemo<WorktreeFile[]>(() => {
@@ -279,35 +337,63 @@ export function AppTaskAgent({
   const contextUsage = useAgentContext(
     sessionId,
     focused,
-    `${working}-${Boolean(live.compacting)}-${items.length}`,
+    `${working}-${busyCompacting}-${items.length}`,
   );
   const context = contextUsage?.percent ?? null;
   const online = useOnline();
   const [, setOnlineCheck] = useState(0);
   const [resumedHere, setResumedHere] = useState(() => resumed.has(sessionId));
   const lastAt = lastActivity(entries);
-  const endedAt = !resumedHere && lastAt !== null && now - lastAt > ENDED_AFTER_MS ? lastAt : null;
-  const resume = () => {
+  const ended = usePassed(lastAt === null ? null : lastAt + ENDED_AFTER_MS + 1);
+  const endedAt = !resumedHere && ended ? lastAt : null;
+  const resume = useCallback(() => {
     resumed.add(sessionId);
     setResumedHere(true);
-  };
-  const allRequests = usePermissionStore((s) => s.requests);
-  const answering = usePermissionStore((s) => s.answering);
+  }, [sessionId]);
+  const request = usePermissionStore((s) =>
+    s.requests.find((item) => item.sessionId === sessionId),
+  );
+  const requestAnswering = usePermissionStore((s) =>
+    request ? s.answering.includes(request.id) : false,
+  );
   const answer = usePermissionStore((s) => s.answer);
-  const request = allRequests.find((item) => item.sessionId === sessionId);
-  const questions = request?.tool === "AskUserQuestion" ? questionsOf(request) : null;
+  const questions = useMemo(
+    () => (request?.tool === "AskUserQuestion" ? questionsOf(request) : null),
+    [request],
+  );
   const plan = request?.tool === "ExitPlanMode" ? String(request.input.plan ?? "") : null;
   const [picked, setPicked] = useState<{ requestId: string; answers: string[][] } | null>(null);
   const answers = picked && picked.requestId === request?.id ? picked.answers : [];
-  const userItems = items.filter((item) => item.kind === "user");
-  const promptHistory = userItems
-    .map((item) => withoutImageMarkers(item.text))
-    .filter((text, index, all) => text !== all[index - 1]);
+  const userItems = useMemo(() => items.filter((item) => item.kind === "user"), [items]);
+  const promptHistory = useMemo(
+    () =>
+      userItems
+        .map((item) => withoutImageMarkers(item.text))
+        .filter((text, index, all) => text !== all[index - 1]),
+    [userItems],
+  );
   const arrived = (message: (typeof sent)[number]) =>
     userItems.some((item) => item.text === message.text && !message.known.has(item.id));
-  const sending = sent.filter(
-    (message) => !arrived(message) && (working || now - message.at < SENDING_GRACE_MS),
+  const sending = useMemo(
+    () =>
+      sent.filter(
+        (message) =>
+          !userItems.some((item) => item.text === message.text && !message.known.has(item.id)),
+      ),
+    [sent, userItems],
   );
+  useEffect(() => {
+    if (working || sent.length === 0) return;
+    const firstExpiry = Math.min(...sent.map((message) => message.at)) + SENDING_GRACE_MS;
+    const timer = setTimeout(
+      () =>
+        setSent((current) =>
+          current.filter((message) => Date.now() - message.at < SENDING_GRACE_MS),
+        ),
+      Math.max(0, firstExpiry - Date.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [working, sent]);
   const prompt = request && permissionPrompt(request.tool, request.input, cwd);
 
   const showSending = (text: string) =>
@@ -346,12 +432,12 @@ export function AppTaskAgent({
     !items
       .slice(interruptedAt)
       .some((item) => item.kind === "divider" && INTERRUPTED_LABEL === item.label);
-  const interrupt = (reason: "interrupt" | "stop" = "stop") => {
+  const interrupt = useStableEvent((reason: "interrupt" | "stop" = "stop") => {
     if (working) setInterruptedAt(items.length);
     void window.api.agentInterrupt(sessionId, reason);
     setAgentRunning(sessionId, false);
-  };
-  const busyCompacting = Boolean(live.compacting);
+  });
+  const stop = useCallback(() => interrupt(), [interrupt]);
   const permission = request && !questions && plan === null ? request : null;
   useHotkey(
     "Escape",
@@ -392,12 +478,142 @@ export function AppTaskAgent({
     });
   };
 
+  const sendNow = useCallback(() => interrupt("interrupt"), [interrupt]);
+  const editQueued = useStableEvent((id: string) => {
+    const message = queued.find((item) => item.id === id);
+    setQueued((current) => current.filter((item) => item.id !== id));
+    if (message) composerRef.current?.replace(message.text);
+  });
+  const cancelQueued = useCallback(
+    (id: string) => setQueued((current) => current.filter((item) => item.id !== id)),
+    [],
+  );
+  const openInTerminal = useStableEvent((command: string) => onOpenInTerminal?.(command));
+  const viewChanges = useStableEvent(() => onViewChanges?.());
+  const continueOnAlternative = useStableEvent(() => {
+    if (!alternative) return;
+    void window.api
+      .switchAgentAccount(sessionId, alternative.id)
+      .then(() => window.api.agentSend(sessionId, "Continue where you left off."));
+  });
+  const signInAgain = useStableEvent(() => {
+    if (taskAccount) setSigningIn({ id: taskAccount.id, name: taskAccount.label });
+  });
+  const notifyAtReset = useStableEvent((at: Date) =>
+    remindAtReset({ id: sessionId, title: task ? task.title || task.name : "Your task" }, at, () =>
+      openTask(sessionId),
+    ),
+  );
+  const compact = useCallback(() => void window.api.agentSend(sessionId, "/compact"), [sessionId]);
+  const hasTerminal = Boolean(onOpenInTerminal);
+  const hasChanges = Boolean(onViewChanges);
+  const alternativeLabel = alternative?.label;
+  const signInLabel = taskAccount?.label;
+  const canLoadMcp = focused && !exit;
+  const actions = useMemo<ConversationActions>(
+    () => ({
+      onOpenImages: (images, index, names) => setViewer({ images, names, index }),
+      onRetryOnline: () => setOnlineCheck((count) => count + 1),
+      onResume: () => {
+        resume();
+        composerRef.current?.focus();
+      },
+      onStartFresh: () => {
+        resume();
+        void window.api.agentSend(sessionId, "/clear");
+      },
+      onOpenInTerminal: hasTerminal ? openInTerminal : undefined,
+      onOpenUrl: (url) => void window.api.openExternalUrl(url),
+      onViewChanges: hasChanges ? viewChanges : undefined,
+      onCompact: compact,
+      onCloseTask: () => showCloseTask(sessionId),
+      onRestart: () => {
+        clearAgentExit(sessionId);
+        void window.api.agentWarm(sessionId);
+      },
+      continueOn:
+        alternativeLabel === undefined
+          ? undefined
+          : { account: alternativeLabel, run: continueOnAlternative },
+      signIn: signInLabel === undefined ? undefined : { account: signInLabel, run: signInAgain },
+      onStopTask: stopTask,
+      onOpenSubagent: (toolUseId, title) => setSubagent({ toolUseId, title }),
+      onLoadMcpServers: canLoadMcp ? fetchServers : undefined,
+      mcp: { servers, busy: busyServers, onToggle: toggleServer, onRetry: retryServer },
+      onNotifyAtReset: notifyAtReset,
+    }),
+    [
+      sessionId,
+      resume,
+      hasTerminal,
+      openInTerminal,
+      hasChanges,
+      viewChanges,
+      compact,
+      showCloseTask,
+      alternativeLabel,
+      continueOnAlternative,
+      signInLabel,
+      signInAgain,
+      stopTask,
+      canLoadMcp,
+      fetchServers,
+      servers,
+      busyServers,
+      toggleServer,
+      retryServer,
+      notifyAtReset,
+    ],
+  );
+  const saveSettings = useCallback(
+    (next: AgentSettings) => {
+      knownSettings.set(sessionId, next);
+      void window.api.configureAgent(sessionId, next);
+    },
+    [sessionId],
+  );
+  const submit = useStableEvent(
+    ({ text, attachments }: { text: string; attachments: Attachment[] }) => {
+      if (request && questions) {
+        answerQuestions(text);
+        return;
+      }
+      if (request) {
+        void answer(request.id, { behavior: "deny", message: text });
+        return;
+      }
+      const typedSetting = slashSettings(text, models);
+      if (typedSetting) {
+        const current = knownSettings.get(sessionId) ?? settings;
+        if (current) changeSettings({ ...current, ...typedSetting });
+        return;
+      }
+      clearAgentExit(sessionId);
+      setInterruptedAt(null);
+      if (endedAt !== null) resume();
+      const isCommand = text.trimStart().startsWith("/");
+      const content = agentMessage(text, attachments);
+      if (working && !isCommand) {
+        setQueued((current) => [
+          ...current,
+          { id: crypto.randomUUID(), text: messageText(text, attachments), content },
+        ]);
+        return;
+      }
+      if (!isCommand) {
+        setAgentRunning(sessionId, true);
+        showSending(messageText(text, attachments));
+      }
+      void content.then((message) => window.api.agentSend(sessionId, message));
+    },
+  );
+
   const footer = request ? (
     questions ? (
       <QuestionCard
         questions={questions}
         answers={answers}
-        answering={answering.includes(request.id)}
+        answering={requestAnswering}
         onChange={(index, values) => {
           const next = [...answers];
           next[index] = values;
@@ -409,7 +625,7 @@ export function AppTaskAgent({
     ) : plan !== null ? (
       <PlanApproval
         title={planTitle(plan)}
-        answering={answering.includes(request.id)}
+        answering={requestAnswering}
         onApprove={() => {
           void answer(request.id, { behavior: "allow" });
           if (settings) changeSettings({ ...settings, mode: MODE_AFTER_PLAN });
@@ -425,7 +641,7 @@ export function AppTaskAgent({
           subject={prompt.subject}
           alwaysLabel={prompt.alwaysLabel}
           canRemember={request.canRemember}
-          answering={answering.includes(request.id)}
+          answering={requestAnswering}
           onAllow={() => void answer(request.id, { behavior: "allow" })}
           onAlwaysAllow={() => void answer(request.id, { behavior: "allow", remember: true })}
           onDeny={() => void answer(request.id, { behavior: "deny" })}
@@ -440,12 +656,14 @@ export function AppTaskAgent({
     !request &&
     sending.length === 0 &&
     queued.length === 0 &&
-    !live.exit;
+    !exit;
 
   return (
     <div
       ref={containerRef}
       {...dropHandlers}
+      data-attention={attention}
+      onFocusCapture={loadWorktreeFiles}
       className="relative flex min-h-0 flex-1 flex-col rounded-b-[inherit]"
     >
       {dragging && <DropOverlay images={dragging.images} files={dragging.files} />}
@@ -482,73 +700,23 @@ export function AppTaskAgent({
           branch={branch}
           base={base}
           working={working}
-          thinkingSeconds={thinkingSeconds}
-          thinkingTokens={turnTokens(live)}
-          liveBlocks={live.blocks}
-          subagents={live.subagents}
+          sessionId={sessionId}
+          frozen={frozen}
+          thinkingSince={runningSince ?? null}
+          subagents={subagents}
           tasks={tasksByCall}
-          retry={live.retry}
-          compacting={live.compacting}
+          compacting={busyCompacting}
           interrupting={interruptPending}
-          exit={live.exit}
+          exit={exit}
           offline={!online}
           endedAt={endedAt}
           context={context}
           sending={sending}
           queued={queued}
-          onQueuedSend={() => interrupt("interrupt")}
-          onQueuedEdit={(id) => {
-            const message = queued.find((item) => item.id === id);
-            setQueued((current) => current.filter((item) => item.id !== id));
-            if (message) composerRef.current?.replace(message.text);
-          }}
-          onQueuedCancel={(id) => setQueued((current) => current.filter((item) => item.id !== id))}
-          actions={{
-            onOpenImages: (images, index, names) => setViewer({ images, names, index }),
-            onRetryOnline: () => setOnlineCheck((count) => count + 1),
-            onResume: () => {
-              resume();
-              composerRef.current?.focus();
-            },
-            onStartFresh: () => {
-              resume();
-              void window.api.agentSend(sessionId, "/clear");
-            },
-            onOpenInTerminal,
-            onOpenUrl: (url) => void window.api.openExternalUrl(url),
-            onViewChanges,
-            onCompact: () => void window.api.agentSend(sessionId, "/compact"),
-            onCloseTask: () => showCloseTask(sessionId),
-            onRestart: () => {
-              clearAgentExit(sessionId);
-              void window.api.agentWarm(sessionId);
-            },
-            continueOn: alternative
-              ? {
-                  account: alternative.label,
-                  run: () =>
-                    void window.api
-                      .switchAgentAccount(sessionId, alternative.id)
-                      .then(() => window.api.agentSend(sessionId, "Continue where you left off.")),
-                }
-              : undefined,
-            signIn: taskAccount
-              ? {
-                  account: taskAccount.label,
-                  run: () => setSigningIn({ id: taskAccount.id, name: taskAccount.label }),
-                }
-              : undefined,
-            onStopTask: stopTask,
-            onOpenSubagent: (toolUseId, title) => setSubagent({ toolUseId, title }),
-            onLoadMcpServers: focused && !live.exit ? fetchServers : undefined,
-            mcp: { servers, busy: busyServers, onToggle: toggleServer, onRetry: retryServer },
-            onNotifyAtReset: (at) =>
-              remindAtReset(
-                { id: sessionId, title: task ? task.title || task.name : "Your task" },
-                at,
-                () => openTask(sessionId),
-              ),
-          }}
+          onQueuedSend={sendNow}
+          onQueuedEdit={editQueued}
+          onQueuedCancel={cancelQueued}
+          actions={actions}
           searchable={focused}
           footer={footer}
         />
@@ -589,33 +757,23 @@ export function AppTaskAgent({
           models={models}
           key={`${settings.model}-${settings.effort}`}
           defaultMode={
-            ((live.permissionMode && modeFromCli(live.permissionMode)) ||
-              settings.mode) as PermissionMode
+            ((permissionMode && modeFromCli(permissionMode)) || settings.mode) as PermissionMode
           }
           defaultModel={settings.model}
           defaultEffort={settings.effort as Effort}
           contextUsage={contextUsage}
-          onCompact={() => void window.api.agentSend(sessionId, "/compact")}
-          connectors={connectorGroups(servers, busyServers)}
+          onCompact={compact}
+          connectors={connectors}
           onConnectorsOpen={loadServers}
           onConnectorToggle={toggleServer}
           onConnectorRetry={retryServer}
-          onConnectorRemove={(name) =>
-            updateServer(name, () => window.api.mcpRemove(sessionId, name))
-          }
-          onAddServer={() => setAddingServer(true)}
-          onManageConnectors={() =>
-            void window.api.openExternalUrl("https://claude.ai/settings/connectors")
-          }
+          onConnectorRemove={removeServer}
+          onAddServer={addServer}
+          onManageConnectors={manageConnectors}
           typeToFocus={focused && !questions}
           history={promptHistory}
-          onPickFiles={async () =>
-            (await window.api.pickFiles()).map((path) => ({ name: baseName(path), path }))
-          }
-          onSettingsChange={(next) => {
-            knownSettings.set(sessionId, next);
-            void window.api.configureAgent(sessionId, next);
-          }}
+          onPickFiles={pickFiles}
+          onSettingsChange={saveSettings}
           placeholder={
             questions
               ? "Or answer in your own words…"
@@ -623,9 +781,9 @@ export function AppTaskAgent({
                 ? "Or tell Claude what to do instead…"
                 : working
                   ? "Queue a message for Claude…"
-                  : live.exit?.missingWorktree
+                  : exit?.missingWorktree
                     ? "This task can't run anymore"
-                    : live.exit
+                    : exit
                       ? "Reply to restart Claude…"
                       : endedAt !== null
                         ? "Reply to resume…"
@@ -636,39 +794,8 @@ export function AppTaskAgent({
           state={(working || busyCompacting) && !request ? "working" : "idle"}
           files={files}
           commands={commands}
-          onSubmit={({ text, attachments }) => {
-            if (request && questions) {
-              answerQuestions(text);
-              return;
-            }
-            if (request) {
-              void answer(request.id, { behavior: "deny", message: text });
-              return;
-            }
-            const typedSetting = slashSettings(text, models);
-            if (typedSetting) {
-              changeSettings({ ...(knownSettings.get(sessionId) ?? settings), ...typedSetting });
-              return;
-            }
-            clearAgentExit(sessionId);
-            setInterruptedAt(null);
-            if (endedAt !== null) resume();
-            const isCommand = text.trimStart().startsWith("/");
-            const content = agentMessage(text, attachments);
-            if (working && !isCommand) {
-              setQueued((current) => [
-                ...current,
-                { id: crypto.randomUUID(), text: messageText(text, attachments), content },
-              ]);
-              return;
-            }
-            if (!isCommand) {
-              setAgentRunning(sessionId, true);
-              showSending(messageText(text, attachments));
-            }
-            void content.then((message) => window.api.agentSend(sessionId, message));
-          }}
-          onStop={() => interrupt()}
+          onSubmit={submit}
+          onStop={stop}
         />
       )}
     </div>

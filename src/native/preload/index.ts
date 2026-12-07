@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import { IPC } from "@native/ipc/channels";
 import type { TerminalStatus } from "@native/db/types";
+import type { PtyMark } from "@native/pty/scrollback";
+import type { AttentionReport } from "@native/agents/attention";
 import type {
   EnvCheckInput,
   EnvCheckState,
@@ -150,6 +152,8 @@ const api = {
     ipcRenderer.invoke(IPC.WORKTREE_LIST_FILES, worktreePath),
   getWorktreeDiff: (worktreePath: string, options?: unknown) =>
     ipcRenderer.invoke(IPC.GIT_WORKTREE_DIFF, worktreePath, options),
+  getWorktreeTotals: (worktreePath: string, options?: unknown) =>
+    ipcRenderer.invoke(IPC.GIT_WORKTREE_TOTALS, worktreePath, options),
   readWorktreeFileVersions: (input: unknown) =>
     ipcRenderer.invoke(IPC.GIT_WORKTREE_FILE_VERSIONS, input),
   discardWorktreeFile: (worktreePath: string, path: string, prevPath?: string) =>
@@ -241,6 +245,7 @@ const api = {
     ipcRenderer.on(IPC.AGENT_EVENT, handler);
     return () => ipcRenderer.removeListener(IPC.AGENT_EVENT, handler);
   },
+  setAttention: (report: AttentionReport) => ipcRenderer.send(IPC.AGENT_ATTENTION, report),
   getPendingPermissions: () => ipcRenderer.invoke(IPC.PERMISSION_PENDING),
   answerPermission: (id: string, answer: unknown) =>
     ipcRenderer.invoke(IPC.PERMISSION_ANSWER, id, answer),
@@ -298,6 +303,9 @@ const api = {
     ipcRenderer.send(IPC.PTY_RESIZE, terminalId, cols, rows),
   ptyKill: (terminalId: string) => ipcRenderer.invoke(IPC.PTY_KILL, terminalId),
   ptyGetSnapshot: (terminalId: string) => ipcRenderer.invoke(IPC.PTY_GET_SNAPSHOT, terminalId),
+  ptyAttach: (terminalId: string, since: PtyMark | null) =>
+    ipcRenderer.invoke(IPC.PTY_ATTACH, terminalId, since),
+  ptyDetach: (terminalId: string) => ipcRenderer.send(IPC.PTY_DETACH, terminalId),
   getTerminalRuntimes: () => ipcRenderer.invoke(IPC.TERMINAL_RUNTIMES),
   onTerminalRuntime: (callback: (info: unknown) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void =>
@@ -306,12 +314,13 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.TERMINAL_RUNTIME, handler);
   },
 
-  onPtyData: (terminalId: string, callback: (data: string) => void) => {
+  onPtyData: (terminalId: string, callback: (data: string, mark: PtyMark) => void) => {
     const handler = (
       _event: Electron.IpcRendererEvent,
-      payload: { id: string; data: string },
+      payload: { id: string; data: string } & PtyMark,
     ): void => {
-      if (payload.id === terminalId) callback(payload.data);
+      if (payload.id !== terminalId) return;
+      callback(payload.data, { epoch: payload.epoch, end: payload.end });
     };
     ipcRenderer.on(IPC.PTY_DATA, handler);
     return () => ipcRenderer.removeListener(IPC.PTY_DATA, handler);

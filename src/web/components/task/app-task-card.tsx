@@ -17,7 +17,11 @@ import { TaskTabBar, type TaskView } from "@/components/task/task-tab-bar";
 import { stripCardMaxWidth } from "@/lib/agent-strip";
 import { prefillTerminal } from "@/lib/terminal-prefill";
 import { rememberCard } from "@/lib/view-morph";
-import { useWorktreeChanges } from "@/hooks/use-worktree-changes";
+import {
+  useWorktreeChanges,
+  useWorktreePatchReady,
+  useWorktreeTotals,
+} from "@/hooks/use-worktree-changes";
 import { useTaskCost } from "@/hooks/use-usage-summary";
 import { formatUsd } from "@/lib/usage";
 import { workspaceImageUrl } from "@/lib/workspace-image";
@@ -30,6 +34,7 @@ import { appShortName } from "@/components/settings/settings-values";
 import { workspaceIcon } from "@/lib/workspace-icons";
 import { isAutomatic, isChat, sessionPlace } from "@/lib/session-place";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
+import { isLive, useTaskAttention } from "@/stores/attention.store";
 
 const MIN_CARD_WIDTH = 600;
 
@@ -125,10 +130,15 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
     };
   }, [replyFocus, sessionId, setTaskView, consumeReplyFocus]);
   const focusReplyOnEmptyClick = useEmptyClick(() => agentRef.current?.focusReply());
+  const live = isLive(useTaskAttention(sessionId));
+  const changesPath = chat ? "" : (session?.worktreePath ?? "");
   const files = useWorktreeChanges(
-    chat ? "" : (session?.worktreePath ?? ""),
+    changesPath,
     session?.baseBranch ?? "",
+    live && view === "changes",
   );
+  const totals = useWorktreeTotals(changesPath, session?.baseBranch ?? "", live);
+  const patchReady = useWorktreePatchReady(changesPath, session?.baseBranch ?? "");
   if (!session || !workspace) return null;
 
   const openLogs = (service?: string) =>
@@ -139,10 +149,6 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
     });
 
   const status = asking ? "waiting" : STATUS[agent?.status ?? "idle"];
-  const diff = files.reduce(
-    (sum, file) => ({ added: sum.added + file.added, removed: sum.removed + file.removed }),
-    { added: 0, removed: 0 },
-  );
 
   return (
     <div
@@ -211,7 +217,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
           }}
           agentWaiting={status === "waiting"}
           hasChanges={!chat}
-          diff={diff}
+          diff={totals}
           trailing={
             <>
               {!chat && <AppEnvButton sessionId={sessionId} onLogs={openLogs} />}
@@ -248,7 +254,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             base={session.baseBranch}
             working={status === "working"}
             focused={focused}
-            changedFiles={files}
+            changedFiles={totals.files}
             onViewChanges={chat ? undefined : () => setView("changes")}
             onOpenInTerminal={(command) =>
               void addShell(sessionId).then((id) => {
@@ -259,7 +265,10 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             }
           />
         )}
-        {view === "changes" && (
+        {view === "changes" && !patchReady && files.length === 0 && (
+          <div className="min-h-0 flex-1" />
+        )}
+        {view === "changes" && (patchReady || files.length > 0) && (
           <ChangesView
             files={files}
             focusPath={
