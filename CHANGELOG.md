@@ -1,5 +1,38 @@
 # nex
 
+## 2.4.0
+
+### Minor Changes
+
+- 44e8e89: Conversations now fold the steps Claude took into one line per turn, so its answers stand out.
+- 888bd76: Claude can now read a task's changes the way you review them, to check its work before saying it's done.
+- 888bd76: Claude can now use the shells of a task or chat: it reads what they print, opens new ones and types in them, asking you before it runs anything.
+- 44e8e89: Conversations now move to a branch of their own the moment Claude needs to change code, so you no longer choose between a task and a chat.
+- 44e8e89: New: add any folder as a project, not just git repos, so Claude can work on your docs, designs, notes or scripts right where they are.
+- 44e8e89: New "Start a branch" action in a conversation to move it to a branch of its own yourself, named from what you talked about.
+
+### Patch Changes
+
+- 3f087af: We made Nex give the tasks you are looking at priority: checks for tasks and environments in the background now wait their turn and run gently on your Mac.
+- 44e8e89: Changes now shows the work inside a project's submodules instead of a single submodule line.
+- 888bd76: Claude can now change one part of your notes, like ticking a to-do, without rewriting the rest.
+- 383a1d9: We fixed the connectors list in tasks running off the bottom of the window: it now scrolls, shows connected ones first and keeps Manage connectors in reach.
+- 3f087af: We fixed an issue where a conversation could slide sideways and cut off the start of every line.
+- 44e8e89: Conversations are easier to read: your messages stand out and Claude's steps stay quieter, with commands shown when you open a step.
+- 3f087af: We made Nex lighter while it sits in the background: environments, usage and memory checks now only do the work that changed since the last look.
+- 3f087af: We made tasks much lighter to run side by side: conversations you aren't looking at pause until you come back to them, and streaming replies use far less of your Mac.
+- 3f087af: We made busy terminals much lighter while they are off screen or Nex is hidden, without losing any of their output.
+- 3f087af: We made tasks that are busy changing files much lighter on your Mac: their change counts update with less work, and the full list of changes only loads when you open it.
+- 3f087af: We made long conversations in tasks and chats open faster and scroll more smoothly.
+- 888bd76: We fixed an issue where system notifications appeared while Nex was in front, such as when using the browser panel.
+- 44e8e89: Chats and tasks now share one Conversations list in the sidebar, so a conversation stays in place when it moves to a branch.
+- 44e8e89: Conversations about a project can now use that project's own connectors right away.
+- 44e8e89: The project picker now lists No project under each workspace, so it's clear where a conversation goes.
+- 3f087af: We fixed an issue where "Saved to memory" rows in a running task or chat jumped to the end of the reply; they now stay where Claude saved them.
+- 44e8e89: We simplified the new conversation dialog.
+- 3f087af: We fixed an issue where a task with thousands of new files could keep Nex busy at full speed; its changes now show as too large to count until you ignore those files.
+- 44e8e89: Workspace actions in the sidebar are now always visible instead of only on hover.
+
 ## 2.3.2
 
 ### Patch Changes
