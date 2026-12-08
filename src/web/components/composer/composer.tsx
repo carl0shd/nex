@@ -177,6 +177,7 @@ export const Composer = memo(function Composer({
   context,
   state,
   onSubmit,
+  onSendNow,
   onStop,
   onSettingsChange,
   onConnectorToggle,
@@ -222,6 +223,7 @@ export const Composer = memo(function Composer({
   context?: number;
   state: "working" | "idle";
   onSubmit?: (message: { text: string; attachments: Attachment[] }) => void;
+  onSendNow?: () => void;
   onStop?: () => void;
   onSettingsChange?: (settings: ComposerSettings) => void;
 }) {
@@ -464,6 +466,13 @@ export const Composer = memo(function Composer({
     },
     [onSubmit, attachments],
   );
+  const submitNow = useCallback(
+    (text: string) => {
+      if (text) submit(text);
+      onSendNow?.();
+    },
+    [submit, onSendNow],
+  );
   const send = useCallback(() => editorRef.current?.submit(), []);
   const hideLengthHint = useCallback(
     () => setLengthHint((previous) => ({ ...previous, shown: false })),
@@ -551,6 +560,7 @@ export const Composer = memo(function Composer({
           onTextChange={trackText}
           onPasteText={attachPastedText}
           onSubmit={submit}
+          onSubmitNow={onSendNow ? submitNow : undefined}
         />
       )}
       <div className="flex h-11 items-center gap-1.5 px-2">

@@ -7,8 +7,8 @@ import { closeAgent } from "@native/agents/agent-runner";
 import { removeClaudeProjectDirs } from "@native/agents/transcript";
 import { dropPendingMove } from "@native/chats/branch-move";
 import { wasConversation } from "@native/chats/branchable";
-import { isInside } from "@native/chats/chat-files-scan";
 import { chatDir, chatsDir } from "@native/chats/paths";
+import { isInside } from "@native/chats/path-inside";
 import { publishSessionRemoved } from "@native/chats/session-events";
 import { killTerminal, unmarkTerminalFresh } from "@native/pty/manager";
 

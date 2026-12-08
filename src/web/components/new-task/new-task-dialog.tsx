@@ -38,11 +38,12 @@ export function StartButton({
   return (
     <Button
       variant="primary"
+      size="sm"
       kbd={hotkeyLabel(START_HOTKEY)}
       disabled={!ready || starting}
       aria-busy={starting}
       onClick={onClick}
-      className={cn("min-w-[118px]", className)}
+      className={className}
     >
       {starting ? "Starting…" : "Start"}
     </Button>

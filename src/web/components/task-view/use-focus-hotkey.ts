@@ -15,7 +15,9 @@ export function useFocusHotkey(): void {
   useAppHotkey(
     "focus",
     () => {
-      if (document.querySelector(OPEN_OVERLAY) || isTypingText(document.activeElement)) return;
+      const active = document.activeElement;
+      const inComposer = active instanceof Element && active.closest("[data-composer-editor]");
+      if (document.querySelector(OPEN_OVERLAY) || (isTypingText(active) && !inComposer)) return;
       const { activeTaskId, focusedTaskId, openFocus, closeFocus } = useWorkspaceStore.getState();
       if (focusedTaskId) closeFocus();
       else if (activeTaskId) openFocus(activeTaskId);

@@ -108,5 +108,5 @@ export function ExpandedTaskView({
 }
 
 export function TaskChat({ children }: { children: ReactNode }) {
-  return <div className="flex min-h-0 flex-1 flex-col pt-1 [--chat-width:620px]">{children}</div>;
+  return <div className="flex min-h-0 flex-1 flex-col [--chat-width:620px]">{children}</div>;
 }

@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from "react";
 import { Check, ChevronRight, Clock4, Copy } from "lucide-react";
+import { Kbd } from "@/components/atoms/kbd";
 import { Orbit } from "@/components/atoms/orbit";
 import { Shimmer } from "@/components/atoms/shimmer";
 import { useConversationClock } from "@/components/task/conversation-frozen";
 import { useCounted } from "@/hooks/use-counted";
+import { hotkeyCaps } from "@/lib/shortcut";
 import { compactTokens } from "@/lib/usage";
 import { cn } from "@/lib/utils";
 
@@ -90,6 +92,8 @@ function TextAction({
   );
 }
 
+export const SEND_NOW_HOTKEY = "Mod+Enter";
+
 export function QueuedMessage({
   children,
   onSendNow,
@@ -114,6 +118,7 @@ export function QueuedMessage({
         <span className="text-ink-6">·</span>
         <TextAction strong onClick={onSendNow}>
           Send now
+          <Kbd className="ml-1.5">{hotkeyCaps(SEND_NOW_HOTKEY).join("")}</Kbd>
         </TextAction>
         <span className="text-ink-6">·</span>
         <TextAction onClick={onEdit}>Edit</TextAction>

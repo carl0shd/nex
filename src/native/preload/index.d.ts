@@ -67,7 +67,7 @@ import type {
   EnvLogSection,
 } from "@native/environments/types";
 import type { UsageGranularity, UsageStats, UsageSummary } from "@native/usage/types";
-import type { SessionChange, SessionFile, SessionFilePreview } from "@native/chats/types";
+import type { SessionChange } from "@native/chats/types";
 import type {
   MemoryEvent,
   MemoryHit,
@@ -337,9 +337,6 @@ interface NexAPI {
   onBranchProgress: (callback: (progress: BranchProgress) => void) => () => void;
   onSessionMoved: (callback: (move: SessionMove) => void) => () => void;
   sessionMoves: () => Promise<SessionMove[]>;
-  listSessionFiles: (sessionId: string) => Promise<SessionFile[]>;
-  readSessionFile: (sessionId: string, path: string) => Promise<SessionFilePreview>;
-  watchSessionFiles: (sessionId: string, callback: () => void) => () => void;
 
   getSavedAgents: () => Promise<SavedAgent[]>;
   createSavedAgent: (input: CreateSavedAgentInput) => Promise<SavedAgent>;

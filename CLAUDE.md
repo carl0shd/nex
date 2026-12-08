@@ -33,7 +33,7 @@ src/
 │   │   ├── fix-env.ts         # Restores the login shell PATH in packaged builds
 │   │   ├── services.ts        # Spawn sources and the init of MCP, memory, agents, background
 │   │   └── menu.ts            # Native app menu
-│   ├── chats/                 # Conversations: start, branch on demand, archive, folders, files, titles, handoff, session push
+│   ├── chats/                 # Conversations: start, branch on demand, archive, folders, titles, handoff, session push
 │   ├── saved-agents/          # Saved agents: run, scheduler, agent-to-agent tools, drafts, spawn note
 │   ├── memory/                # Memory: install, the one kioku queue, memories, pointers, journal tail, spawn source
 │   ├── nex-mcp/               # Nex MCP server: HTTP server, per-session tokens, tool registry, tools/
@@ -202,13 +202,6 @@ row, transcript, notes and its own folder under `chats/`. A branched conversatio
   config dir, cwd `getNexDir()`, 30 s at most. It sets the title only while it is still the one set at
   start and never touches a branch: branches are named when they are made. Any failure leaves things
   as they are, and it always ends with `publishSession`.
-- **Files:** `chats/chat-files.ts` lists a chat's own folder (`filesFolder`: `worktreePath`, or the
-  chat folder for a branched conversation, which keeps its Files tab; other tasks get nothing)
-  up to 6 levels and 500 files, skipping dotfiles and `node_modules`, newest first; `writing` is a
-  change in the last 2 s, and the watcher (debounced recursive `fs.watch`, at most a second late)
-  fires again 2 s after the last change so "writing…" clears. `readSessionFile` resolves real paths
-  and refuses anything outside the folder, reads text up to 256 KB (binary sniffed) and returns
-  images as `nex-file://` URLs, each path segment encoded. Pure parts in `chats/chat-files-scan.ts`.
 - **Handoff** (`chats/handoff.ts` `chatToTask`, through the `handoff` Nex tool, only for conversations
   with no project): after the card, `startWork` makes a task in the project the chat names, named from the title
   (`handoffSlug`, numbered until free), with the chat's model settings, and resumes the chat's Claude
@@ -385,11 +378,10 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `LinkPill` (read from the URL only, `lib/link-preview.ts`; the node lives in `link-pill-node.ts` and the
   new task `DetailsEditor` uses it too), 20+ pasted lines become a card, and
   images or files land in the `AttachmentTray` (`DropOverlay` while dragging)), `changes/`
-  (`ChangesView` in the task card, which opens and scrolls to a `fileRequest` with `diff`,
-  `ChangesDock` for the side panel, `ChangesPanel` expanded;
+  (`ChangesView` in the task card and the side panel, which opens and scrolls to a `fileRequest`;
   `DiffList` is the `@pierre/diffs` `CodeView` with our `DiffFileHeader` as each file's header,
   the "nex" CSS-variable syntax theme and the `.nex-diff-list` overrides in `globals.css`;
-  selecting line numbers opens `SelectionAsk`, `ChangedFileList`; labels in `lib/diff-range.ts`), `notes/` (`NotesView`
+  selecting line numbers opens `SelectionAsk`; labels in `lib/diff-range.ts`), `notes/` (`NotesView`
   autosaves with "Saved · 2m ago" and "Send to Claude"; `NotesEditor` is tiptap with markdown
   in and out (`@tiptap/markdown`) — only what markdown can store, so no text color or underline —
   to-do lists and a `FormatToolbar` bubble on selection), `terminal/`
@@ -405,7 +397,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `BrowserMenu`, the annotate overlays (`ElementHighlight`, `AnnotateToolbar`) and the composer's
   `ElementCard` attachment for a picked element aren't wired yet; while Claude drives the browser
   (see Nex tools) the panel shows `ClaudeBrowsingBanner` (a green `DitherField` over half its width, the status in
-  `Shimmer`, Take over), the breathing `browser-aura` ring and `ClaudeCursor` for 4 s after each action
+  `Shimmer`, Take over), the breathing `browser-aura` ring and `ClaudeCursor` for 8 s after each action (the banner opens and closes with `Expand`)
   (`agent-browser.store.ts`); the cursor stays mounted and slides 400 ms to each click (main waits for it
   before clicking while the panel is in view), its label flips at the viewport's edges and a click
   ripples once), `session/` (`SessionStrip`, `SessionChip`,
@@ -425,26 +417,21 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   conversations and Close; the session chips (`AppSessionStrip inline`) sit on the header's right, before the quick commands; below 1080px of
   width they drop to a second header row (container query), so there is no strip row), the environment banner for tasks, `TaskChat` (the same
   `AppTaskAgent` as the card, centered) and `TaskDock`; the dock's tabs come only from
-  `dockTabsFor(kind, hasFiles)` (a branched conversation with files gets Changes and Files) and `dockFor` / `dockTab` (`lib/dock.ts`) map a tab a kind lacks (changes ↔
-  files); open, tab and expanded live in `workspace.store` `dock[id]`; the panel's left edge resizes it (`ResizeHandle edge="left"`, 600px up to the view minus 360px
+  `dockTabsFor(kind)` (only a worktree task has Changes; chats and folder tasks get Browser, Shell and Notes) and `dockFor` / `dockTab` (`lib/dock.ts`) fall back to the first tab
+  for a tab the kind lacks; open, tab and expanded live in `workspace.store` `dock[id]`; the panel's left edge resizes it (`ResizeHandle edge="left"`, 600px up to the view minus 360px
   of chat, double-click back to 600; one `dockWidth` preference for every task); Expand makes the panel fill the
   view and the chat comes back with Show chat; the browser stays mounted once opened and is hidden
   with `visibility`, never `display: none` (a hidden webview reloads), so switching tabs or closing
   the panel keeps its page; without an agent terminal the shell takes the chat column and the Shell
-  tab is left out; `DockChanges` is the side panel's changes (file list and one diff, or the file list
-  and every diff when expanded) and follows `fileRequest` with `diff`; the header carries the same quick
+  tab is left out; the side panel's changes are the same `ChangesView` as the card (the `panel`
+  variant when expanded) and follow `fileRequest`; the header carries the same quick
   commands, "Started by Claude" and open-with actions as the strip card (`AppQuickCommands`); ⌘↵ (`useFocusHotkey`, only while no dialog, menu, ⌘K, new
   task or agent dialog is open) toggles focus for the active task, Esc (a `useHotkey` targeted at the
   view's root `<section>`, which takes focus when the view opens) goes back when Claude is idle, you
   aren't typing, no dialog or menu is open and no other handler took the key (it checks
-  `defaultPrevented` a tick later, which is how the image viewer keeps its Esc), and ⌃1–5 switch the
+  `defaultPrevented` a tick later, which is how the image viewer keeps its Esc), and ⌥1–4 switch the
   dock tabs; quick commands stay
-  on the strip card), `files/` (`AppSessionFiles` in a chat's Files tab: `FilesView` with the count
-  and Open in Finder, `FileList` (`FileIcon` by kind, size and age or "writing…") and `FilePreview` —
-  markdown rendered with `MarkdownText`, text and code as a `CodeBlock`, images through
-  `nex-file://`, anything else with Open and Open in Finder; it follows `fileRequest` until you pick
-  another file; kinds and path helpers in `files/file-kind.ts`; data from
-  `hooks/use-session-files.ts`), `agents/` (the agent dialog, chip and tile; see Saved agents), `home/`
+  on the strip card), `agents/` (the agent dialog, chip and tile; see Saved agents), `home/`
   (the sidebar's Overview and Tasks links switch `homeView` in `workspace.store.ts`; opening a task goes to Tasks; `AgentStrip`, the Tasks view — freely scrolling task cards with the previous one peeking, `StripSummary` in a glass pill and a
   scroll map; the pill's `TaskGroupingToggle` (the `taskGrouping` preference, shown with two or more workspaces) turns it into one full-height row per workspace (`groupByWorkspace`), snapping vertically with its own vertical scroll map, and dragging a card by its header (`data-drag-handle`, `hooks/use-strip-drag.ts`) reorders tasks (`reorderTasks`), over the same full-window scene (`HomeBackdrop`) — `HomeHero`, the Overview in `routes/home.tsx`: the greeting, `HomePrompt`
   (the same message field and pills as the new dialog over `hooks/use-task-fields.tsx`; it opens on
@@ -712,9 +699,10 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   `browser_open` asks the renderer to open the panel when the user is viewing that conversation
   (`browser-open` command) and waits 1.5 s for it. The task's own `.nex` and `.localhost` addresses
   (`isTaskHost`) open freely; any other host asks once per conversation with a permission card.
-- **`open_file`**: paths are relative to the session's folder; a task only shows files with changes
-  (diff, in Changes), a chat any file of its folder (Files), and a branched conversation also a file of
-  its old chat folder given by absolute path (Files); the line is shown but not scrolled to.
+- **`open_file`**: paths are relative to the session's folder; only a worktree task shows a file, and
+  only one with changes (its diff, in Changes); the line is shown but not scrolled to. Nex has no
+  viewer for other files, so in a chat or folder task it answers with an error naming the file's
+  absolute path and asks Claude to show what matters in its reply. `show` has no files view.
   **`run_command`** spawns the quick command's terminal in main so it runs even off screen, and
   returns its first output.
 - **Shell tools** (`tools/shells.ts`, tasks and chats, shell terminals only, never the agent's):
@@ -1249,7 +1237,7 @@ Components are organized by function, not dumped into one folder:
 - **`atoms/`** — shared building blocks (from beautiful-ui)
 - **`primitives/`** — self-contained interface primitives (from beautiful-ui)
 - **`layout/`** — app structure (app shell, titlebar)
-- **`sidebar/`**, **`home/`**, **`new-task/`**, **`usage/`**, **`command/`**, **`settings/`**, **`onboarding/`**, **`projects/`**, **`environment/`**, **`task/`**, **`task-view/`**, **`composer/`**, **`changes/`**, **`notes/`**, **`terminal/`**, **`browser/`**, **`session/`**, **`files/`**, **`agents/`**, **`memory/`**, **`nex/`** — one folder per area of the app
+- **`sidebar/`**, **`home/`**, **`new-task/`**, **`usage/`**, **`command/`**, **`settings/`**, **`onboarding/`**, **`projects/`**, **`environment/`**, **`task/`**, **`task-view/`**, **`composer/`**, **`changes/`**, **`notes/`**, **`terminal/`**, **`browser/`**, **`session/`**, **`agents/`**, **`memory/`**, **`nex/`** — one folder per area of the app
 
 New feature folders (`sidebar/`, `task/`, `modals/`, …) are created when the first component that
 belongs there is written. A generic, reusable piece goes in `atoms/` or `primitives/`; something used

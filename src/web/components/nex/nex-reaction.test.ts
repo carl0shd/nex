@@ -22,7 +22,6 @@ describe("quietPlacement", () => {
   it("puts card views on the card and the rest in the side panel", () => {
     expect(quietPlacement("agent")).toEqual({ card: "agent", dock: null });
     expect(quietPlacement("changes")).toEqual({ card: "changes", dock: "changes" });
-    expect(quietPlacement("files")).toEqual({ card: null, dock: "files" });
     expect(quietPlacement("browser")).toEqual({ card: null, dock: "browser" });
   });
 });
