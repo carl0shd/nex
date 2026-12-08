@@ -183,7 +183,6 @@ import { dropPendingMove, onSessionMoved, sessionMoves } from "@native/chats/bra
 import { forceBranch } from "@native/chats/start-branch";
 import { publishSession } from "@native/chats/session-events";
 import { refineSessionTitle } from "@native/chats/refine-title";
-import { listSessionFiles, readSessionFile, watchSessionFiles } from "@native/chats/chat-files";
 import { runSavedAgent } from "@native/saved-agents/run";
 import { rescheduleAgent, runScheduleNow, seeRun } from "@native/saved-agents/scheduler";
 import { draftAgentFromChat, startAgentInterview } from "@native/saved-agents/drafts";
@@ -893,18 +892,6 @@ function sendToWindows(channel: string, payload?: unknown): void {
   }
 }
 
-const sessionFileWatchers = new Map<string, { stop: () => void; count: number }>();
-const sessionFileSenders = new Set<number>();
-
-function stopSessionFileWatchersFor(senderId: number): void {
-  const prefix = `${senderId}:`;
-  for (const [key, entry] of sessionFileWatchers) {
-    if (!key.startsWith(prefix)) continue;
-    entry.stop();
-    sessionFileWatchers.delete(key);
-  }
-}
-
 function registerChatIPC(): void {
   ipcMain.handle(IPC.CHAT_START, (_, input: StartChatInput) => startChat(input));
   ipcMain.handle(IPC.SESSION_GET_ARCHIVED, () => sessionRepo.getArchived());
@@ -924,43 +911,6 @@ function registerChatIPC(): void {
   ipcMain.handle(IPC.SESSION_START_BRANCH, (_, sessionId: string) => forceBranch(sessionId));
   ipcMain.handle(IPC.SESSION_MOVES, () => sessionMoves());
   onSessionMoved((sessionId) => rearmTranscriptWatchers(sessionId));
-  ipcMain.handle(IPC.SESSION_FILES, (_, sessionId: string) => listSessionFiles(sessionId));
-  ipcMain.handle(IPC.SESSION_FILE_READ, (_, sessionId: string, path: string) =>
-    readSessionFile(sessionId, path),
-  );
-  ipcMain.handle(IPC.SESSION_FILES_WATCH_START, (event, sessionId: string) => {
-    const key = `${event.sender.id}:${sessionId}`;
-    const existing = sessionFileWatchers.get(key);
-    if (existing) {
-      existing.count += 1;
-      return;
-    }
-    const stop = watchSessionFiles(sessionId, () => {
-      if (event.sender.isDestroyed()) return;
-      event.sender.send(IPC.SESSION_FILES_CHANGED, { sessionId });
-    });
-    sessionFileWatchers.set(key, { stop, count: 1 });
-    const sender = event.sender;
-    if (sessionFileSenders.has(sender.id)) return;
-    sessionFileSenders.add(sender.id);
-    const senderId = sender.id;
-    sender.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) stopSessionFileWatchersFor(senderId);
-    });
-    sender.once("destroyed", () => {
-      stopSessionFileWatchersFor(senderId);
-      sessionFileSenders.delete(senderId);
-    });
-  });
-  ipcMain.handle(IPC.SESSION_FILES_WATCH_STOP, (event, sessionId: string) => {
-    const key = `${event.sender.id}:${sessionId}`;
-    const entry = sessionFileWatchers.get(key);
-    if (!entry) return;
-    entry.count -= 1;
-    if (entry.count > 0) return;
-    entry.stop();
-    sessionFileWatchers.delete(key);
-  });
 }
 
 function registerSavedAgentIPC(): void {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { normalizeAddress } from "@/components/browser/address";
 import { BrowserPanel } from "@/components/browser/browser-panel";
+import { Expand } from "@/components/atoms/expand";
 import { ClaudeBrowsingBanner } from "@/components/browser/browser-chrome";
 import { ClaudeCursor } from "@/components/browser/browser-viewport";
 import { BrowserError, BrowserStart } from "@/components/browser/browser-states";
@@ -15,7 +16,7 @@ import { notify, notifyCompact } from "@/lib/notify";
 import { useAgentBrowserStore } from "@/stores/agent-browser.store";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 
-const DRIVING_MS = 4_000;
+const DRIVING_MS = 8_000;
 
 function useRecent(at: number | null, ms: number): boolean {
   const [expired, setExpired] = useState<number | null>(null);
@@ -154,11 +155,13 @@ export function AppTaskBrowser({
       }}
       driving={driving}
       banner={
-        driving && (
-          <ClaudeBrowsingBanner
-            status={activity.status}
-            onTakeOver={() => useAgentBrowserStore.getState().dismiss(sessionId)}
-          />
+        activity && (
+          <Expand open={driving}>
+            <ClaudeBrowsingBanner
+              status={activity.status}
+              onTakeOver={() => useAgentBrowserStore.getState().dismiss(sessionId)}
+            />
+          </Expand>
         )
       }
       overlay={

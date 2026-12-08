@@ -507,7 +507,8 @@ input:focus-visible,
 textarea:focus-visible,
 select:focus-visible,
 [contenteditable]:focus-visible,
-[role="slider"]:focus-visible {
+[role="slider"]:focus-visible,
+[tabindex="-1"]:focus-visible {
   outline: none;
 }
 
@@ -2520,7 +2521,8 @@ body[data-dragging] * {
   background-color: var(--ink-5);
 }
 
-/* @pierre/diffs renders each file into a shadow root; custom properties on the host are what reach it. */
+/* @pierre/diffs renders each file into a shadow root; custom properties on the host are what reach it.
+   Clip, not hidden: a hidden overflow makes each file its own scroller and its header never pins. */
 .nex-diff-list diffs-container {
   --diffs-dark-bg: var(--canvas);
   --diffs-light-bg: var(--canvas);
@@ -2542,9 +2544,20 @@ body[data-dragging] * {
   --diffs-bg-hover-override: var(--hover);
   --diffs-fg-number-override: var(--ink-4);
   --diffs-scrollbar-gutter-override: 0px;
-  overflow: hidden;
+  position: relative;
+  overflow: clip;
   border-radius: var(--radius-field);
-  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* Drawn above the diff rows (their backgrounds would hide an inset ring) and below a pinned header. */
+.nex-diff-list diffs-container::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  pointer-events: none;
 }
 
 .nex-diff-panel diffs-container {
@@ -2552,10 +2565,12 @@ body[data-dragging] * {
   --diffs-line-height: 21px;
 }
 
-/* CodeView virtualizes against its own root, so that root has to be the scroller. */
+/* CodeView virtualizes against its own root, so that root has to be the scroller. A scrollbar that
+   came and went with a file's diff would change every header's width, so its gutter stays. */
 .nex-diff-list {
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .nex-diff-list::-webkit-scrollbar {

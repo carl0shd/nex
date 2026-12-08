@@ -8,21 +8,12 @@ import { cn } from "@/lib/utils";
 
 export type { DockTab } from "@/lib/dock";
 
-function tabLabel(tab: DockTab, diff: DiffSummary, fileCount: number | null): ReactNode {
+function tabLabel(tab: DockTab, diff: DiffSummary): ReactNode {
   switch (tab) {
     case "changes":
       return (
         <>
           Changes <DiffStat {...diff} />
-        </>
-      );
-    case "files":
-      return (
-        <>
-          Files
-          {fileCount !== null && fileCount > 0 && (
-            <span className="text-2xs text-ink-3 tabular-nums">{fileCount}</span>
-          )}
         </>
       );
     case "browser":
@@ -44,7 +35,6 @@ export function TaskDock({
   tab,
   onTabChange,
   diff,
-  fileCount,
   expanded,
   onExpandedChange,
   onClose,
@@ -55,7 +45,6 @@ export function TaskDock({
   tab: DockTab;
   onTabChange: (tab: DockTab) => void;
   diff: DiffSummary;
-  fileCount: number | null;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
   onClose: () => void;
@@ -64,7 +53,7 @@ export function TaskDock({
 }) {
   const items: TabItem<DockTab>[] = tabs.map((value) => ({
     value,
-    label: tabLabel(value, diff, fileCount),
+    label: tabLabel(value, diff),
   }));
   return (
     <aside className={cn("flex min-h-0 flex-1 flex-col", className)}>

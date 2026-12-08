@@ -1,9 +1,13 @@
 import type { Dirent } from "fs";
 import { readdir } from "fs/promises";
 import { join } from "path";
-import { MAX_DEPTH, skipEntry } from "@native/chats/chat-files-scan";
 
 export const MAX_FOLDER_FILES = 5000;
+const MAX_DEPTH = 6;
+const SKIPPED_FOLDERS = new Set(["node_modules"]);
+
+const skipEntry = (name: string, folder: boolean) =>
+  name.startsWith(".") || (folder && SKIPPED_FOLDERS.has(name));
 
 export interface FolderEntry {
   path: string;

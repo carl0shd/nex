@@ -435,19 +435,6 @@ const api = {
     subscribe(IPC.SESSION_BRANCH_PROGRESS, callback),
   onSessionMoved: (callback: (move: unknown) => void) => subscribe(IPC.SESSION_MOVED, callback),
   sessionMoves: () => ipcRenderer.invoke(IPC.SESSION_MOVES),
-  listSessionFiles: (sessionId: string) => ipcRenderer.invoke(IPC.SESSION_FILES, sessionId),
-  readSessionFile: (sessionId: string, path: string) =>
-    ipcRenderer.invoke(IPC.SESSION_FILE_READ, sessionId, path),
-  watchSessionFiles: (sessionId: string, callback: () => void) => {
-    void ipcRenderer.invoke(IPC.SESSION_FILES_WATCH_START, sessionId);
-    const stop = subscribe<{ sessionId: string }>(IPC.SESSION_FILES_CHANGED, (payload) => {
-      if (payload.sessionId === sessionId) callback();
-    });
-    return () => {
-      stop();
-      void ipcRenderer.invoke(IPC.SESSION_FILES_WATCH_STOP, sessionId);
-    };
-  },
 
   getSavedAgents: () => ipcRenderer.invoke(IPC.SAVED_AGENT_GET_ALL),
   createSavedAgent: (input: unknown) => ipcRenderer.invoke(IPC.SAVED_AGENT_CREATE, input),

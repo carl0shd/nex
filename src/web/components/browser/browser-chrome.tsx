@@ -277,7 +277,7 @@ export function ClaudeBrowsingBanner({
     <div
       ref={measure}
       role="status"
-      className="enter-toast relative isolate mx-2 mb-1.5 flex h-8 shrink-0 items-center gap-2 overflow-hidden rounded-field bg-surface-raised pr-1 pl-1.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--green)_30%,transparent)]"
+      className="relative isolate mx-2 mb-1.5 flex h-8 shrink-0 items-center gap-2 overflow-hidden rounded-field bg-surface-raised pr-1 pl-1.5 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--green)_30%,transparent)]"
     >
       <div aria-hidden className="absolute inset-y-0 left-0" style={{ width: fieldWidth }}>
         <DitherField column={0} family="green" step={step} className="-scale-x-100" />

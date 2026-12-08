@@ -1,6 +1,7 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
 import { ChevronDown } from "lucide-react";
 import { DiffStat } from "@/components/task/task-tab-bar";
+import { StatusMark } from "@/components/changes/status-mark";
 import { cn } from "@/lib/utils";
 
 export type ChangeStatus = "M" | "A" | "D";
@@ -23,11 +24,7 @@ const STATUS = {
 } as const;
 
 export function StatusLetter({ status }: { status: ChangeStatus }) {
-  return (
-    <span className={cn("w-2.5 shrink-0 font-mono text-3xs font-semibold", STATUS[status].tone)}>
-      {status}
-    </span>
-  );
+  return <StatusMark status={status} />;
 }
 
 export function StatusBadge({ status }: { status: ChangeStatus }) {
@@ -77,7 +74,10 @@ export function DiffFileHeader({
       className={cn(
         "interactive flex w-full cursor-pointer items-center gap-2 bg-surface px-2.5 text-left select-none hover:bg-surface-raised",
         panel ? "h-11 px-3.5" : "h-9",
-        expanded && "border-b border-line",
+        "border-b",
+        expanded
+          ? "rounded-t-field border-line shadow-[inset_0_1px_0_var(--line-strong),inset_1px_0_0_var(--line-strong),inset_-1px_0_0_var(--line-strong)]"
+          : "rounded-field border-transparent outline-1 -outline-offset-1 outline-line-strong",
       )}
     >
       <ChevronDown

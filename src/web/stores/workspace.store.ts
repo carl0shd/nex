@@ -26,7 +26,6 @@ export interface FileRequest {
   sessionId: string;
   path: string;
   line?: number;
-  diff?: boolean;
   request: number;
 }
 
@@ -42,7 +41,7 @@ interface WorkspaceStore {
   dock: Record<string, DockState>;
   setDock: (id: string, patch: Partial<DockState>) => void;
   fileRequest: FileRequest | null;
-  revealFile: (sessionId: string, file: { path: string; line?: number; diff?: boolean }) => void;
+  revealFile: (sessionId: string, file: { path: string; line?: number }) => void;
   showInTask: (sessionId: string, view: NexView) => void;
   startChat: (input: StartChatInput) => Promise<Session>;
   archivedChats: Session[];
@@ -554,7 +553,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
         return;
       }
       const tab: DockTab = view;
-      if (focusedTaskId === sessionId || tab === "files" || tab === "browser") {
+      if (focusedTaskId === sessionId || tab === "browser") {
         if (focusedTaskId !== sessionId) openFocus(sessionId);
         setDock(sessionId, { open: true, tab });
         return;
@@ -566,7 +565,7 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       set((state) => ({
         fileRequest: { sessionId, ...file, request: (state.fileRequest?.request ?? 0) + 1 },
       }));
-      get().showInTask(sessionId, file.diff ? "changes" : "files");
+      get().showInTask(sessionId, "changes");
     },
     showTasks: () => set({ homeView: "tasks" }),
   };

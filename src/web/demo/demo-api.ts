@@ -577,7 +577,6 @@ const overrides: Partial<NexAPI> = {
   }),
   searchMemory: async () => [],
   getMemoryEvents: async () => [],
-  listSessionFiles: async () => [],
   getNexMcpStatus: async () => ({ running: true, port: null }),
   browserAttach: () => {},
   browserDetach: () => {},

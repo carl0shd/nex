@@ -2,26 +2,15 @@ import { isAbsolute, relative, resolve, sep } from "path";
 import type { SessionKind } from "@native/db/types";
 import type { NexView } from "@native/nex-mcp/types";
 
-const TASK_VIEWS: readonly NexView[] = ["agent", "changes", "browser", "shell", "notes"];
-const CHAT_VIEWS: readonly NexView[] = ["agent", "files", "browser", "shell", "notes"];
-const BRANCHED_VIEWS: readonly NexView[] = [
-  "agent",
-  "changes",
-  "files",
-  "browser",
-  "shell",
-  "notes",
-];
+const BRANCH_VIEWS: readonly NexView[] = ["agent", "changes", "browser", "shell", "notes"];
+const PLAIN_VIEWS: readonly NexView[] = ["agent", "browser", "shell", "notes"];
 
-export function viewsFor(kind: SessionKind, wasConversation = false): readonly NexView[] {
-  if (kind === "chat") return CHAT_VIEWS;
-  return wasConversation ? BRANCHED_VIEWS : TASK_VIEWS;
-}
+export const viewsFor = (kind: SessionKind): readonly NexView[] =>
+  kind === "worktree" ? BRANCH_VIEWS : PLAIN_VIEWS;
 
 export const VIEW_NAMES: Record<NexView, string> = {
   agent: "the conversation",
   changes: "Changes",
-  files: "Files",
   browser: "Browser",
   shell: "Shell",
   notes: "Notes",
