@@ -33,7 +33,7 @@ function WorkspacePreview({ workspace }: { workspace: WorkspaceDraft }) {
         </div>
         <span className="flex h-8 items-center gap-2 px-2 text-sm font-medium text-ink-2">
           <SquarePen width={14} height={14} strokeWidth={2} className="text-accent-ink" />
-          New task
+          New
         </span>
         <span className="flex h-8 items-center gap-2 rounded-control bg-surface px-2 text-sm font-medium text-ink shadow-hairline">
           <LayoutGrid width={14} height={14} strokeWidth={2} />

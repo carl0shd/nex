@@ -256,6 +256,33 @@ export function update(id: string, input: UpdateSessionInput): Session {
   return toSession(row);
 }
 
+export interface WorktreeConversion {
+  name: string;
+  branch: string;
+  baseBranch: string;
+  worktreePath: string;
+  symlinks: string[];
+  envSlug: string;
+}
+
+export function convertToWorktree(id: string, input: WorktreeConversion): Session {
+  const row = getDb()
+    .prepare(
+      `UPDATE sessions SET kind = 'worktree', name = ?, branch = ?, base_branch = ?, worktree_path = ?, symlinks = ?, env_slug = ?, env_off = 0 WHERE id = ? RETURNING *`,
+    )
+    .get(
+      input.name,
+      input.branch,
+      input.baseBranch,
+      input.worktreePath,
+      JSON.stringify(input.symlinks),
+      input.envSlug,
+      id,
+    ) as SessionRow | undefined;
+  if (!row) throw new Error(`Session not found: ${id}`);
+  return toSession(row);
+}
+
 export function setEnvSlug(id: string, slug: string): void {
   getDb().prepare("UPDATE sessions SET env_slug = ? WHERE id = ?").run(slug, id);
 }

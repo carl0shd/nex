@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Clock } from "lucide-react";
+import { Clock, GitBranch } from "lucide-react";
 import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { AgentRow } from "@/components/sidebar/agent-row";
@@ -23,7 +23,6 @@ export interface SectionActions {
   onMinimizeTask?: (id: string, minimized: boolean) => void;
   onCloseTask?: (id: string) => void;
   onNewTask?: () => void;
-  onNewChat?: () => void;
   onNewAgent?: () => void;
   onOpenAgent?: (id: string) => void;
   onEditAgent?: (id: string) => void;
@@ -58,9 +57,16 @@ function EntryTrailing({ entry, showWorkspace }: { entry: SidebarEntry; showWork
           <SavedAgentTile icon={entry.agent.icon} color={entry.agent.color} size={16} />
         </span>
       ) : (
-        showWorkspace && (
-          <WorkspaceBadge workspace={entry.workspace} project={entry.project ?? undefined} />
-        )
+        <>
+          {entry.branched && (
+            <span title="On a branch" className="flex shrink-0">
+              <GitBranch width={12} height={12} strokeWidth={2} className="text-ink-4" />
+            </span>
+          )}
+          {showWorkspace && (
+            <WorkspaceBadge workspace={entry.workspace} project={entry.project ?? undefined} />
+          )}
+        </>
       )}
     </>
   );
@@ -85,7 +91,7 @@ function EntryRow({
       task={entry}
       active={active}
       dim={dim}
-      closeLabel={entry.kind === "chat" ? "Close chat" : "Close task"}
+      closeLabel="Close conversation"
       trailing={<EntryTrailing entry={entry} showWorkspace={showWorkspace} />}
       onClick={() => onSelectTask?.(entry.id)}
       onFocus={onFocusTask && (() => onFocusTask(entry.id))}
@@ -218,7 +224,7 @@ export function SidebarSections({
   showWorkspace: boolean;
   actions: SectionActions;
 }) {
-  const { needsYou, agents, chats, tasks, archived = [] } = sections;
+  const { needsYou, agents, conversations, archived = [] } = sections;
   const list = { activeTaskId, showWorkspace, actions };
   return (
     <GlideMenu className="flex flex-col gap-3" highlightClassName="rounded-control bg-hover">
@@ -268,27 +274,16 @@ export function SidebarSections({
           ))}
         </div>
       )}
-      {(chats.length > 0 || archived.length > 0) && (
+      {(conversations.length > 0 || archived.length > 0) && (
         <div className="flex flex-col gap-px">
           <SectionLabel
-            label="Chats"
-            count={chats.length}
-            addLabel="New chat"
-            onAdd={actions.onNewChat}
-          />
-          <EntryList entries={chats} {...list} />
-          <ArchivedChats chats={archived} showWorkspace={showWorkspace} actions={actions} />
-        </div>
-      )}
-      {tasks.length > 0 && (
-        <div className="flex flex-col gap-px">
-          <SectionLabel
-            label="Tasks"
-            count={tasks.length}
-            addLabel="New task"
+            label="Conversations"
+            count={conversations.length}
+            addLabel="New conversation"
             onAdd={actions.onNewTask}
           />
-          <EntryList entries={tasks} {...list} />
+          <EntryList entries={conversations} {...list} />
+          <ArchivedChats chats={archived} showWorkspace={showWorkspace} actions={actions} />
         </div>
       )}
     </GlideMenu>

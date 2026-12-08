@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  cleanWords,
   clipTitle,
+  conversationDigest,
   firstSentence,
+  parseBranchOutput,
   parseRefineOutput,
   refinedBranch,
   ruleSlug,
@@ -120,5 +123,57 @@ describe("refinedBranch", () => {
     );
     expect(refinedBranch("Fix Sidebar Flicker", "")).toBe("fix-sidebar-flicker");
     expect(refinedBranch("!!!", "feat")).toBeNull();
+  });
+});
+
+describe("cleanWords", () => {
+  it("keeps stop words, unlike slugWords", () => {
+    expect(cleanWords("Add to Cart button")).toEqual(["add", "to", "cart", "button"]);
+  });
+});
+
+describe("parseBranchOutput", () => {
+  const output = (text: string) => JSON.stringify({ type: "result", result: text });
+
+  it("reads the branch Haiku proposed", () => {
+    expect(parseBranchOutput(output('{"branch": "fix-tax-rounding"}'))).toBe("fix-tax-rounding");
+    expect(parseBranchOutput(output('```json\n{"branch": " add-login "}\n```'))).toBe("add-login");
+  });
+
+  it("gives null for errors and missing branches", () => {
+    expect(parseBranchOutput(output('{"title": "x"}'))).toBeNull();
+    expect(parseBranchOutput(JSON.stringify({ type: "result", is_error: true }))).toBeNull();
+    expect(parseBranchOutput("nope")).toBeNull();
+  });
+});
+
+describe("conversationDigest", () => {
+  const user = (content: unknown) => ({ type: "user", message: { content } });
+  const assistant = (text: string) => ({
+    type: "assistant",
+    message: {
+      content: [
+        { type: "text", text },
+        { type: "tool_use", name: "Read" },
+      ],
+    },
+  });
+
+  it("joins the title and the user and Claude text", () => {
+    expect(
+      conversationDigest("Tax totals", [
+        user("Why are totals off?"),
+        assistant("Rounding per line."),
+        user([{ type: "tool_result", content: "file" }]),
+        { type: "system", message: { content: "skip" } },
+      ]),
+    ).toBe("Title: Tax totals\n\nUser: Why are totals off?\n\nClaude: Rounding per line.");
+  });
+
+  it("keeps only the end of a long conversation", () => {
+    const digest = conversationDigest("", [user("a".repeat(50)), user("b".repeat(50))], 60);
+    expect(digest.length).toBe(60);
+    expect(digest.endsWith("b".repeat(50))).toBe(true);
+    expect(conversationDigest("", [])).toBe("");
   });
 });

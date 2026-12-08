@@ -1,27 +1,27 @@
 import { create } from "zustand";
 
-export type NewTaskMode = "task" | "chat";
+export type NewTaskPlace = "project" | "none";
 
 interface NewTaskStore {
   open: boolean;
   projectId: string | null;
-  mode: NewTaskMode;
+  place: NewTaskPlace;
   savedAgentId: string | null;
-  show: (projectId?: string, options?: { mode?: NewTaskMode; savedAgentId?: string }) => void;
+  show: (projectId?: string, options?: { place?: NewTaskPlace; savedAgentId?: string }) => void;
   hide: () => void;
 }
 
 export const useNewTaskStore = create<NewTaskStore>((set) => ({
   open: false,
   projectId: null,
-  mode: "task",
+  place: "project",
   savedAgentId: null,
   show: (projectId, options) =>
     set({
       open: true,
       projectId: projectId ?? null,
-      mode: options?.mode ?? "task",
+      place: options?.place ?? "project",
       savedAgentId: options?.savedAgentId ?? null,
     }),
-  hide: () => set({ open: false, projectId: null, mode: "task", savedAgentId: null }),
+  hide: () => set({ open: false, projectId: null, place: "project", savedAgentId: null }),
 }));

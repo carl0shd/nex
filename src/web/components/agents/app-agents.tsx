@@ -17,7 +17,6 @@ import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
 import { sessionPlace } from "@/lib/session-place";
 import { workspaceMark } from "@/lib/workspace-mark";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
-import { useNewTaskStore } from "@/stores/new-task.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
@@ -145,7 +144,6 @@ function AgentDialogLoader() {
   const draft = useAgentDialogStore((s) => s.draft);
   const sourceSessionId = useAgentDialogStore((s) => s.sourceSessionId);
   const hide = useAgentDialogStore((s) => s.hide);
-  const backTo = useAgentDialogStore((s) => s.backTo);
   const agent = useSavedAgentsStore((s) => s.agents.find((item) => item.id === agentId));
   const schedules = useSavedAgentsStore((s) => s.schedules);
   const create = useSavedAgentsStore((s) => s.create);
@@ -244,14 +242,6 @@ function AgentDialogLoader() {
         now={now}
         onSave={(form) => void save(form)}
         onCancel={hide}
-        onBack={
-          backTo
-            ? () => {
-                hide();
-                useNewTaskStore.getState().show(undefined, { mode: backTo });
-              }
-            : undefined
-        }
         onDelete={agent ? () => void deleteAgent() : undefined}
         onCreateWithClaude={agent ? undefined : (workspaceId) => void createWithClaude(workspaceId)}
         onRunNow={(scheduleId) => void runNow(scheduleId)}

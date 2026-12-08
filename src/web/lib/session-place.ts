@@ -26,5 +26,16 @@ export const isPersonal = (workspace: Pick<Workspace, "kind">) => workspace.kind
 
 export const isChat = (session: Pick<Session, "kind">) => session.kind === "chat";
 
+export const wasConversation = (session: Pick<Session, "id" | "kind" | "notesPath">) =>
+  session.kind === "worktree" && session.notesPath.endsWith(`/notes/${session.id}.md`);
+
+export function filesFolder(
+  session: Pick<Session, "id" | "kind" | "notesPath" | "projectId" | "worktreePath">,
+): string {
+  if (!wasConversation(session)) return session.worktreePath;
+  const nexDir = session.notesPath.slice(0, -`/notes/${session.id}.md`.length);
+  return `${nexDir}/chats/${session.projectId}/${session.id}`;
+}
+
 export const isAutomatic = (session: Pick<Session, "runTrigger">) =>
   session.runTrigger === "schedule" || session.runTrigger === "interval";

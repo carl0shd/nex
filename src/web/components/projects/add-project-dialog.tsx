@@ -1,7 +1,7 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { CloneMode } from "@/components/projects/clone-repo-panel";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Brain, GitBranch, Link, Package, Play, Sparkles } from "lucide-react";
+import { Brain, Folder, GitBranch, Link, Package, Play, Sparkles } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ValuePill } from "@/components/atoms/value-pill";
 import { Monogram } from "@/components/atoms/entity-chip";
@@ -27,6 +27,7 @@ import { SetupSection } from "@/components/projects/setup-section";
 import { environmentPhrase } from "@/lib/project-environment";
 import {
   commandsPhrase,
+  folderPhrase,
   memoryPhrase,
   setupPhrase,
   type Phrase,
@@ -35,6 +36,7 @@ import {
 import type { WorkspaceIconName } from "@/lib/workspace-icons";
 
 export interface ProjectConfig {
+  git: boolean;
   branches: readonly string[];
   branch: BranchConfig;
   setup: WorktreeSetup;
@@ -223,31 +225,36 @@ export function AddProjectDialog({
             <div className="flex flex-col pr-[14px] pl-[22px] pt-4 pb-1">
               <span className="px-0.5 pb-1.5 text-xs text-ink-3">Nex will set it up like this</span>
               <div className="-mx-2.5 flex flex-col gap-0.5">
-                <SetupSection
-                  icon={GitBranch}
-                  phrase={branchPhrase(config.branch)}
-                  open={open === "branch"}
-                  onToggle={toggle("branch")}
-                >
-                  <BranchEditor
-                    value={config.branch}
-                    branches={config.branches}
-                    onChange={(branch) => setConfig({ ...config, branch })}
-                  />
-                </SetupSection>
-                <SetupSection
-                  icon={config.environment ? Sparkles : Package}
-                  phrase={setupPhrase(config.setup, Boolean(config.environment?.services.length))}
-                  open={open === "setup"}
-                  onToggle={toggle("setup")}
-                >
-                  <WorktreeSetupEditor
-                    value={config.setup}
-                    detectedFrom={config.detectedFrom}
-                    onChange={(setup) => setConfig({ ...config, setup })}
-                  />
-                </SetupSection>
-                {config.environment && (
+                {!config.git && <SetupSection icon={Folder} phrase={folderPhrase(repo.name)} />}
+                {config.git && (
+                  <SetupSection
+                    icon={GitBranch}
+                    phrase={branchPhrase(config.branch)}
+                    open={open === "branch"}
+                    onToggle={toggle("branch")}
+                  >
+                    <BranchEditor
+                      value={config.branch}
+                      branches={config.branches}
+                      onChange={(branch) => setConfig({ ...config, branch })}
+                    />
+                  </SetupSection>
+                )}
+                {config.git && (
+                  <SetupSection
+                    icon={config.environment ? Sparkles : Package}
+                    phrase={setupPhrase(config.setup, Boolean(config.environment?.services.length))}
+                    open={open === "setup"}
+                    onToggle={toggle("setup")}
+                  >
+                    <WorktreeSetupEditor
+                      value={config.setup}
+                      detectedFrom={config.detectedFrom}
+                      onChange={(setup) => setConfig({ ...config, setup })}
+                    />
+                  </SetupSection>
+                )}
+                {config.git && config.environment && (
                   <SetupSection
                     icon={Package}
                     phrase={environmentPhrase(config.environment, repo.name)}
@@ -269,19 +276,23 @@ export function AddProjectDialog({
                     />
                   </SetupSection>
                 )}
-                <SetupSection
-                  icon={Play}
-                  phrase={commandsPhrase(
-                    config.commands.filter((command) => command.on).map((command) => command.name),
-                  )}
-                  open={open === "commands"}
-                  onToggle={toggle("commands")}
-                >
-                  <QuickCommandsEditor
-                    value={config.commands}
-                    onChange={(commands) => setConfig({ ...config, commands })}
-                  />
-                </SetupSection>
+                {config.git && (
+                  <SetupSection
+                    icon={Play}
+                    phrase={commandsPhrase(
+                      config.commands
+                        .filter((command) => command.on)
+                        .map((command) => command.name),
+                    )}
+                    open={open === "commands"}
+                    onToggle={toggle("commands")}
+                  >
+                    <QuickCommandsEditor
+                      value={config.commands}
+                      onChange={(commands) => setConfig({ ...config, commands })}
+                    />
+                  </SetupSection>
+                )}
                 {memory && (
                   <SetupSection
                     icon={Brain}

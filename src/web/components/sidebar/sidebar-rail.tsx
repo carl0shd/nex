@@ -72,7 +72,7 @@ function EntryMark({ entry, active }: { entry: SidebarEntry; active: boolean }) 
             dim && "opacity-50",
           )}
         >
-          <RailGlyph icon={entry.kind === "chat" ? MessageSquare : GitBranch} size={15} />
+          <RailGlyph icon={entry.branched ? GitBranch : MessageSquare} size={15} />
         </span>
       )}
       {badge && (
@@ -115,7 +115,7 @@ export function SidebarRail({
   className?: string;
 }) {
   const needsYou = sections.needsYou.length > 0;
-  const shownGroups = (["needsYou", "chats", "tasks"] as const)
+  const shownGroups = (["needsYou", "conversations"] as const)
     .map((name) => ({ name, entries: sections[name] }))
     .filter((group) => group.entries.length > 0);
   return (

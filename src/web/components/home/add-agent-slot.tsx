@@ -14,7 +14,7 @@ export function AddAgentSlot({ onClick }: { onClick?: () => void }) {
       </span>
       <span className="text-base font-medium text-ink">Run another agent alongside</span>
       <span className="flex items-center gap-1.5 text-xs">
-        Each task works in its own worktree. <Kbd>{shortcutLabel("new-task")}</Kbd>
+        New conversation <Kbd>{shortcutLabel("new-task")}</Kbd>
       </span>
     </button>
   );

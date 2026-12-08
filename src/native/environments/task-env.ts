@@ -282,17 +282,20 @@ function context(sessionId: string): TaskContext | null {
 
 const deletingSlugs = new Set<string>();
 
-function ensureSlug(session: Session): string {
-  if (session.envSlug) return session.envSlug;
-  const taken = new Set([
+export function takenEnvSlugs(exceptSessionId?: string): Set<string> {
+  return new Set([
     ...sessionRepo
       .getAll()
-      .filter((item) => item.id !== session.id)
+      .filter((item) => item.id !== exceptSessionId)
       .map((item) => item.envSlug)
       .filter(Boolean),
     ...deletingSlugs,
   ]);
-  const slug = taskSlug(slugSource(session.name, session.title), taken);
+}
+
+function ensureSlug(session: Session): string {
+  if (session.envSlug) return session.envSlug;
+  const slug = taskSlug(slugSource(session.name, session.title), takenEnvSlugs(session.id));
   sessionRepo.setEnvSlug(session.id, slug);
   return slug;
 }

@@ -1,7 +1,6 @@
 import { existsSync } from "fs";
 import { cp, mkdir, writeFile, symlink } from "fs/promises";
 import { join } from "path";
-import { BrowserWindow } from "electron";
 import * as projectRepo from "@native/db/repositories/project.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
 import { getNexDir } from "@native/paths";
@@ -19,8 +18,13 @@ import {
 import { copyEnvFiles } from "@native/git/env-files";
 import { setupSymlinks } from "@native/git/symlinks";
 import { createTerminalForSession } from "@native/agents/agent-terminal";
-import type { ProjectSetup, Session, StartWorkInput, StartWorkStep } from "@native/db/types";
-import { IPC } from "@native/ipc/channels";
+import type {
+  Project,
+  ProjectSetup,
+  Session,
+  StartWorkInput,
+  StartWorkStep,
+} from "@native/db/types";
 import { spawnTerminal } from "@native/pty/manager";
 import { sendToAgent } from "@native/agents/agent-runner";
 import { adoptClaudeSession } from "@native/agents/claude-sessions";
@@ -60,7 +64,7 @@ function setupCommand(setup: ProjectSetup): string {
   return steps.filter(Boolean).join(" && ");
 }
 
-function startSetup(session: Session, setup: ProjectSetup): void {
+export function startSetup(session: Session, setup: ProjectSetup): void {
   const command = setupCommand(setup);
   if (!command) return;
   const terminal = createTerminalForSession({
@@ -95,9 +99,47 @@ async function linkIfMissing(target: string, link: string): Promise<void> {
   }
 }
 
-function reportStep(step: StartWorkStep): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(IPC.WORK_START_PROGRESS, step);
+const sharedContextPath = (project: Project) =>
+  join(getNexDir(), "sessions", project.name, "SHARED_CONTEXT.md");
+
+export interface PrepareWorktreeInput {
+  project: Project;
+  branch: string;
+  name: string;
+  startPoint: string;
+  notesPath: string;
+  onStep?: (step: StartWorkStep) => void;
+}
+
+export async function prepareWorktree(input: PrepareWorktreeInput): Promise<string> {
+  const { project, branch, onStep } = input;
+  const wtPath = join(project.path, ".worktrees", input.name);
+  onStep?.({ step: "worktree", branch });
+  await createWorktree(project.path, branch, wtPath, input.startPoint);
+  try {
+    if (existsSync(join(wtPath, ".gitmodules"))) onStep?.({ step: "submodules" });
+    await initSubmodules(project.path, wtPath).catch((error: unknown) =>
+      console.warn(`Submodules of ${wtPath} weren't checked out:`, error),
+    );
+    setupGitExclude(project.path);
+    setupSymlinks(project.path, wtPath, [".claude"]);
+    const sharedPath = sharedContextPath(project);
+    await mkdir(join(getNexDir(), "sessions", project.name), { recursive: true });
+    await writeIfMissing(sharedPath, `# ${project.name} - Shared Context\n`);
+    await linkIfMissing(input.notesPath, join(wtPath, "TASK_NOTES.md"));
+    await linkIfMissing(sharedPath, join(wtPath, "SHARED_CONTEXT.md"));
+    if (project.setup || project.environment?.services.length) onStep?.({ step: "files" });
+    if (project.setup) await copySetupFiles(project.path, wtPath, project.setup);
+    if (project.environment?.services.length) {
+      await copyEnvFiles(project.path, wtPath, project.environment).catch((error: unknown) =>
+        console.warn(`Env files weren't copied into ${wtPath}:`, error),
+      );
+    }
+    return wtPath;
+  } catch (error) {
+    await removeWorktree(project.path, wtPath).catch(() => {});
+    await deleteBranch(project.path, branch).catch(() => {});
+    throw error;
   }
 }
 
@@ -115,9 +157,7 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
 
   const notesPath = join(sessionsDir, "TASK_NOTES.md");
   await writeFile(notesPath, "");
-
-  const sharedPath = join(getNexDir(), "sessions", project.name, "SHARED_CONTEXT.md");
-  await writeIfMissing(sharedPath, `# ${project.name} - Shared Context\n`);
+  await writeIfMissing(sharedContextPath(project), `# ${project.name} - Shared Context\n`);
 
   if (!(await isGitRepo(project.path))) {
     const session = sessionRepo.create({
@@ -140,7 +180,6 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
     return session;
   }
 
-  reportStep({ step: "fetch", base: input.baseBranch?.trim() || project.baseBranch || "main" });
   const [detected] = await Promise.all([detectBaseBranch(project.path), fetchOrigin(project.path)]);
   const baseBranch = input.baseBranch?.trim() || project.baseBranch || detected;
   const upstream = `origin/${baseBranch}`;
@@ -148,21 +187,15 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
     project.pullBase && (await refExists(project.path, upstream)) ? upstream : baseBranch;
   const prefix = (project.branchPrefix || "").replace(/\/+$/, "");
   const branch = prefix ? `${prefix}/${input.name}` : input.name;
-  const wtPath = join(project.path, ".worktrees", input.name);
-  reportStep({ step: "worktree", branch });
-  await createWorktree(project.path, branch, wtPath, startPoint);
-  if (existsSync(join(wtPath, ".gitmodules"))) reportStep({ step: "submodules" });
-  await initSubmodules(project.path, wtPath).catch((error: unknown) =>
-    console.warn(`Submodules of ${wtPath} weren't checked out:`, error),
-  );
+  const wtPath = await prepareWorktree({
+    project,
+    branch,
+    name: input.name,
+    startPoint,
+    notesPath,
+  });
 
   try {
-    setupGitExclude(project.path);
-    setupSymlinks(project.path, wtPath, [".claude"]);
-
-    await linkIfMissing(notesPath, join(wtPath, "TASK_NOTES.md"));
-    await linkIfMissing(sharedPath, join(wtPath, "SHARED_CONTEXT.md"));
-
     const session = sessionRepo.create({
       kind: "worktree",
       projectId: project.id,
@@ -178,13 +211,6 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
       envOff: input.environment === false,
     });
     if (input.agentSettings) saveAgentSettings(session.id, input.agentSettings);
-    if (project.setup || project.environment?.services.length) reportStep({ step: "files" });
-    if (project.setup) await copySetupFiles(project.path, wtPath, project.setup);
-    if (project.environment?.services.length) {
-      await copyEnvFiles(project.path, wtPath, project.environment).catch((error: unknown) =>
-        console.warn(`Env files weren't copied into ${wtPath}:`, error),
-      );
-    }
     createPrimaryTerminal(session, input.prompt, input.resumeClaudeSession);
     if (project.setup) startSetup(session, project.setup);
     startTaskEnvironmentOnCreate(session.id);

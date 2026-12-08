@@ -33,6 +33,7 @@ export type SidebarEntryKind = "task" | "chat";
 
 export type SidebarEntry = SidebarTask & {
   kind: SidebarEntryKind;
+  branched?: boolean;
   workspace: WorkspaceMark;
   project: string | null;
   agent?: SavedAgentMark;
@@ -59,7 +60,6 @@ export type ArchivedChat = {
 export type SidebarSections = {
   needsYou: SidebarEntry[];
   agents: SidebarAgent[];
-  chats: SidebarEntry[];
-  tasks: SidebarEntry[];
+  conversations: SidebarEntry[];
   archived?: ArchivedChat[];
 };

@@ -3,10 +3,12 @@ import type { ToolCall } from "@/lib/transcript";
 import type { NexView } from "@native/nex-mcp/types";
 
 const NEX_PREFIX = "mcp__nex__";
-const DENIED = /^The user (denied|doesn't want to proceed)/;
+const DENIED = /^The user (denied|declined|doesn't want to proceed)/;
 const ESC = String.fromCharCode(27);
 const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 const OUTPUT_LINES = 8;
+const CREATED_BRANCH = /^Created (\S+) from (\S+) in /;
+const ENVIRONMENT_STARTS = "Its environment starts too.";
 
 interface NexRow {
   verb: string;
@@ -109,6 +111,14 @@ function rowFor(
       return row(["Notified you", "Notifying you", "Notify you"], {
         target: firstLine(text(input.message)),
       });
+    case "start_branch": {
+      const created = result?.match(CREATED_BRANCH);
+      const base = created?.[2] ?? text(input.base);
+      return row(["Started", "Starting", "Start"], {
+        target: created?.[1] ?? text(input.branch),
+        aside: base ? `from ${base}` : undefined,
+      });
+    }
     case "handoff":
       return row(["Handed off to a new task", "Handing off to a new task", "Hand off to a task"], {
         target: text(input.title),
@@ -353,8 +363,19 @@ export function nexPermissionPrompt(
   const name = nexToolOf(tool);
   if (name === "handoff") {
     return {
-      title: "Claude wants to hand this chat off to a new task",
+      title: "Claude wants to hand this conversation off to a new task",
       subject: [text(input.title), text(input.project)].filter(Boolean).join(" · "),
+      alwaysLabel: "Always allow",
+    };
+  }
+  if (name === "start_branch") {
+    const branch = text(input.branch);
+    const base = text(input.base);
+    const body = [text(input.reason), input.environment === true ? ENVIRONMENT_STARTS : ""];
+    return {
+      title: base ? `Start ${branch} from ${base}` : `Start ${branch}`,
+      subject: "",
+      body: body.filter(Boolean),
       alwaysLabel: "Always allow",
     };
   }

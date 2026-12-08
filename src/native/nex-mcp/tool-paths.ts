@@ -4,9 +4,19 @@ import type { NexView } from "@native/nex-mcp/types";
 
 const TASK_VIEWS: readonly NexView[] = ["agent", "changes", "browser", "shell", "notes"];
 const CHAT_VIEWS: readonly NexView[] = ["agent", "files", "browser", "shell", "notes"];
+const BRANCHED_VIEWS: readonly NexView[] = [
+  "agent",
+  "changes",
+  "files",
+  "browser",
+  "shell",
+  "notes",
+];
 
-export const viewsFor = (kind: SessionKind): readonly NexView[] =>
-  kind === "chat" ? CHAT_VIEWS : TASK_VIEWS;
+export function viewsFor(kind: SessionKind, wasConversation = false): readonly NexView[] {
+  if (kind === "chat") return CHAT_VIEWS;
+  return wasConversation ? BRANCHED_VIEWS : TASK_VIEWS;
+}
 
 export const VIEW_NAMES: Record<NexView, string> = {
   agent: "the conversation",

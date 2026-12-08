@@ -13,6 +13,7 @@ import { useSettingsStore } from "@/stores/settings.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useMemoryStore } from "@/stores/memory.store";
+import { useBranchProgressStore } from "@/stores/branch-progress.store";
 import { watchWindowVisibility } from "@/stores/attention.store";
 
 const routes: RouteObject[] = [
@@ -31,6 +32,7 @@ function App(): React.JSX.Element {
   const startPermissions = usePermissionStore((s) => s.start);
   const loadSavedAgents = useSavedAgentsStore((s) => s.load);
   const loadMemory = useMemoryStore((s) => s.load);
+  const loadBranchProgress = useBranchProgressStore((s) => s.load);
 
   useEffect(() => watchWindowVisibility(), []);
 
@@ -44,6 +46,7 @@ function App(): React.JSX.Element {
     void startPermissions();
     void loadSavedAgents();
     void loadMemory();
+    void loadBranchProgress();
   }, [
     loadSettings,
     loadPreferences,
@@ -51,6 +54,7 @@ function App(): React.JSX.Element {
     startPermissions,
     loadSavedAgents,
     loadMemory,
+    loadBranchProgress,
   ]);
 
   return (

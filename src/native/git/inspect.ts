@@ -1,4 +1,4 @@
-import { readdir, readFile } from "fs/promises";
+import { readdir, readFile, stat } from "fs/promises";
 import { basename, join } from "path";
 import { detectBaseBranch, gitSilent, isGitRepo, listBranches } from "@native/git/git";
 
@@ -7,6 +7,7 @@ export type PackageManager = "pnpm" | "yarn" | "npm" | "bun";
 export interface RepoInspection {
   name: string;
   path: string;
+  directory: boolean;
   git: boolean;
   clean: boolean;
   baseBranch: string | null;
@@ -37,7 +38,11 @@ async function packageScripts(path: string): Promise<string[]> {
 }
 
 export async function inspectRepo(path: string): Promise<RepoInspection> {
-  const [entries, git, scripts] = await Promise.all([
+  const [directory, entries, git, scripts] = await Promise.all([
+    stat(path).then(
+      (info) => info.isDirectory(),
+      () => false,
+    ),
     readdir(path).catch(() => [] as string[]),
     isGitRepo(path),
     packageScripts(path),
@@ -53,6 +58,7 @@ export async function inspectRepo(path: string): Promise<RepoInspection> {
   return {
     name: basename(path),
     path,
+    directory,
     git,
     clean: !status?.trim(),
     baseBranch,

@@ -48,6 +48,7 @@ import { sharedMcpArgs } from "@native/agents/shared-mcp";
 import { rememberPastClaudeSession } from "@native/agents/agent-history";
 import { carryTranscript, slim, transcriptPath } from "@native/agents/transcript";
 import { STREAM_FLUSH_MS, StreamGate, type StreamLine } from "@native/agents/stream-gate";
+import { heldTurnIsClean, prefixMessage } from "@native/agents/turn-hold";
 import { isSessionLive, onAttentionChange } from "@native/agents/attention";
 import { getMainWindow } from "@native/main/app-window";
 import { requestPermission, dropPermissionsFor } from "@native/agents/permissions";
@@ -78,9 +79,30 @@ interface RunningAgent {
   command: string;
   env: Record<string, string>;
   stderr: string[];
+  interrupted: boolean;
+  heldTurnEnd: ((clean: boolean) => void) | null;
+  swapping: boolean;
+  closed: boolean;
+  onSwapExit: ((closed: boolean) => void) | null;
 }
 
 export type AgentMessage = string | Record<string, unknown>[];
+
+export interface SendGate {
+  before(sessionId: string): void;
+  prefix(sessionId: string): string | null;
+}
+
+const SWAP_KILL_MS = 3_000;
+const swapping = new Set<string>();
+const heldMessages = new Map<string, AgentMessage[]>();
+let sendGate: SendGate | null = null;
+
+export function setSendGate(gate: SendGate): void {
+  sendGate = gate;
+}
+
+export const isSwapping = (sessionId: string) => swapping.has(sessionId);
 
 const commandsBySession = new Map<string, AgentCommand[]>();
 const waitingResponses = new Map<string, (response: Record<string, unknown> | null) => void>();
@@ -272,7 +294,8 @@ function setState(sessionId: string, state: AgentRunState) {
 }
 
 function write(sessionId: string, message: unknown) {
-  agents.get(sessionId)?.child.stdin.write(`${JSON.stringify(message)}\n`);
+  const agent = agents.get(sessionId);
+  if (agent && !agent.swapping) agent.child.stdin.write(`${JSON.stringify(message)}\n`);
 }
 
 function control(sessionId: string, request: Record<string, unknown>) {
@@ -417,12 +440,21 @@ function handleLine(sessionId: string, line: string) {
     rememberMode(sessionId, message.permissionMode);
   }
   if (message.type === "result") {
+    const agent = agents.get(sessionId);
+    const held = agent?.heldTurnEnd;
+    if (agent && held) agent.heldTurnEnd = null;
+    if (agent && held && heldTurnIsClean(message, agent.interrupted)) {
+      held(true);
+      return;
+    }
     setState(sessionId, "idle");
     notifyAll(turnEndListeners, sessionId, {
       answer: typeof message.result === "string" ? message.result : "",
       isError: message.is_error === true,
     });
-    if (agents.get(sessionId)?.restartWhenIdle) stopAgent(sessionId);
+    held?.(false);
+    const current = agents.get(sessionId);
+    if (current?.restartWhenIdle && !current.swapping) stopAgent(sessionId);
   }
   trackBackground(sessionId, message);
   trackAgentTasks(sessionId, message);
@@ -439,6 +471,7 @@ function rememberMode(sessionId: string, cli: string) {
 }
 
 function start(sessionId: string): RunningAgent {
+  if (swapping.has(sessionId)) throw new Error("This conversation is moving");
   const running = agents.get(sessionId);
   if (running) return running;
 
@@ -499,6 +532,11 @@ function start(sessionId: string): RunningAgent {
     command: agent.command,
     env,
     stderr: [],
+    interrupted: false,
+    heldTurnEnd: null,
+    swapping: false,
+    closed: false,
+    onSwapExit: null,
   };
   agents.set(sessionId, entry);
 
@@ -525,17 +563,26 @@ function start(sessionId: string): RunningAgent {
     entry.stderr = [...entry.stderr, ...chunk.split("\n").filter(Boolean)].slice(-STDERR_LINES);
   });
   child.stdin.on("error", () => {});
+  let exited = false;
   const ended = (code: number | null) => {
+    if (exited) return;
+    exited = true;
+    if (entry.swapping) {
+      if (agents.get(sessionId) === entry) agents.delete(sessionId);
+      cleanUpAfter(sessionId);
+      entry.onSwapExit?.(entry.closed);
+      return;
+    }
     if (agents.get(sessionId) !== entry) return;
     agents.delete(sessionId);
-    dropMcpConfig(sessionId);
-    dropPermissionsFor(sessionId);
-    clearBackground(sessionId);
-    endTrackedAgentTasks(sessionId);
-    endStream(sessionId);
+    cleanUpAfter(sessionId);
     setState(sessionId, "idle");
-    if (code === 0) return;
-    sendAgentEvents(sessionId, [{ type: "nex_exit", code, log: entry.stderr.join("\n") }]);
+    if (code !== 0) {
+      sendAgentEvents(sessionId, [{ type: "nex_exit", code, log: entry.stderr.join("\n") }]);
+    }
+    const held = entry.heldTurnEnd;
+    entry.heldTurnEnd = null;
+    held?.(false);
   };
   child.on("error", () => ended(null));
   child.on("exit", (code) => ended(code));
@@ -548,13 +595,121 @@ function start(sessionId: string): RunningAgent {
   return entry;
 }
 
+function cleanUpAfter(sessionId: string) {
+  dropMcpConfig(sessionId);
+  dropPermissionsFor(sessionId);
+  clearBackground(sessionId);
+  endTrackedAgentTasks(sessionId);
+  endStream(sessionId);
+}
+
 const isSlashCommand = (content: AgentMessage) =>
   typeof content === "string" && content.trimStart().startsWith("/");
 
-export function sendToAgent(sessionId: string, content: AgentMessage): void {
-  start(sessionId);
-  write(sessionId, { type: "user", message: { role: "user", content } });
+function deliver(sessionId: string, content: AgentMessage, gated: boolean) {
+  const agent = start(sessionId);
+  const prefix = gated && !isSlashCommand(content) ? sendGate?.prefix(sessionId) : null;
+  const message = prefix ? prefixMessage(content, prefix) : content;
+  agent.interrupted = false;
+  write(sessionId, { type: "user", message: { role: "user", content: message } });
   if (!isSlashCommand(content)) setState(sessionId, "running");
+}
+
+const moveWaitsForTurn = (sessionId: string) =>
+  Boolean(agents.get(sessionId)?.heldTurnEnd) && agentWorking(sessionId);
+
+export function sendToAgent(sessionId: string, content: AgentMessage): void {
+  const waits = moveWaitsForTurn(sessionId);
+  if (!waits) sendGate?.before(sessionId);
+  if (waits || swapping.has(sessionId)) {
+    heldMessages.set(sessionId, [...(heldMessages.get(sessionId) ?? []), content]);
+    if (!isSlashCommand(content)) setState(sessionId, "running");
+    return;
+  }
+  deliver(sessionId, content, true);
+}
+
+function sendHeld(sessionId: string, gated: boolean) {
+  const held = heldMessages.get(sessionId) ?? [];
+  heldMessages.delete(sessionId);
+  for (const content of held) {
+    try {
+      deliver(sessionId, content, gated);
+    } catch (error) {
+      console.warn("A held message couldn't be sent:", error);
+    }
+  }
+}
+
+function moveFailed(sessionId: string, error: unknown) {
+  setState(sessionId, "idle");
+  endStream(sessionId);
+  sendAgentEvents(sessionId, [
+    {
+      type: "nex_exit",
+      code: null,
+      log: error instanceof Error ? error.message : String(error),
+      reason: "move-failed",
+    },
+  ]);
+}
+
+function waitForSwapExit(entry: RunningAgent): Promise<boolean> {
+  entry.swapping = true;
+  entry.heldTurnEnd = null;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => entry.child.kill(), SWAP_KILL_MS);
+    entry.onSwapExit = (closed) => {
+      clearTimeout(timer);
+      resolve(closed);
+    };
+    entry.child.stdin.end();
+  });
+}
+
+export async function swapAgent(
+  sessionId: string,
+  apply: () => void,
+  then?: () => void,
+): Promise<void> {
+  swapping.add(sessionId);
+  const entry = agents.get(sessionId);
+  if (entry && (await waitForSwapExit(entry))) {
+    swapping.delete(sessionId);
+    heldMessages.delete(sessionId);
+    throw new Error("This conversation was closed");
+  }
+  try {
+    apply();
+  } catch (error) {
+    swapping.delete(sessionId);
+    moveFailed(sessionId, error);
+    sendHeld(sessionId, false);
+    throw error;
+  }
+  swapping.delete(sessionId);
+  try {
+    then?.();
+  } catch (error) {
+    moveFailed(sessionId, error);
+  }
+  sendHeld(sessionId, true);
+}
+
+export function holdTurnEnd(sessionId: string, then: (clean: boolean) => void): boolean {
+  const agent = agents.get(sessionId);
+  if (!agent || agent.state !== "running" || agent.swapping) return false;
+  agent.heldTurnEnd = then;
+  return true;
+}
+
+export function agentWorking(sessionId: string): boolean {
+  const agent = agents.get(sessionId);
+  return Boolean(agent && agent.state === "running" && !agent.interrupted && !agent.swapping);
+}
+
+export function agentSettingsOf(sessionId: string): AgentSettings {
+  return agents.get(sessionId)?.settings ?? readAgentSettings(sessionId);
 }
 
 export function warmAgent(sessionId: string): void {
@@ -570,7 +725,9 @@ export function agentCommands(sessionId: string): AgentCommand[] {
 }
 
 export function interruptAgent(sessionId: string, reason: "interrupt" | "stop" = "stop"): void {
-  if (!agents.has(sessionId)) return;
+  const agent = agents.get(sessionId);
+  if (!agent) return;
+  agent.interrupted = true;
   control(sessionId, { subtype: "interrupt" });
   setState(sessionId, "idle");
   notifyAll(stoppedListeners, sessionId, reason);
@@ -584,7 +741,7 @@ export async function stopAgentTask(sessionId: string, taskId: string): Promise<
 export function configureAgent(sessionId: string, settings: AgentSettings): void {
   saveAgentSettings(sessionId, settings);
   const agent = agents.get(sessionId);
-  if (!agent) return;
+  if (!agent || agent.swapping) return;
   const before = agent.settings;
   agent.settings = settings;
   const restart = () => restartBetweenTurns(sessionId, agent);
@@ -720,6 +877,9 @@ export function stopAgent(sessionId: string): void {
 }
 
 export function closeAgent(sessionId: string): void {
+  const agent = agents.get(sessionId);
+  if (agent) agent.closed = true;
+  heldMessages.delete(sessionId);
   stopAgent(sessionId);
   endStream(sessionId);
   gates.delete(sessionId);

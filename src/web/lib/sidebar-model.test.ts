@@ -368,11 +368,33 @@ describe("sidebarSections", () => {
     ],
   };
 
-  it("moves waiting items to needs you and splits the rest by kind", () => {
+  it("moves waiting items to needs you and keeps the rest in one list, in session order", () => {
     const sections = sidebarSections(source);
     expect(sections.needsYou.map((entry) => entry.id)).toEqual(["waiting-task"]);
-    expect(sections.tasks.map((entry) => entry.id)).toEqual(["task"]);
-    expect(sections.chats.map((entry) => entry.id)).toEqual(["chat", "agent-chat", "orphan-quiet"]);
+    expect(sections.conversations.map((entry) => entry.id)).toEqual([
+      "task",
+      "chat",
+      "agent-chat",
+      "orphan-quiet",
+    ]);
+  });
+
+  it("keeps a conversation in place when it moves to a branch", () => {
+    const sessions = [
+      session({ id: "first", kind: "chat", branch: "", sortOrder: 0 }),
+      session({ id: "second", kind: "chat", branch: "", sortOrder: 1 }),
+    ];
+    const before = sidebarSections({ ...source, sessions, terminals: [] });
+    const after = sidebarSections({
+      ...source,
+      sessions: [{ ...sessions[0], kind: "worktree", branch: "feat/fix-tax" }, sessions[1]],
+      terminals: [],
+    });
+    expect(before.conversations.map((entry) => entry.id)).toEqual(["first", "second"]);
+    expect(after.conversations.map((entry) => [entry.id, entry.branched])).toEqual([
+      ["first", true],
+      ["second", undefined],
+    ]);
   });
 
   it("lists the agents of shown workspaces with their quiet runs", () => {

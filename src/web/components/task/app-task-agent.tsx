@@ -39,6 +39,9 @@ import { useOnline } from "@/hooks/use-online";
 import { useTranscript } from "@/hooks/use-transcript";
 import { useAgentTasks } from "@/hooks/use-agent-tasks";
 import { useConversationInserts } from "@/hooks/use-conversation-inserts";
+import { pendingMove } from "@/lib/conversation-inserts";
+import { branchStepLabel } from "@/lib/start-work-step";
+import { useBranchProgressStore } from "@/stores/branch-progress.store";
 import { SubagentSheet } from "@/components/task/subagent-sheet";
 import { mergeEntries, type LiveState } from "@/lib/agent-live";
 import { connectorGroups } from "@/lib/connectors";
@@ -174,6 +177,8 @@ export function AppTaskAgent({
   const transcript = useTranscript(terminalId, frozen);
   const agentTasks = useAgentTasks(sessionId);
   const inserts = useConversationInserts(sessionId);
+  const branchStep = useBranchProgressStore((s) => s.steps[sessionId]);
+  const moved = useBranchProgressStore((s) => s.moved[sessionId]);
   const tasksByCall = useMemo(
     () => Object.fromEntries(agentTasks.map((task) => [task.toolUseId, task])),
     [agentTasks],
@@ -639,6 +644,7 @@ export function AppTaskAgent({
         <PermissionCard
           title={prompt.title}
           subject={prompt.subject}
+          body={prompt.body}
           alwaysLabel={prompt.alwaysLabel}
           canRemember={request.canRemember}
           answering={requestAnswering}
@@ -650,8 +656,11 @@ export function AppTaskAgent({
     )
   ) : undefined;
 
+  const shownMove = pendingMove(items, moved);
   const empty =
     items.length === 0 &&
+    !branchStep &&
+    !shownMove &&
     !working &&
     !request &&
     sending.length === 0 &&
@@ -699,6 +708,8 @@ export function AppTaskAgent({
           cwd={cwd}
           branch={branch}
           base={base}
+          moved={shownMove}
+          branchStep={branchStep ? branchStepLabel(branchStep) : null}
           working={working}
           sessionId={sessionId}
           frozen={frozen}

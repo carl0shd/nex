@@ -16,6 +16,7 @@ import {
   skipEntry,
   sortFiles,
 } from "@native/chats/chat-files-scan";
+import { filesFolder } from "@native/chats/branchable";
 import type { SessionFile, SessionFilePreview } from "@native/chats/types";
 
 const DEBOUNCE_MS = 200;
@@ -23,7 +24,7 @@ const MAX_WAIT_MS = 1000;
 
 function chatFolder(sessionId: string): string | null {
   const session = sessionRepo.getById(sessionId);
-  return session?.kind === "chat" && session.worktreePath ? session.worktreePath : null;
+  return session ? filesFolder(session) : null;
 }
 
 async function realFolder(sessionId: string): Promise<string | null> {

@@ -56,10 +56,8 @@ export function RepoDropZone({
       <span className="mb-1.5 flex size-10 items-center justify-center rounded-menu bg-elevated text-ink-2">
         <Folder width={18} height={18} strokeWidth={2} />
       </span>
-      <span className="text-base font-medium text-ink">Drop a git repo here</span>
-      <span className="text-xs text-ink-4">
-        Any folder with a .git inside. Nex never changes your checkout.
-      </span>
+      <span className="text-base font-medium text-ink">Drop a project folder here</span>
+      <span className="text-xs text-ink-4">A git repo or any other folder</span>
       <div className="mt-3 flex gap-2">
         <Button variant="ghost" size="sm" onClick={onChooseFolder}>
           <Folder width={13} height={13} strokeWidth={2} />

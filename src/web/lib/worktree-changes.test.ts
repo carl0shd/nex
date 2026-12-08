@@ -45,6 +45,25 @@ describe("parseWorktreePatch", () => {
     expect(after[1]).not.toBe(before[1]);
   });
 
+  it("keeps a submodule's path on its files, renamed and binary ones too", () => {
+    const patch = [
+      "diff --git a/oberon/src/old.ts b/oberon/src/new.ts",
+      "similarity index 100%",
+      "rename from oberon/src/old.ts",
+      "rename to oberon/src/new.ts",
+      "diff --git a/oberon/logo.png b/oberon/logo.png",
+      "new file mode 100644",
+      "index 0000000..4444444",
+      "Binary files /dev/null and b/oberon/logo.png differ",
+      "",
+    ].join("\n");
+    const files = parseWorktreePatch(patch);
+    expect(files.map((file) => [file.path, file.diff.prevName, file.status])).toEqual([
+      ["oberon/src/new.ts", "oberon/src/old.ts", "M"],
+      ["oberon/logo.png", undefined, "A"],
+    ]);
+  });
+
   it("returns nothing for an empty patch", () => {
     expect(parseWorktreePatch("")).toEqual([]);
   });

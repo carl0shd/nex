@@ -27,8 +27,8 @@ export interface Shortcut {
 }
 
 export const DEFAULT_SHORTCUTS: Shortcut[] = [
-  { id: "new-task", label: "New task", hotkey: "Mod+T" },
-  { id: "new-chat", label: "New chat", hotkey: "Mod+N" },
+  { id: "new-task", label: "New conversation", hotkey: "Mod+T" },
+  { id: "new-chat", label: "New conversation without a project", hotkey: "Mod+N" },
   { id: "minimize-task", label: "Minimize task", hotkey: "Mod+W" },
   { id: "palette", label: "Command palette", hotkey: "Mod+K" },
   { id: "overview", label: "Overview", hotkey: "Mod+0" },
@@ -36,7 +36,7 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
   { id: "previous", label: "Previous task", hotkey: "Mod+ArrowLeft", yieldsToText: true },
   { id: "focus", label: "Open task in focus", hotkey: "Mod+Enter" },
   { id: "tasks", label: "Jump to task 1–9", hotkey: "Mod+1", through: "9" },
-  { id: "views", label: "Switch tabs", hotkey: "Control+1", through: "4" },
+  { id: "views", label: "Switch tabs", hotkey: "Control+1", through: "5" },
   { id: "dictate", label: "Dictate", hotkey: "Alt+Space" },
   { id: "usage", label: "Usage", hotkey: "Mod+U" },
   { id: "workspace", label: "Add workspace", hotkey: "Mod+Shift+N" },

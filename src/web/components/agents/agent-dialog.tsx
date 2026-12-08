@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { ArrowLeft, Clock, Folder, KeyRound, Plug, Sparkles } from "lucide-react";
-import { IconButton } from "@/components/atoms/icon-button";
+import { Clock, Folder, KeyRound, Plug, Sparkles } from "lucide-react";
 import { ClaudeTile } from "@/components/atoms/agent-tile";
 import { Button } from "@/components/atoms/button";
 import { AgentLookPicker } from "@/components/agents/agent-look-picker";
@@ -101,7 +100,6 @@ export function AgentDialog({
   now,
   onSave,
   onCancel,
-  onBack,
   onDelete,
   onCreateWithClaude,
   onRunNow,
@@ -113,7 +111,6 @@ export function AgentDialog({
   now: Date;
   onSave: (form: AgentForm) => void;
   onCancel: () => void;
-  onBack?: () => void;
   onDelete?: () => void;
   onCreateWithClaude?: (workspaceId: string) => void;
   onRunNow?: (scheduleId: string) => void;
@@ -150,11 +147,6 @@ export function AgentDialog({
       style={{ transformOrigin: "top center" }}
     >
       <div className="flex shrink-0 items-center gap-3 pt-5 pr-[18px] pb-1 pl-[22px]">
-        {onBack && (
-          <IconButton aria-label="Back" title="Back" onClick={onBack} className="-mr-1 -ml-1.5">
-            <ArrowLeft width={15} height={15} strokeWidth={2} />
-          </IconButton>
-        )}
         <AgentLookPicker icon={form.icon} color={form.color} onChange={(look) => change(look)} />
         <input
           ref={nameRef}

@@ -32,7 +32,7 @@ export function PhraseText({ phrase }: { phrase: Phrase }) {
 export function SetupSection({
   icon: Icon,
   phrase,
-  open,
+  open = false,
   onToggle,
   badge,
   highlight = false,
@@ -40,11 +40,11 @@ export function SetupSection({
 }: {
   icon: SectionIcon;
   phrase: Phrase;
-  open: boolean;
-  onToggle: () => void;
+  open?: boolean;
+  onToggle?: () => void;
   badge?: ReactNode;
   highlight?: boolean;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <div
@@ -67,19 +67,22 @@ export function SetupSection({
           <PhraseText phrase={phrase} />
         </span>
         {badge}
-        {open ? (
-          <Button variant="inverse" size="xs" onClick={onToggle}>
-            Done
-          </Button>
-        ) : (
-          <Button variant="quiet" size="xs" onClick={onToggle}>
-            Edit
-          </Button>
-        )}
+        {onToggle &&
+          (open ? (
+            <Button variant="inverse" size="xs" onClick={onToggle}>
+              Done
+            </Button>
+          ) : (
+            <Button variant="quiet" size="xs" onClick={onToggle}>
+              Edit
+            </Button>
+          ))}
       </div>
-      <Expand open={open}>
-        <div className="flex flex-col gap-3 pt-0.5 pr-3.5 pb-3.5 pl-[52px]">{children}</div>
-      </Expand>
+      {children && (
+        <Expand open={open}>
+          <div className="flex flex-col gap-3 pt-0.5 pr-3.5 pb-3.5 pl-[52px]">{children}</div>
+        </Expand>
+      )}
     </div>
   );
 }

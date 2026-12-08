@@ -86,7 +86,7 @@ export function ProjectRow({
       )}
       <button
         type="button"
-        aria-label={`New task in ${project.name}`}
+        aria-label={`New conversation in ${project.name}`}
         onClick={onNewTask}
         className={cn(
           "interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2",

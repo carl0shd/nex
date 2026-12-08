@@ -19,6 +19,7 @@ function pick(inspection: RepoInspection): Picked {
     draft: {
       name: inspection.name,
       path: inspection.path,
+      git: inspection.git,
       branch: inspection.baseBranch ?? "",
       clean: inspection.clean,
       branchPrefix: config.branch.prefix,
@@ -63,8 +64,8 @@ export function AppProjectStep({
     setReading(true);
     const inspection = await window.api.inspectRepo(path);
     setReading(false);
-    if (!inspection.git) {
-      notifyCompact({ tone: "orange", title: `${inspection.name} isn’t a git repo` });
+    if (!inspection.directory) {
+      notifyCompact({ tone: "orange", title: `${inspection.name} isn’t a folder` });
       return;
     }
     setPicked(pick(inspection));
@@ -74,15 +75,17 @@ export function AppProjectStep({
     if (!picked) return;
     const { draft, commands, inspection } = picked;
     const { setup } = projectConfig(inspection);
-    const input = {
-      name: draft.name,
-      path: draft.path,
-      branchPrefix: draft.branchPrefix,
-      setup: { ...setup, copy: { ...setup.copy, files: [...setup.copy.files] } },
-      quickCommands: draft.commands
-        .filter((command) => command.on)
-        .map(({ name }) => ({ name, command: commands[name] })),
-    };
+    const input = draft.git
+      ? {
+          name: draft.name,
+          path: draft.path,
+          branchPrefix: draft.branchPrefix,
+          setup: { ...setup, copy: { ...setup.copy, files: [...setup.copy.files] } },
+          quickCommands: draft.commands
+            .filter((command) => command.on)
+            .map(({ name }) => ({ name, command: commands[name] })),
+        }
+      : { name: draft.name, path: draft.path };
     setSaving(true);
     try {
       if (projectId) {

@@ -19,31 +19,22 @@ import { useAgentModels } from "@/hooks/use-agent-models";
 import type { NewTaskDraft } from "@/hooks/use-task-fields";
 import { agentMessage } from "@/lib/agent-message";
 import { ipcErrorMessage } from "@/lib/ipc-error";
-import { URGENT_TOAST_MS, notify, notifyCompact } from "@/lib/notify";
-import { takenSlugs, taskSlug, taskTitle, uniqueSlug, withBranchPrefix } from "@/lib/task-branch";
+import { URGENT_TOAST_MS, notify } from "@/lib/notify";
+import { recentProjectId } from "@/lib/recent-project";
+import { taskTitle } from "@/lib/task-branch";
 import { activeLimit, type AccountLimits } from "@/lib/usage";
 import { workspaceIcon } from "@/lib/workspace-icons";
 import { workspaceImageUrl } from "@/lib/workspace-image";
-import { useEnvironmentsStore } from "@/stores/environments.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useSettingsStore } from "@/stores/settings.store";
 import { PERSONAL_PLACE } from "@/components/new-task/place-pickers";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
-type ProjectBranches = Record<string, string[]>;
-
 function agentKind(slug: string): AgentKind {
   if (slug.startsWith("claude")) return "claude";
   return "shell";
 }
-
-const SHELL_ONLY: AgentOption = {
-  id: "shell",
-  name: "Shell only",
-  detail: "A plain terminal, no agent",
-  installed: true,
-};
 
 type AgentVersions = Record<string, string | null>;
 
@@ -55,7 +46,7 @@ function agentOptions(
   versions: AgentVersions,
   usage: AccountUsage[],
 ): AgentOption[] {
-  const options = agents.map((agent) => {
+  return agents.map((agent) => {
     const version = versions[agent.id];
     return {
       id: agentKind(agent.slug),
@@ -77,27 +68,11 @@ function agentOptions(
         }),
     };
   });
-  return [...options, SHELL_ONLY];
 }
 
 function usedPercent(limits: AccountLimits | undefined): number | undefined {
   const percent = limits ? activeLimit(limits).percent : null;
   return percent === null ? undefined : Math.round(percent);
-}
-
-async function loadBranches(projects: Project[]): Promise<ProjectBranches> {
-  const entries = await Promise.all(
-    projects.map(async (project): Promise<[string, string[]]> => {
-      if (!(await window.api.isGitRepo(project.path))) return [project.id, []];
-      const [detected, branches] = await Promise.all([
-        window.api.detectBaseBranch(project.path),
-        window.api.listBranches(project.path),
-      ]);
-      const base = project.baseBranch || detected;
-      return [project.id, [base, ...branches.filter((branch) => branch !== base)]];
-    }),
-  );
-  return Object.fromEntries(entries);
 }
 
 function placeWorkspace(workspace: Workspace): PlaceWorkspace {
@@ -110,12 +85,7 @@ function placeWorkspace(workspace: Workspace): PlaceWorkspace {
   };
 }
 
-function toDialogProjects(
-  projects: Project[],
-  workspaces: Workspace[],
-  branches: ProjectBranches,
-  environmentsOn: boolean,
-): NewTaskProject[] {
+function toDialogProjects(projects: Project[], workspaces: Workspace[]): NewTaskProject[] {
   return workspaces
     .filter((workspace) => !workspace.archived)
     .flatMap((workspace) =>
@@ -126,9 +96,6 @@ function toDialogProjects(
           name: project.name,
           path: project.path,
           workspace: placeWorkspace(workspace),
-          branches: branches[project.id] ?? [],
-          branchPrefix: project.branchPrefix,
-          environment: environmentsOn && (project.environment?.services.length ?? 0) > 0,
         })),
     );
 }
@@ -150,19 +117,13 @@ export function useNewTaskLauncher(onStarted?: () => void) {
   const ensurePersonalWorkspace = useWorkspaceStore((s) => s.ensurePersonalWorkspace);
   const projects = useWorkspaceStore((s) => s.projects);
   const sessions = useWorkspaceStore((s) => s.sessions);
-  const startTask = useWorkspaceStore((s) => s.startTask);
   const startChat = useWorkspaceStore((s) => s.startChat);
   const openTask = useWorkspaceStore((s) => s.openTask);
   const savedAgents = useSavedAgentsStore((s) => s.agents);
   const setAddAgentHint = useSettingsStore((s) => s.setAddAgentHint);
   const prefs = usePreferencesStore((s) => s.prefs);
-  const environmentsOn = useEnvironmentsStore((s) => s.status?.enabled ?? false);
   const models = useAgentModels();
-  const [data, setData] = useState<{
-    branches: ProjectBranches;
-    agents: Agent[];
-    accounts: AgentAccount[];
-  } | null>(null);
+  const [data, setData] = useState<{ agents: Agent[]; accounts: AgentAccount[] } | null>(null);
   const [starting, setStarting] = useState(false);
   const [versions, setVersions] = useState<AgentVersions>({});
   const [usage, setUsage] = useState<AccountUsage[]>([]);
@@ -180,23 +141,21 @@ export function useNewTaskLauncher(onStarted?: () => void) {
 
   useEffect(() => {
     let cancelled = false;
-    void Promise.all([
-      loadBranches(projects),
-      window.api.getAgents(),
-      window.api.getAgentAccounts(),
-    ]).then(([branches, agents, accounts]) => {
-      if (cancelled) return;
-      setData({ branches, agents, accounts });
-      void Promise.all(
-        agents.map(
-          async (agent) => [agent.id, await window.api.getAgentVersion(agent.id)] as const,
-        ),
-      ).then((entries) => !cancelled && setVersions(Object.fromEntries(entries)));
-    });
+    void Promise.all([window.api.getAgents(), window.api.getAgentAccounts()]).then(
+      ([agents, accounts]) => {
+        if (cancelled) return;
+        setData({ agents, accounts });
+        void Promise.all(
+          agents.map(
+            async (agent) => [agent.id, await window.api.getAgentVersion(agent.id)] as const,
+          ),
+        ).then((entries) => !cancelled && setVersions(Object.fromEntries(entries)));
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [projects]);
+  }, []);
 
   if (!data) return null;
 
@@ -207,20 +166,7 @@ export function useNewTaskLauncher(onStarted?: () => void) {
     mode: prefs.permissions as PermissionMode,
   };
 
-  const branchName = (project: Project, message: string) => {
-    const taken = takenSlugs(
-      project.branchPrefix,
-      sessions.filter((session) => session.projectId === project.id),
-      data.branches[project.id] ?? [],
-    );
-    return {
-      name: uniqueSlug(taskSlug(message), taken),
-      prefix: project.branchPrefix.replace(/\/+$/, ""),
-    };
-  };
-
   const launch = async (draft: NewTaskDraft, prompt: string, title: string): Promise<Session> => {
-    const project = projects.find((item) => item.id === draft.project) ?? null;
     const agent = data.agents.find((item) => agentKind(item.slug) === draft.agent.agent);
     const withAttachments = Boolean(agent) && draft.attachments.length > 0;
     const firstMessage = withAttachments ? undefined : prompt || undefined;
@@ -240,36 +186,18 @@ export function useNewTaskLauncher(onStarted?: () => void) {
       return started;
     }
 
-    let session: Session;
-    if (draft.worktree && project) {
-      const { name, prefix } = branchName(project, draft.message);
-      session = await startTask({
-        projectId: project.id,
-        name,
-        title,
-        agentId: agent?.id,
-        accountId: agent ? draft.agent.account : undefined,
-        baseBranch: data.branches[project.id]?.length ? draft.base : undefined,
-        prompt: firstMessage,
-        agentSettings: agent ? settings : undefined,
-        environment: draft.environment,
-        resumeClaudeSession: draft.resume ?? undefined,
-      });
-      notifyCompact({ tone: "green", title: `Started on ${withBranchPrefix(name, prefix)}` });
-    } else {
-      const workspaceId =
-        draft.workspace === PERSONAL_PLACE ? (await ensurePersonalWorkspace()).id : draft.workspace;
-      session = await startChat({
-        workspaceId,
-        projectId: project?.id,
-        title,
-        agentId: agent?.id,
-        accountId: agent ? draft.agent.account : undefined,
-        prompt: firstMessage,
-        agentSettings: settings,
-        resumeClaudeSession: draft.resume ?? undefined,
-      });
-    }
+    const workspaceId =
+      draft.workspace === PERSONAL_PLACE ? (await ensurePersonalWorkspace()).id : draft.workspace;
+    const session = await startChat({
+      workspaceId,
+      projectId: draft.project ?? undefined,
+      title,
+      agentId: agent?.id,
+      accountId: agent ? draft.agent.account : undefined,
+      prompt: firstMessage,
+      agentSettings: settings,
+      resumeClaudeSession: draft.resume ?? undefined,
+    });
     if (withAttachments) {
       await window.api.agentSend(session.id, await agentMessage(prompt, draft.attachments));
     }
@@ -279,7 +207,7 @@ export function useNewTaskLauncher(onStarted?: () => void) {
   const start = async (draft: NewTaskDraft): Promise<boolean> => {
     const message = draft.message.trim();
     const title =
-      taskTitle(message) || draft.resume?.title || draft.attachments[0]?.name || "New chat";
+      taskTitle(message) || draft.resume?.title || draft.attachments[0]?.name || "New conversation";
     const prompt = message;
     const place = draft.project
       ? projects.find((item) => item.id === draft.project)?.name
@@ -291,7 +219,7 @@ export function useNewTaskLauncher(onStarted?: () => void) {
     try {
       const session = await launch(draft, prompt, title);
       if (message && !draft.resume) {
-        void window.api.refineSessionTitle(session.id, message, { branch: draft.worktree });
+        void window.api.refineSessionTitle(session.id, message);
       }
       setAddAgentHint(false);
       setStarting(false);
@@ -305,7 +233,7 @@ export function useNewTaskLauncher(onStarted?: () => void) {
           tone: "red",
           status: "Failed",
           meta: place,
-          title: draft.worktree ? "Couldn’t create the task" : "Couldn’t start the chat",
+          title: "Couldn’t start the conversation",
           code: detail,
           actions: [
             { label: "Try again", kind: "neutral", onClick: () => void start(draft) },
@@ -322,8 +250,14 @@ export function useNewTaskLauncher(onStarted?: () => void) {
     }
   };
 
+  const dialogProjects = toDialogProjects(projects, workspaces);
+
   return {
-    projects: toDialogProjects(projects, workspaces, data.branches, environmentsOn),
+    projects: dialogProjects,
+    recentProject: recentProjectId(
+      sessions,
+      dialogProjects.map((project) => project.id),
+    ),
     workspaces: visible.map(placeWorkspace),
     agents: agentOptions(data.agents, data.accounts, versions, usage),
     savedAgents: savedAgents.filter((agent) =>

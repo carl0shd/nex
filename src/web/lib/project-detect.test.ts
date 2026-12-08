@@ -5,6 +5,7 @@ import { projectConfig, scriptCommand } from "@/lib/project-detect";
 const inspection = (overrides: Partial<RepoInspection> = {}): RepoInspection => ({
   name: "atlas",
   path: "/Users/me/code/atlas",
+  directory: true,
   git: true,
   clean: true,
   baseBranch: "develop",
@@ -41,5 +42,11 @@ describe("projectConfig", () => {
     const config = projectConfig(inspection({ packageManager: null, lockfile: null, scripts: [] }));
     expect(config.setup.install.on).toBe(false);
     expect(config.commands).toEqual([]);
+  });
+
+  it("marks a plain folder as not git", () => {
+    expect(projectConfig(inspection()).git).toBe(true);
+    const folder = projectConfig(inspection({ git: false, baseBranch: null, branches: [] }));
+    expect(folder.git).toBe(false);
   });
 });

@@ -3,7 +3,13 @@ import { nexNote } from "@native/agents/nex-note";
 import type { SpawnContext } from "@native/agents/spawn-plan";
 import type { Project, Session } from "@native/db/types";
 
-const code = { id: "p1", name: "storefront", path: "/code/storefront", kind: "code" } as Project;
+const code = {
+  id: "p1",
+  name: "storefront",
+  path: "/code/storefront",
+  kind: "code",
+  branchPrefix: "",
+} as Project;
 const general = { id: "g1", name: "General", path: "/nex/chats/w1", kind: "general" } as Project;
 
 const context = (session: Partial<Session>, project: Project = code): SpawnContext => ({
@@ -26,11 +32,12 @@ const context = (session: Partial<Session>, project: Project = code): SpawnConte
 });
 
 describe("nexNote", () => {
-  it("describes a worktree task without its title or branch", () => {
+  it("describes a worktree conversation without its title or branch", () => {
     const note = nexNote(context({}), "Acme");
-    expect(note).toContain("This conversation is a task in the Acme workspace.");
+    expect(note).toContain("It is in the Acme workspace.");
     expect(note).toContain("a git worktree of the project storefront");
     expect(note).toContain("started from main");
+    expect(note).toContain("Never edit /code/storefront outside your working folder.");
     expect(note).not.toContain("Secret title");
     expect(note).not.toContain("feat/a");
   });
@@ -41,16 +48,36 @@ describe("nexNote", () => {
     );
   });
 
-  it("describes a loose chat and its folder", () => {
+  it("describes a conversation without a project and its folder", () => {
     const note = nexNote(context({ kind: "chat", worktreePath: "/nex/chats/w1/s1" }, general));
-    expect(note).toContain("This conversation is a chat.");
-    expect(note).toContain("This chat has no project. Your working folder, /nex/chats/w1/s1,");
+    expect(note).not.toContain("workspace");
+    expect(note).toContain(
+      "This conversation has no project. Your working folder, /nex/chats/w1/s1,",
+    );
   });
 
-  it("warns a project chat that it sees the real checkout", () => {
+  it("works directly in a project that isn't a git repository", () => {
     const note = nexNote(context({ kind: "chat", worktreePath: "/nex/chats/p1/s1" }));
     expect(note).toContain("about the project storefront at /code/storefront");
-    expect(note).toContain("ask before you change anything");
+    expect(note).toContain("work in it directly");
+    expect(note).not.toContain("never change it");
+    expect(note).not.toContain("start_branch");
+  });
+
+  it("fences a git project's main checkout and points at start_branch", () => {
+    const note = nexNote(context({ kind: "chat", worktreePath: "/nex/chats/p1/s1" }), "", true);
+    expect(note).toContain("That is the user's main checkout");
+    expect(note).toContain("never change it");
+    expect(note).toContain("call start_branch yourself");
+    expect(note).toContain("Files you create in your working folder, /nex/chats/p1/s1");
+    expect(note).not.toContain("branches here start with");
+    expect(note).not.toContain("work in it directly");
+  });
+
+  it("names the branch prefix Nex adds", () => {
+    const prefixed = { ...code, branchPrefix: "carlos/" };
+    const note = nexNote(context({ kind: "chat" }, prefixed), "", true);
+    expect(note).toContain("branches here start with carlos/, which Nex adds");
   });
 
   it("adds the automatic run and child lines only when they apply", () => {

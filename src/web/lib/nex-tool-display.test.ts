@@ -15,6 +15,35 @@ const call = (
 });
 
 describe("describeNexTool", () => {
+  it("names the branch Nex created, which may differ from the one Claude asked for", () => {
+    expect(
+      describeNexTool(
+        call(
+          "start_branch",
+          { branch: "fix-tax" },
+          { text: "Created feat/fix-tax-2 from main in /w/.worktrees/fix-tax-2. Nex moves…" },
+        ),
+        "",
+      ),
+    ).toMatchObject({ verb: "Started", target: "feat/fix-tax-2", aside: "from main" });
+    expect(
+      describeNexTool(call("start_branch", { branch: "fix-tax", base: "develop" }), ""),
+    ).toMatchObject({ runningVerb: "Starting", target: "fix-tax", aside: "from develop" });
+    expect(
+      describeNexTool(
+        call(
+          "start_branch",
+          { branch: "fix-tax" },
+          {
+            text: "The user declined the branch. Keep going without changing the project.",
+            isError: true,
+          },
+        ),
+        "",
+      ),
+    ).toMatchObject({ icon: "denied", verb: "Denied", meta: "by you" });
+  });
+
   it("reads like a sentence with the Nex logo", () => {
     const display = describeNexTool(
       call("open_file", { path: "/w/task/src/tax.ts", line: 12 }, { text: "Showed" }),
@@ -177,11 +206,33 @@ describe("describeNexTool", () => {
 });
 
 describe("nexPermissionPrompt", () => {
+  it("asks before starting a branch, with Claude's reason", () => {
+    expect(
+      nexPermissionPrompt(
+        "mcp__nex__start_branch",
+        { branch: "feat/fix-tax", base: "main", reason: "The rounding lives in tax.ts" },
+        "",
+      ),
+    ).toEqual({
+      title: "Start feat/fix-tax from main",
+      subject: "",
+      body: ["The rounding lives in tax.ts"],
+      alwaysLabel: "Always allow",
+    });
+    expect(
+      nexPermissionPrompt(
+        "mcp__nex__start_branch",
+        { branch: "feat/fix-tax", base: "main", environment: true },
+        "",
+      ),
+    ).toMatchObject({ subject: "", body: ["Its environment starts too."] });
+  });
+
   it("words the handoff card", () => {
     expect(
       nexPermissionPrompt("mcp__nex__handoff", { title: "Fix tax", project: "shop" }, ""),
     ).toEqual({
-      title: "Claude wants to hand this chat off to a new task",
+      title: "Claude wants to hand this conversation off to a new task",
       subject: "Fix tax · shop",
       alwaysLabel: "Always allow",
     });

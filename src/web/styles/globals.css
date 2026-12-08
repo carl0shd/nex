@@ -24,6 +24,7 @@
   --surface: #ffffff;
   --surface-raised: #ffffff;
   --elevated: #ffffff;
+  --bubble: #ededef;
   --inset: #f3f2ef;
   --backdrop: #ebeae6;
   --hover: rgb(29 29 29 / 5%);
@@ -149,6 +150,7 @@
   --surface: #141415;
   --surface-raised: #18181a;
   --elevated: #1e1e20;
+  --bubble: #242427;
   --inset: #0f0f10;
   --backdrop: #08080a;
   --hover: rgb(237 237 240 / 6%);
@@ -244,6 +246,7 @@
   --color-surface: var(--surface);
   --color-surface-raised: var(--surface-raised);
   --color-elevated: var(--elevated);
+  --color-bubble: var(--bubble);
   --color-inset: var(--inset);
   --color-backdrop: var(--backdrop);
   --color-hover: var(--hover);

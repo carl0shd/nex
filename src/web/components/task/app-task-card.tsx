@@ -22,6 +22,7 @@ import {
   useWorktreePatchReady,
   useWorktreeTotals,
 } from "@/hooks/use-worktree-changes";
+import { useStartBranch } from "@/hooks/use-start-branch";
 import { useTaskCost } from "@/hooks/use-usage-summary";
 import { formatUsd } from "@/lib/usage";
 import { workspaceImageUrl } from "@/lib/workspace-image";
@@ -32,7 +33,7 @@ import { useWorkspaceStore } from "@/stores/workspace.store";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { appShortName } from "@/components/settings/settings-values";
 import { workspaceIcon } from "@/lib/workspace-icons";
-import { isAutomatic, isChat, sessionPlace } from "@/lib/session-place";
+import { isAutomatic, isChat, sessionPlace, wasConversation } from "@/lib/session-place";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { isLive, useTaskAttention } from "@/stores/attention.store";
 
@@ -44,11 +45,11 @@ function openWith(app: string, path: string) {
   });
 }
 
-const TASK_VIEWS: TaskView[] = ["agent", "changes", "notes", "shell"];
-const CHAT_VIEWS: TaskView[] = ["agent", "notes", "shell"];
+const BRANCH_VIEWS: TaskView[] = ["agent", "changes", "notes", "shell"];
+const PLAIN_VIEWS: TaskView[] = ["agent", "notes", "shell"];
 
-function viewsFor(chat: boolean, hasAgent: boolean): TaskView[] {
-  const views = chat ? CHAT_VIEWS : TASK_VIEWS;
+function viewsFor(hasChanges: boolean, hasAgent: boolean): TaskView[] {
+  const views = hasChanges ? BRANCH_VIEWS : PLAIN_VIEWS;
   return hasAgent
     ? views
     : ["shell", ...views.filter((view) => view !== "agent" && view !== "shell")];
@@ -95,7 +96,8 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   const consumeReplyFocus = useWorkspaceStore((s) => s.consumeReplyFocus);
   const setView = (next: TaskView) => setTaskView(sessionId, next);
   const chat = session ? isChat(session) : false;
-  const tabOrder = viewsFor(chat, Boolean(agent));
+  const hasChanges = session?.kind === "worktree";
+  const tabOrder = viewsFor(hasChanges, Boolean(agent));
   const view: TaskView = tabOrder.includes(chosenView) ? chosenView : tabOrder[0];
   useHotkeys(
     rangeHotkeys("views").map((hotkey, index) => ({
@@ -131,7 +133,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   }, [replyFocus, sessionId, setTaskView, consumeReplyFocus]);
   const focusReplyOnEmptyClick = useEmptyClick(() => agentRef.current?.focusReply());
   const live = isLive(useTaskAttention(sessionId));
-  const changesPath = chat ? "" : (session?.worktreePath ?? "");
+  const changesPath = hasChanges ? session.worktreePath : "";
   const files = useWorktreeChanges(
     changesPath,
     session?.baseBranch ?? "",
@@ -139,6 +141,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   );
   const totals = useWorktreeTotals(changesPath, session?.baseBranch ?? "", live);
   const patchReady = useWorktreePatchReady(changesPath, session?.baseBranch ?? "");
+  const startBranch = useStartBranch(session, asking || agent?.status === "running");
   if (!session || !workspace) return null;
 
   const openLogs = (service?: string) =>
@@ -199,7 +202,8 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
                   notifyCompact({ tone: "green", title: "Branch name copied" });
                 }
               : undefined,
-            onSaveAsAgent: chat ? () => fromChat(sessionId) : undefined,
+            onSaveAsAgent: chat || wasConversation(session) ? () => fromChat(sessionId) : undefined,
+            startBranch,
             onExpand: () => {
               rememberCard(sessionId, taskRef.current);
               openFocus(sessionId);
@@ -216,7 +220,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             if (next === "agent") requestAnimationFrame(() => agentRef.current?.focusReply());
           }}
           agentWaiting={status === "waiting"}
-          hasChanges={!chat}
+          hasChanges={hasChanges}
           diff={totals}
           trailing={
             <>
@@ -255,7 +259,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
             working={status === "working"}
             focused={focused}
             changedFiles={totals.files}
-            onViewChanges={chat ? undefined : () => setView("changes")}
+            onViewChanges={hasChanges ? () => setView("changes") : undefined}
             onOpenInTerminal={(command) =>
               void addShell(sessionId).then((id) => {
                 prefillTerminal(id, command);

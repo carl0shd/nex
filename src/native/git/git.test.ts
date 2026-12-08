@@ -1,9 +1,15 @@
 import { spawnSync } from "child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { getWorktreePatch, getWorktreeTotals, parseSubmodules, sameRemote } from "@native/git/git";
+import {
+  getWorktreePatch,
+  getWorktreeTotals,
+  isGitCheckout,
+  parseSubmodules,
+  sameRemote,
+} from "@native/git/git";
 
 describe("submodules", () => {
   it("reads every submodule's path and remote git config lists", () => {
@@ -79,6 +85,26 @@ describe("worktree diff", () => {
       expect((await getWorktreePatch(crowded)).tooLarge).toBe(true);
     } finally {
       rmSync(crowded, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("isGitCheckout", () => {
+  it("finds a .git folder or file in the folder or above it", () => {
+    const root = mkdtempSync(join(tmpdir(), "nex-checkout-"));
+    try {
+      mkdirSync(join(root, "repo", ".git"), { recursive: true });
+      mkdirSync(join(root, "repo", "packages", "web"), { recursive: true });
+      mkdirSync(join(root, "worktree"), { recursive: true });
+      writeFileSync(join(root, "worktree", ".git"), "gitdir: ../repo/.git/worktrees/w\n");
+      mkdirSync(join(root, "plain"), { recursive: true });
+      expect(isGitCheckout(join(root, "repo"))).toBe(true);
+      expect(isGitCheckout(join(root, "repo", "packages", "web"))).toBe(true);
+      expect(isGitCheckout(join(root, "worktree"))).toBe(true);
+      expect(isGitCheckout(join(root, "plain"))).toBe(isGitCheckout(tmpdir()));
+      expect(isGitCheckout("")).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

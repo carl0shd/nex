@@ -85,14 +85,7 @@ export function HomePrompt({
         disabled={starting}
         onAddProject={onAddProject}
         className="mt-4"
-        action={
-          <StartTaskButton
-            type="submit"
-            chat={!fields.startsTask}
-            ready={ready}
-            starting={starting}
-          />
-        }
+        action={<StartTaskButton type="submit" ready={ready} starting={starting} />}
       />
       {dragging && <DropOverlay images={dragging.images} files={dragging.files} />}
     </form>

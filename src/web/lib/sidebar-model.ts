@@ -188,6 +188,7 @@ export function sidebarEntries(source: EntrySource): SidebarEntry[] {
         status,
         openedAt: Date.parse(session.lastOpened) || 0,
         kind: isChat(session) ? "chat" : "task",
+        ...(session.branch ? { branched: true } : {}),
         workspace,
         project: codeProjects.get(session.projectId)?.name ?? null,
         ...(env ? { env } : {}),
@@ -228,8 +229,7 @@ export function sidebarSections(source: EntrySource): SidebarSections {
   return {
     needsYou: entries.filter((entry) => entry.status === "waiting"),
     agents,
-    chats: settled.filter((entry) => entry.kind === "chat" && !housed.has(entry.id)),
-    tasks: settled.filter((entry) => entry.kind === "task"),
+    conversations: settled.filter((entry) => !housed.has(entry.id)),
   };
 }
 

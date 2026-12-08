@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ConversationItem } from "@/lib/transcript";
 
 export interface ConversationInsert {
   id: string;
@@ -92,4 +93,18 @@ export function insertsAfterItems(
     }
   }
   return after;
+}
+
+export interface BranchMove {
+  branch: string;
+  base: string;
+}
+
+export function pendingMove(
+  items: readonly ConversationItem[],
+  moved: BranchMove | null | undefined,
+): BranchMove | null {
+  if (!moved) return null;
+  const announced = items.some((item) => item.kind === "moved" && item.branch === moved.branch);
+  return announced ? null : moved;
 }

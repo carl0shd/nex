@@ -52,5 +52,6 @@ describe("viewsFor", () => {
     expect(viewsFor("chat")).not.toContain("changes");
     expect(viewsFor("worktree")).toContain("changes");
     expect(viewsFor("folder")).not.toContain("files");
+    expect(viewsFor("worktree", true)).toEqual(expect.arrayContaining(["changes", "files"]));
   });
 });

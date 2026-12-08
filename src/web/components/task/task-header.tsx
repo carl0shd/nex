@@ -19,6 +19,8 @@ import { IconButton } from "@/components/atoms/icon-button";
 import { StatusPill } from "@/components/atoms/status-pill";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { Menu, MenuItem, MenuSeparator } from "@/components/primitives/menu";
+import { StartBranchButton } from "@/components/task/start-branch-button";
+import type { StartBranchAction } from "@/hooks/use-start-branch";
 import type { WorkspaceIconName } from "@/lib/workspace-icons";
 
 export type TaskStatus = "working" | "waiting" | "idle";
@@ -35,6 +37,7 @@ export interface TaskActions {
   openInTerminal?: OpenWithAction;
   onCopyBranch?: () => void;
   onSaveAsAgent?: () => void;
+  startBranch?: StartBranchAction;
   onExpand?: () => void;
   onMinimize?: () => void;
   onClose?: () => void;
@@ -136,6 +139,11 @@ export function TaskHeader({
         </span>
       </div>
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        {actions.startBranch && (
+          <span className="mr-1.5 flex">
+            <StartBranchButton action={actions.startBranch} />
+          </span>
+        )}
         <StatusPill tone={PILL[status].tone}>{PILL[status].label}</StatusPill>
         <span className="w-1.5" />
         {actions.onExpand && (
@@ -185,6 +193,11 @@ export function TaskHeader({
             {actions.onCopyBranch && (
               <MenuItem icon={Copy} onSelect={run(actions.onCopyBranch)}>
                 Copy branch name
+              </MenuItem>
+            )}
+            {actions.startBranch && !actions.startBranch.disabled && (
+              <MenuItem icon={GitBranch} onSelect={run(actions.startBranch.run)}>
+                Start a branch
               </MenuItem>
             )}
             {actions.onSaveAsAgent && (

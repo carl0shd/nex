@@ -1,9 +1,9 @@
-import { GitFork, Globe, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { ModelMenu } from "@/components/composer/model-menu";
 import { PermissionMenu } from "@/components/composer/permission-menu";
 import { AgentPicker } from "@/components/new-task/agent-picker";
-import { FieldAction, FieldPill, FieldToggle } from "@/components/new-task/field-pill";
-import { BranchPicker, ProjectPicker } from "@/components/new-task/place-pickers";
+import { FieldAction, FieldPill } from "@/components/new-task/field-pill";
+import { ProjectPicker } from "@/components/new-task/place-pickers";
 import { ClaudeSessionPicker } from "@/components/new-task/claude-session-picker";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { TASK_PICKERS, type TaskFields, type TaskPicker } from "@/hooks/use-task-fields";
@@ -13,7 +13,6 @@ type PillProps = {
   fields: TaskFields;
   disabled?: boolean;
   onAddProject?: () => void;
-  worktreeToggle?: boolean;
 };
 
 function usePillPopovers({ fields, disabled = false }: PillProps) {
@@ -42,7 +41,7 @@ function usePillPopovers({ fields, disabled = false }: PillProps) {
 }
 
 function TaskPlacePills(props: PillProps) {
-  const { fields, disabled = false, onAddProject, worktreeToggle = true } = props;
+  const { fields, disabled = false, onAddProject } = props;
   const { popover, trigger, choose } = usePillPopovers(props);
   if (!fields.ready) {
     return onAddProject ? (
@@ -55,39 +54,14 @@ function TaskPlacePills(props: PillProps) {
     ) : null;
   }
   return (
-    <>
-      <AnchoredPopover {...popover("project")} className="shrink-0" trigger={trigger("project")}>
-        <ProjectPicker
-          projects={fields.projects}
-          workspaces={fields.workspaces}
-          value={fields.place}
-          onChange={choose(fields.setPlace)}
-        />
-      </AnchoredPopover>
-      {fields.showsWorktree && worktreeToggle && (
-        <FieldToggle
-          icon={<GitFork width={12} height={12} strokeWidth={2} />}
-          label="Worktree"
-          checked={fields.worktree}
-          disabled={disabled}
-          onChange={fields.setWorktree}
-        />
-      )}
-      {fields.showsBase && fields.current && (
-        <AnchoredPopover
-          {...popover("base")}
-          className="enter-fade min-w-0"
-          trigger={trigger("base")}
-        >
-          <BranchPicker
-            branches={fields.current.branches}
-            value={fields.base}
-            onChange={choose(fields.setBase)}
-          />
-        </AnchoredPopover>
-      )}
-      <TaskEnvironmentToggle fields={fields} disabled={disabled} />
-    </>
+    <AnchoredPopover {...popover("project")} className="shrink-0" trigger={trigger("project")}>
+      <ProjectPicker
+        projects={fields.projects}
+        workspaces={fields.workspaces}
+        value={fields.place}
+        onChange={choose(fields.setPlace)}
+      />
+    </AnchoredPopover>
   );
 }
 
@@ -161,46 +135,13 @@ export function TaskFieldPills(props: PillProps) {
   );
 }
 
-export function TaskFieldPillsMeasure({
-  fields,
-  worktreeToggle = true,
-}: {
-  fields: TaskFields;
-  worktreeToggle?: boolean;
-}) {
+export function TaskFieldPillsMeasure({ fields }: { fields: TaskFields }) {
   return (
     <>
-      {TASK_PICKERS.filter((picker) => picker !== "base" || fields.showsBase).map((picker) => (
+      {TASK_PICKERS.map((picker) => (
         <FieldPill key={picker} {...fields.pills[picker]} animate={false} />
       ))}
-      {fields.showsWorktree && worktreeToggle && (
-        <FieldToggle
-          icon={<GitFork width={12} height={12} strokeWidth={2} />}
-          label="Worktree"
-          checked={fields.worktree}
-        />
-      )}
-      <TaskEnvironmentToggle fields={fields} />
       {fields.sessions.length > 0 && <FieldPill {...fields.pills.session} animate={false} />}
     </>
-  );
-}
-
-function TaskEnvironmentToggle({
-  fields,
-  disabled = false,
-}: {
-  fields: TaskFields;
-  disabled?: boolean;
-}) {
-  if (!fields.hasEnvironment) return null;
-  return (
-    <FieldToggle
-      icon={<Globe width={12} height={12} strokeWidth={2} />}
-      label="Environment"
-      checked={fields.environment}
-      disabled={disabled}
-      onChange={fields.setEnvironment}
-    />
   );
 }

@@ -143,9 +143,9 @@ export interface TaskInfo {
 }
 
 const KIND_LINES: Record<TaskInfo["kind"], string> = {
-  worktree: "task in a git worktree of its own",
-  folder: "task in the project folder",
-  chat: "chat",
+  worktree: "conversation on a branch, in a git worktree of its own",
+  folder: "conversation in the project folder",
+  chat: "conversation, not on a branch",
 };
 
 export function taskInfoText(info: TaskInfo): string {

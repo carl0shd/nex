@@ -7,7 +7,6 @@ import type {
   QuickCommand,
   Session,
   StartChatInput,
-  StartWorkInput,
   UpdateProjectInput,
   Terminal,
   Workspace,
@@ -69,7 +68,6 @@ interface WorkspaceStore {
       icon?: WorkspaceIconName | null;
     },
   ) => Promise<Workspace>;
-  startTask: (input: StartWorkInput) => Promise<Session>;
   addShell: (sessionId: string) => Promise<string>;
   closeTerminal: (id: string) => Promise<void>;
   runQuickCommand: (sessionId: string, command: QuickCommand) => Promise<string>;
@@ -101,6 +99,7 @@ interface WorkspaceStore {
 let unsubscribeStatus: (() => void) | null = null;
 let unsubscribeAgents: (() => void) | null = null;
 let unsubscribeSessions: (() => void) | null = null;
+let unsubscribeMoves: (() => void) | null = null;
 const hookDriven = new Set<string>();
 
 export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
@@ -266,6 +265,13 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       void get().loadArchived();
       unsubscribeSessions?.();
       unsubscribeSessions = window.api.onSessionChanged(applyChange);
+      unsubscribeMoves?.();
+      unsubscribeMoves = window.api.onSessionMoved(({ sessionId }) => {
+        void window.api.getTerminalsBySession(sessionId).then((terminals) => {
+          const session = get().sessions.find((item) => item.id === sessionId);
+          if (session) addSession(session, terminals);
+        });
+      });
 
       unsubscribeStatus?.();
       unsubscribeStatus = window.api.onTerminalStatus(({ id, status }) =>
@@ -348,16 +354,6 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
       await closeTasks((session) => session.projectId === id);
       await window.api.deleteProject(id);
       set((state) => ({ projects: state.projects.filter((project) => project.id !== id) }));
-    },
-    startTask: async (input) => {
-      const session = await window.api.startWork(input);
-      addSession(session, await window.api.getTerminalsBySession(session.id));
-      set({
-        activeTaskId: session.id,
-        homeView: "tasks",
-        focusedTaskId: leaveFocusFor(session.id),
-      });
-      return session;
     },
     startChat: async (input) => {
       const session = await window.api.startChat(input);

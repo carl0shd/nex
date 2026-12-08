@@ -3,9 +3,20 @@ import { createContext, use, useCallback, useState, useSyncExternalStore } from 
 export const RowMemory = createContext<Map<string, unknown> | null>(null);
 export const RowId = createContext("");
 
+const memoryKey = (rowId: string, slot: string) => `${rowId}:${slot}`;
+
+export function rememberRowState<T>(
+  memory: Map<string, unknown>,
+  rowId: string,
+  slot: string,
+  value: T,
+) {
+  memory.set(memoryKey(rowId, slot), value);
+}
+
 export function useRowState<T>(slot: string, initial: T): [T, (next: T) => void] {
   const memory = use(RowMemory);
-  const key = `${use(RowId)}:${slot}`;
+  const key = memoryKey(use(RowId), slot);
   const [value, setValue] = useState<T>(() =>
     memory?.has(key) ? (memory.get(key) as T) : initial,
   );

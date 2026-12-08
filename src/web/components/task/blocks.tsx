@@ -19,7 +19,7 @@ export function NexBlockIcon({ height = 13 }: { width?: number; height?: number 
 }
 
 const ICON_TONE: Record<Tone, string> = {
-  muted: "text-ink-3",
+  muted: "text-ink-4",
   green: "text-green",
   red: "text-red",
   orange: "text-orange",
@@ -70,7 +70,6 @@ export function BlockRow({
   lead,
   tone = "muted",
   verb,
-  verbMuted = false,
   running = false,
   target,
   prose = false,
@@ -88,7 +87,6 @@ export function BlockRow({
   lead?: ReactNode;
   tone?: Tone;
   verb: string;
-  verbMuted?: boolean;
   running?: boolean;
   target?: ReactNode;
   prose?: boolean;
@@ -117,17 +115,11 @@ export function BlockRow({
       {running ? (
         <Shimmer className="shrink-0 text-sm font-medium">{verb}</Shimmer>
       ) : (
-        <span className={cn("shrink-0 text-sm font-medium", verbMuted ? "text-ink-3" : "text-ink")}>
-          {verb}
-        </span>
+        <span className="shrink-0 text-sm font-medium text-ink-2">{verb}</span>
       )}
       {target && (
         <span
-          className={cn(
-            "truncate",
-            code && !prose ? "font-mono text-xs" : "text-sm",
-            verbMuted ? "text-ink-4" : "text-ink-2",
-          )}
+          className={cn("truncate", code && !prose ? "font-mono text-xs" : "text-sm", "text-ink-3")}
         >
           {target}
         </span>
@@ -161,12 +153,65 @@ export function BlockRow({
   );
 }
 
-export function BlockNote({ children, mono = false }: { children: ReactNode; mono?: boolean }) {
+export function WorkSummaryRow({
+  verb,
+  steps,
+  failed,
+  open,
+  onToggle,
+}: {
+  verb: string;
+  steps?: string;
+  failed?: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="group interactive press-wide flex h-[30px] max-w-full min-w-0 cursor-pointer items-center gap-[9px] self-start text-left select-none"
+    >
+      <span className="flex w-3.5 shrink-0 justify-center text-ink-4 transition-colors duration-150 group-hover:text-ink-2">
+        <ChevronRight
+          width={13}
+          height={13}
+          strokeWidth={2}
+          className={cn("transition-[rotate] duration-200 ease-out-strong", open && "rotate-90")}
+        />
+      </span>
+      <span className="shrink-0 text-sm font-medium text-ink-2">{verb}</span>
+      {(steps || failed) && (
+        <span className="truncate text-sm text-ink-3">
+          {steps && `· ${steps}`}
+          {failed && (
+            <>
+              {steps ? " · " : "· "}
+              <span className="text-red">{failed}</span>
+            </>
+          )}
+        </span>
+      )}
+    </button>
+  );
+}
+
+export function BlockNote({
+  children,
+  mono = false,
+  wrap = false,
+}: {
+  children: ReactNode;
+  mono?: boolean;
+  wrap?: boolean;
+}) {
   return (
     <span
       className={cn(
         "-mt-1 ml-[23px] block",
-        mono ? "truncate font-mono text-2xs text-ink-4" : "text-xs text-ink-3",
+        mono ? "font-mono text-2xs text-ink-5" : "text-xs text-ink-4",
+        mono && (wrap ? "break-all whitespace-pre-wrap" : "truncate"),
       )}
     >
       {children}

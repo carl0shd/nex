@@ -27,6 +27,32 @@ const toolResult = (id: string, content: string, isError = false) => ({
 });
 
 describe("buildConversation", () => {
+  const move = [
+    "[Nex: moved to feat/fix-tax from main]",
+    "You now work in /code/acme/.worktrees/fix-tax. Then answer the message below.",
+    "[/Nex]",
+  ].join("\n");
+
+  it("turns a move announcement into a moved row", () => {
+    const entry = user(move, { uuid: "u1" });
+    expect(buildConversation([entry])).toEqual([
+      { kind: "moved", id: "u1-moved", branch: "feat/fix-tax", base: "main" },
+    ]);
+  });
+
+  it("keeps the message that rode with the announcement as its own bubble", () => {
+    const items = buildConversation([
+      user([{ type: "text", text: `${move}\n\nAdd a test too` }], {
+        uuid: "u2",
+        timestamp: "2026-01-01T10:00:00Z",
+      }),
+    ]);
+    expect(items).toEqual([
+      { kind: "moved", id: "u2-moved", branch: "feat/fix-tax", base: "main" },
+      { kind: "user", id: "u2", text: "Add a test too", at: "2026-01-01T10:00:00Z" },
+    ]);
+  });
+
   it("turns prompts, replies and tool calls into items with their results", () => {
     const items = buildConversation([
       user("Fix the login redirect"),
@@ -153,7 +179,7 @@ describe("permissionPrompt", () => {
     expect(
       permissionPrompt("mcp__nex__handoff", { title: "Fix tax", project: "Oberon" }, "/w"),
     ).toMatchObject({
-      title: "Claude wants to hand this chat off to a new task",
+      title: "Claude wants to hand this conversation off to a new task",
       subject: "Fix tax · Oberon",
     });
     expect(

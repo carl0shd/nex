@@ -107,7 +107,7 @@ describe("describeTool", () => {
 });
 
 describe("hook blocked commits", () => {
-  it("shows the hook and its message instead of a failed command", () => {
+  it("shows the hook instead of a failed command, with its output behind the row", () => {
     const display = bash(
       { command: 'git commit -m "Fix logout"' },
       {
@@ -122,8 +122,10 @@ describe("hook blocked commits", () => {
       tone: "red",
       verb: "Hook blocked commit",
       target: "pre-commit",
-      note: { text: "✖ eslint --fix:" },
+      note: undefined,
+      openByDefault: false,
     });
+    expect(display.detail?.kind).toBe("output");
   });
 
   it("keeps an ordinary failed commit as a failed command", () => {

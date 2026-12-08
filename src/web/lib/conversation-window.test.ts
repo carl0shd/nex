@@ -33,6 +33,12 @@ describe("estimateRowHeight", () => {
     const full = estimateRowHeight(item, { gap: 12, inserts: 2, summary: true, changes: true });
     expect(full).toBeGreaterThan(bare + 12);
   });
+
+  it("gives a folded turn the height of one step row", () => {
+    const none = { gap: 0, inserts: 0, summary: false, changes: false };
+    const step = { kind: "tool", id: "a", call: { id: "c", name: "Bash", input: {} } } as const;
+    expect(estimateRowHeight("fold", none)).toBe(estimateRowHeight(step, none));
+  });
 });
 
 describe("alwaysShownFrom", () => {

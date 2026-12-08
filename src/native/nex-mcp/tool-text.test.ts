@@ -160,7 +160,7 @@ describe("tool listings", () => {
       agent: null,
       automatic: null,
     });
-    expect(task).toContain("Kind: task in a git worktree of its own");
+    expect(task).toContain("Kind: conversation on a branch, in a git worktree of its own");
     expect(task).toContain("Branch: feat/fix-tax, from main");
     const chat = taskInfoText({
       title: "",
@@ -176,7 +176,7 @@ describe("tool listings", () => {
     });
     expect(chat.split("\n")).toEqual([
       "Title: untitled",
-      "Kind: chat",
+      "Kind: conversation, not on a branch",
       "Project: none",
       "Working folder: /nex/chats/w1/c1",
       "Agent: Reporter",
@@ -198,18 +198,30 @@ describe("tool arguments", () => {
 });
 
 describe("nex tools note", () => {
-  it("offers handoff to chats and the environment to tasks", () => {
-    expect(nexToolsNote("chat")).toContain("handoff");
-    expect(nexToolsNote("chat")).not.toContain("env_status");
-    expect(nexToolsNote("worktree")).toContain("env_status");
-    expect(nexToolsNote("folder")).toBe(nexToolsNote("worktree"));
+  const loose = { branchable: false, project: false };
+  const onGit = { branchable: true, project: true };
+  const onFolder = { branchable: false, project: true };
+
+  it("offers start_branch on a git project and handoff only without a project", () => {
+    expect(nexToolsNote("chat", onGit)).toContain("start_branch");
+    expect(nexToolsNote("chat", onGit)).not.toContain("handoff");
+    expect(nexToolsNote("chat", loose)).toContain("handoff");
+    expect(nexToolsNote("chat", loose)).not.toContain("start_branch");
+    expect(nexToolsNote("chat", onFolder)).not.toContain("handoff");
+    expect(nexToolsNote("chat", onFolder)).not.toContain("start_branch");
   });
 
-  it("offers shells everywhere and changes only in tasks", () => {
-    expect(nexToolsNote("chat")).toContain("shell_open");
-    expect(nexToolsNote("worktree")).toContain("shell_open");
-    expect(nexToolsNote("chat")).not.toContain("changes_diff");
-    expect(nexToolsNote("worktree")).toContain("changes_diff");
+  it("offers the environment once on a branch", () => {
+    expect(nexToolsNote("chat", onGit)).not.toContain("env_status");
+    expect(nexToolsNote("worktree", onFolder)).toContain("env_status");
+    expect(nexToolsNote("folder", onFolder)).toBe(nexToolsNote("worktree", onFolder));
+  });
+
+  it("offers shells everywhere and changes only on a branch", () => {
+    expect(nexToolsNote("chat", loose)).toContain("shell_open");
+    expect(nexToolsNote("worktree", onFolder)).toContain("shell_open");
+    expect(nexToolsNote("chat", loose)).not.toContain("changes_diff");
+    expect(nexToolsNote("worktree", onFolder)).toContain("changes_diff");
   });
 });
 

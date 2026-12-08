@@ -116,7 +116,7 @@ function CommandRowContent({ item, active }: { item: CommandItem; active: boolea
         <span className="truncate text-2xs text-ink-4" title={item.workspace}>
           {item.workspace}
         </span>
-        <span className="ml-auto shrink-0 text-2xs text-ink-4">New task</span>
+        <span className="ml-auto shrink-0 text-2xs text-ink-4">New conversation</span>
       </>
     );
   }

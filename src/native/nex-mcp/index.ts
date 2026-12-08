@@ -15,6 +15,8 @@ import {
 import { MCP_PATH, createNexMcpServer, listenOnLoopback } from "@native/nex-mcp/server";
 import { dropToken, sessionForToken, tokenFor } from "@native/nex-mcp/tokens";
 import { closeAgentBrowser } from "@native/browser/agent-browser";
+import { branchable } from "@native/chats/branchable";
+import { branchTools } from "@native/nex-mcp/tools/branch";
 import { browserTools } from "@native/nex-mcp/tools/browser";
 import { changeTools } from "@native/nex-mcp/tools/changes";
 import { commandTools } from "@native/nex-mcp/tools/commands";
@@ -59,7 +61,7 @@ function handlersFor(sessionId: string): McpHandlers | null {
   };
 }
 
-function nexToolsSpawn({ session }: SpawnContext) {
+function nexToolsSpawn({ session, codeProject }: SpawnContext) {
   if (port === null) return null;
   return {
     mcpServers: {
@@ -70,7 +72,10 @@ function nexToolsSpawn({ session }: SpawnContext) {
       },
     },
     allow: [`mcp__${NEX_MCP_SERVER}__*`],
-    note: nexToolsNote(session.kind),
+    note: nexToolsNote(session.kind, {
+      branchable: branchable(session, codeProject),
+      project: codeProject !== null,
+    }),
   };
 }
 
@@ -101,6 +106,7 @@ export function initNexMcp(): void {
   registerNexTools("notes", notesTools);
   registerNexTools("notify", notifyTools);
   registerNexTools("handoff", handoffTools);
+  registerNexTools("branch", branchTools);
   registerNexTools("env", envTools);
   registerNexTools("commands", commandTools);
   registerNexTools("shells", shellTools);

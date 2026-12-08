@@ -9,6 +9,7 @@ import type {
   Workspace,
 } from "@native/db/types";
 import type { PermissionRequest } from "@native/agents/permissions";
+import type { SessionChange } from "@native/chats/types";
 import type { TaskEnvService, TaskEnvState, EnvironmentStatus } from "@native/environments/types";
 import type { UsageSummary, UsageTotals } from "@native/usage/types";
 import { TESTED_CLAUDE_VERSION } from "@/lib/claude-version";
@@ -467,6 +468,8 @@ const SETTINGS: Record<string, unknown> = {
 
 const unsubscribe = () => () => {};
 
+const sessionListeners = new Set<(change: SessionChange) => void>();
+
 const overrides: Partial<NexAPI> = {
   getWorkspaces: async () => [workspace],
   getPersonalWorkspace: async () => null,
@@ -539,6 +542,30 @@ const overrides: Partial<NexAPI> = {
   getSavedAgents: async () => savedAgents,
   getAgentSchedules: async () => schedules,
   getArchivedSessions: async () => [],
+  onSessionChanged: (callback) => {
+    sessionListeners.add(callback);
+    return () => sessionListeners.delete(callback);
+  },
+  startBranch: async (sessionId) => {
+    const index = sessions.findIndex((item) => item.id === sessionId);
+    if (index < 0) throw new Error("This conversation no longer exists.");
+    const name = sessions[index].name || "new-branch";
+    const moved: Session = {
+      ...sessions[index],
+      kind: "worktree",
+      branch: name,
+      baseBranch: "main",
+      worktreePath: `/demo/.worktrees/${name}`,
+    };
+    sessions[index] = moved;
+    const own = terminals.filter((item) => item.sessionId === sessionId);
+    for (const listener of sessionListeners)
+      listener({ type: "upsert", session: moved, terminals: own });
+    return moved;
+  },
+  onBranchProgress: unsubscribe,
+  onSessionMoved: unsubscribe,
+  sessionMoves: async () => [],
   getMemoryStatus: async () => ({
     state: "off",
     version: null,

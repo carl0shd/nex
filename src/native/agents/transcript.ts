@@ -1,22 +1,27 @@
 import {
   closeSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   openSync,
   readFileSync,
   readSync,
   readdirSync,
+  rmSync,
   statSync,
   watch,
 } from "fs";
 import { homedir } from "os";
-import { basename, join } from "path";
+import { basename, dirname, join } from "path";
 import { StringDecoder } from "string_decoder";
 import * as agentAccountRepo from "@native/db/repositories/agent-account.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
 import * as terminalRepo from "@native/db/repositories/terminal.repo";
 import { pastClaudeSessions } from "@native/agents/agent-history";
+import { claudeCopyPlan, encodeCwd } from "@native/agents/session-copy";
+
+export { encodeCwd };
 
 export interface TranscriptCursor {
   path: string;
@@ -34,8 +39,6 @@ const KEPT_TYPES = new Set(["user", "assistant", "system"]);
 const MAX_TEXT = 6_000;
 const WATCH_DEBOUNCE_MS = 120;
 
-export const encodeCwd = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-");
-
 function configRoots(terminalId: string): { cwd: string; roots: string[] } | null {
   const terminal = terminalRepo.getById(terminalId);
   const session = terminal ? sessionRepo.getById(terminal.sessionId) : null;
@@ -46,10 +49,10 @@ function configRoots(terminalId: string): { cwd: string; roots: string[] } | nul
   return { cwd: terminal.cwd, roots: [...roots, defaultRoot] };
 }
 
-function projectDirs(terminalId: string): string[] {
+function projectDirs(terminalId: string, cwd?: string): string[] {
   const context = configRoots(terminalId);
   if (!context) return [];
-  return context.roots.map((root) => join(root, "projects", encodeCwd(context.cwd)));
+  return context.roots.map((root) => join(root, "projects", encodeCwd(cwd ?? context.cwd)));
 }
 
 function newestTranscript(dirs: string[]): string | null {
@@ -262,4 +265,32 @@ export function carryTranscript(terminalId: string, toConfigDir: string): void {
   if (from === to || existsSync(to)) return;
   mkdirSync(dir, { recursive: true });
   copyFileSync(from, to);
+}
+
+export function transcriptAt(terminalId: string, cwd: string): string | null {
+  const claudeSessionId = terminalRepo.getById(terminalId)?.agentSessionId;
+  const dirs = projectDirs(terminalId, cwd);
+  return claudeSessionId ? sessionFile(dirs, claudeSessionId) : newestTranscript(dirs);
+}
+
+export function copyClaudeSessions(terminalId: string, toCwd: string): void {
+  const terminal = terminalRepo.getById(terminalId);
+  const context = configRoots(terminalId);
+  if (!terminal || !context) return;
+  const current = transcriptPath(terminalId);
+  const ids = [
+    current ? basename(current, ".jsonl") : "",
+    terminal.agentSessionId ?? "",
+    ...pastClaudeSessions(terminal.sessionId),
+  ];
+  const plan = claudeCopyPlan({ roots: context.roots, ids, fromCwd: context.cwd, toCwd });
+  for (const step of plan) {
+    if (!existsSync(step.from) || existsSync(step.to)) continue;
+    mkdirSync(dirname(step.to), { recursive: true });
+    cpSync(step.from, step.to, { recursive: true, force: false, errorOnExist: false });
+  }
+}
+
+export function removeClaudeProjectDirs(terminalId: string, cwd: string): void {
+  for (const dir of projectDirs(terminalId, cwd)) rmSync(dir, { recursive: true, force: true });
 }

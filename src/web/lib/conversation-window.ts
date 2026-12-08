@@ -49,14 +49,14 @@ const INSERT_PX = 42;
 const SUMMARY_PX = 30;
 const CHANGES_PX = 46;
 
-export function estimateRowHeight(item: ConversationItem, extras: RowExtras): number {
-  return (
-    extras.gap +
-    estimateItemHeight(item) +
-    extras.inserts * INSERT_PX +
-    (extras.summary ? SUMMARY_PX : 0) +
-    (extras.changes ? CHANGES_PX : 0)
-  );
+const extrasHeight = (extras: RowExtras) =>
+  extras.gap +
+  extras.inserts * INSERT_PX +
+  (extras.summary ? SUMMARY_PX : 0) +
+  (extras.changes ? CHANGES_PX : 0);
+
+export function estimateRowHeight(row: ConversationItem | "fold", extras: RowExtras): number {
+  return (row === "fold" ? BLOCK_ROW_PX : estimateItemHeight(row)) + extrasHeight(extras);
 }
 
 export function alwaysShownFrom(

@@ -290,6 +290,19 @@ export type StartWorkStep =
   | { step: "submodules" }
   | { step: "files" };
 
+export type BranchStep = { step: "naming" } | StartWorkStep | { step: "moving" };
+
+export interface BranchProgress {
+  sessionId: string;
+  step: BranchStep | null;
+}
+
+export interface SessionMove {
+  sessionId: string;
+  branch: string;
+  base: string;
+}
+
 export interface StartWorkInput {
   projectId: string;
   name: string;

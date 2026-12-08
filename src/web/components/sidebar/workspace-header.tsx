@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { ChevronDown, Ellipsis, EyeOff, Palette, PenLine, Plus, Trash2 } from "lucide-react";
 import { Monogram } from "@/components/atoms/entity-chip";
-import { HoverSwap } from "@/components/atoms/hover-swap";
 import { InlineRename } from "@/components/atoms/inline-rename";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { Menu, MenuItem, MenuSeparator } from "@/components/primitives/menu";
@@ -47,7 +46,6 @@ export function WorkspaceHeader({
       open={lookOpen}
       onOpenChange={setLookOpen}
       strategy="fixed"
-      className="hover-swap-host"
       trigger={
         <div
           onContextMenu={(event) => {
@@ -100,43 +98,36 @@ export function WorkspaceHeader({
               align="end"
               strategy="fixed"
               trigger={
-                <HoverSwap
-                  pinned={menuOpen}
-                  rest={
-                    !workspace.expanded && (
-                      <span className="text-2xs whitespace-nowrap text-ink-4">
-                        {projectCount} {projectCount === 1 ? "project" : "projects"}
-                      </span>
-                    )
-                  }
-                  hover={
-                    <span className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        aria-label={`${workspace.name} actions`}
-                        aria-expanded={menuOpen}
-                        onClick={() => setMenuOpen((open) => !open)}
-                        className={cn(
-                          "interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2",
-                          menuOpen && "bg-hover text-ink-2",
-                        )}
-                      >
-                        <Ellipsis width={12} height={12} strokeWidth={2.25} />
-                      </button>
-                      {onAddProject && (
-                        <button
-                          type="button"
-                          aria-label={`Add a project to ${workspace.name}`}
-                          title="Add a project"
-                          onClick={onAddProject}
-                          className="interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2"
-                        >
-                          <Plus width={12} height={12} strokeWidth={2.25} />
-                        </button>
-                      )}
+                <span className="flex items-center gap-0.5">
+                  {!workspace.expanded && (
+                    <span className="mr-1 text-2xs whitespace-nowrap text-ink-4">
+                      {projectCount} {projectCount === 1 ? "project" : "projects"}
                     </span>
-                  }
-                />
+                  )}
+                  <button
+                    type="button"
+                    aria-label={`${workspace.name} actions`}
+                    aria-expanded={menuOpen}
+                    onClick={() => setMenuOpen((open) => !open)}
+                    className={cn(
+                      "interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2",
+                      menuOpen && "bg-hover text-ink-2",
+                    )}
+                  >
+                    <Ellipsis width={12} height={12} strokeWidth={2.25} />
+                  </button>
+                  {onAddProject && (
+                    <button
+                      type="button"
+                      aria-label={`Add a project to ${workspace.name}`}
+                      title="Add a project"
+                      onClick={onAddProject}
+                      className="interactive press flex size-[22px] cursor-pointer items-center justify-center rounded-full text-ink-4 hover:bg-hover hover:text-ink-2"
+                    >
+                      <Plus width={12} height={12} strokeWidth={2.25} />
+                    </button>
+                  )}
+                </span>
               }
             >
               <Menu width={210}>

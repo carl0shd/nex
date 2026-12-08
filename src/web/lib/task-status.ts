@@ -42,3 +42,21 @@ export function statusCounts(items: readonly Pick<TaskStatusItem, "status">[]) {
     items.filter((item) => item.status === status).length;
   return { working: count("running"), waiting: count("waiting"), idle: count("idle") };
 }
+
+type StatusEntry = Parameters<typeof taskStatusItems>[0][number] & Pick<SidebarEntry, "kind">;
+
+export function conversationCounts(
+  entries: readonly StatusEntry[],
+  now: number,
+  askingIds: ReadonlySet<string> = new Set(),
+) {
+  const counts = (onBranch: boolean) =>
+    statusCounts(
+      taskStatusItems(
+        entries.filter((entry) => (entry.kind === "task") === onBranch),
+        now,
+        askingIds,
+      ),
+    );
+  return { conversations: counts(false), branches: counts(true) };
+}

@@ -16,7 +16,7 @@ export function AppHomePrompt({ launcher }: { launcher: NewTaskLauncher }) {
       savedAgents={launcher.savedAgents}
       models={launcher.models}
       defaults={launcher.defaults}
-      mode="chat"
+      defaultProject={launcher.recentProject}
       starting={launcher.starting}
       autoFocus
       onStart={launcher.start}

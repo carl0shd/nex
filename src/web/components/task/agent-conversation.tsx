@@ -27,9 +27,9 @@ import {
   Plug,
   RefreshCw,
   Search,
-  Slash,
+  SquareSlash,
   Sparkles,
-  Terminal,
+  SquarePlay,
   TriangleAlert,
   Workflow,
   Wrench,
@@ -62,6 +62,7 @@ import {
   NexBlockIcon,
   OutputLines,
   WebResults,
+  WorkSummaryRow,
   type BlockIcon,
 } from "@/components/task/blocks";
 import {
@@ -71,12 +72,14 @@ import {
   ThinkingLine,
   ThoughtToggle,
 } from "@/components/task/agent-flow";
+import { WorkingLine } from "@/components/task/conversation";
 import { ConversationFrozen, useConversationClock } from "@/components/task/conversation-frozen";
 import {
   HoveredResponse,
   RowId,
   RowMemory,
   createHoverStore,
+  rememberRowState,
   responseKeyAt,
   useResponseHovered,
   useRowState,
@@ -109,7 +112,11 @@ import { exactTime, relativeTimeLong } from "@/lib/relative-time";
 import { compactTokens } from "@/lib/usage";
 import { limitResetAt, limitResetLabel } from "@/lib/usage-limit";
 import { cn } from "@/lib/utils";
-import { insertsAfterItems, type ConversationInsert } from "@/lib/conversation-inserts";
+import {
+  insertsAfterItems,
+  type BranchMove,
+  type ConversationInsert,
+} from "@/lib/conversation-inserts";
 import { reuseItems } from "@/lib/conversation-reuse";
 import {
   WINDOW_AFTER_ITEMS,
@@ -119,6 +126,16 @@ import {
   windowSlots,
   type WindowSlot,
 } from "@/lib/conversation-window";
+import {
+  foldLabel,
+  foldMatches,
+  historyRows,
+  lastFoldKey,
+  opensTurn,
+  responses,
+  rowInserts,
+  type HistoryRow,
+} from "@/lib/turn-fold";
 
 const elapsedLabel = (seconds: number) =>
   seconds < 10 ? `${seconds}s` : formatDuration(seconds * 1000);
@@ -127,7 +144,7 @@ const ICONS: Record<ToolIcon, BlockIcon> = {
   read: Eye,
   write: FileIcon,
   edit: PenLine,
-  bash: Terminal,
+  bash: SquarePlay,
   search: Search,
   find: Folder,
   web: Globe,
@@ -153,6 +170,7 @@ const TODO_STATE: Record<TodoStatus, TodoState> = {
 };
 
 const STICK_THRESHOLD_PX = 48;
+const EXPAND_MS = 260;
 const THINKING_DELAY_MS = 400;
 const VISIBLE_OUTPUT_LINES = 8;
 const SUBAGENT_STEPS = 3;
@@ -318,7 +336,9 @@ const ToolBlock = memo(function ToolBlock({
   }
 
   const detail = display.detail;
-  const expandable = detail && detail.kind !== "note";
+  const commandNote = display.note?.mono ? display.note : undefined;
+  const plainNote = display.note && !display.note.mono ? display.note : undefined;
+  const expandable = Boolean((detail && detail.kind !== "note") || commandNote);
   const shown = open ?? display.openByDefault;
   const opensSheet = !expandable && Boolean(call.result) && openSubagent;
   const endedEarly = task && (task.status === "stopped" || task.status === "failed");
@@ -329,7 +349,6 @@ const ToolBlock = memo(function ToolBlock({
         icon={ICONS[display.icon]}
         lead={display.lead ? <LogoTile size="xs">{display.lead}</LogoTile> : undefined}
         tone={display.tone}
-        verbMuted={display.muted}
         verb={display.verb}
         target={display.target}
         prose={display.prose}
@@ -348,13 +367,18 @@ const ToolBlock = memo(function ToolBlock({
         chevron={expandable ? (shown ? "down" : "right") : opensSheet ? "right" : undefined}
         onToggle={expandable ? () => setOpen(!shown) : opensSheet || undefined}
       />
-      {display.note && <BlockNote mono={display.note.mono}>{display.note.text}</BlockNote>}
+      {plainNote && <BlockNote>{plainNote.text}</BlockNote>}
       {detail?.kind === "note" && <BlockNote>{detail.text}</BlockNote>}
       {expandable && (
         <Expand open={shown}>
-          <div className={cn("flex flex-col", display.note && "mt-1.5")}>
-            {detail.kind === "diff" && <DiffLines lines={detail.lines} />}
-            {detail.kind === "output" && (
+          <div className="flex flex-col gap-1.5">
+            {commandNote && (
+              <BlockNote mono wrap>
+                {commandNote.text}
+              </BlockNote>
+            )}
+            {detail?.kind === "diff" && <DiffLines lines={detail.lines} />}
+            {detail?.kind === "output" && (
               <OutputLines
                 lines={detail.lines}
                 visible={VISIBLE_OUTPUT_LINES}
@@ -365,14 +389,14 @@ const ToolBlock = memo(function ToolBlock({
                 }
               />
             )}
-            {detail.kind === "matches" && (
+            {detail?.kind === "matches" && (
               <GrepMatches term={detail.term} matches={detail.matches} />
             )}
-            {detail.kind === "files" && <FileList files={detail.files} />}
-            {detail.kind === "web" && (
+            {detail?.kind === "files" && <FileList files={detail.files} />}
+            {detail?.kind === "web" && (
               <WebResults results={detail.results} onOpen={actions.onOpenUrl} />
             )}
-            {detail.kind === "image" && (
+            {detail?.kind === "image" && (
               <ImagePreview
                 src={detail.src}
                 alt={display.target}
@@ -463,7 +487,7 @@ function CommandBlock({ name, output }: { name: string; output?: string }) {
   if (!output || short) {
     return (
       <div className="flex flex-col">
-        <BlockRow icon={Slash} verb="Ran" target={name} />
+        <BlockRow icon={SquareSlash} verb="Ran" target={name} />
         {short && <BlockNote>{output}</BlockNote>}
       </div>
     );
@@ -472,7 +496,7 @@ function CommandBlock({ name, output }: { name: string; output?: string }) {
   return (
     <div className="flex flex-col">
       <BlockRow
-        icon={Slash}
+        icon={SquareSlash}
         verb="Ran"
         target={name}
         chevron={open ? "down" : "right"}
@@ -524,7 +548,7 @@ function McpCommandBlock({
   return (
     <div className="flex flex-col">
       <BlockRow
-        icon={Slash}
+        icon={SquareSlash}
         verb="Ran"
         target={name}
         meta={servers ? `${connected} of ${servers.length} connected` : undefined}
@@ -583,6 +607,15 @@ function ThoughtBlock({ text, seconds }: { text: string; seconds: number }) {
         </div>
       </Expand>
     </div>
+  );
+}
+
+function MovedDivider({ branch, base }: BranchMove) {
+  return (
+    <SystemDivider>
+      Moved to <span className="text-ink-3">{branch}</span> from{" "}
+      <span className="text-ink-3">{base}</span>
+    </SystemDivider>
   );
 }
 
@@ -748,6 +781,8 @@ const Item = memo(function Item({
       );
     case "divider":
       return <SystemDivider>{item.label}</SystemDivider>;
+    case "moved":
+      return <MovedDivider branch={item.branch} base={item.base} />;
     case "compacted":
       return <CompactedBlock before={item.before} after={item.after} summary={item.summary} />;
     case "thought":
@@ -771,6 +806,84 @@ const Item = memo(function Item({
       );
   }
 }, sameItemProps);
+
+type FoldRow = Extract<HistoryRow, { kind: "fold" }>;
+
+interface FoldProps extends Omit<ItemProps, "item"> {
+  fold: FoldRow;
+  items: readonly ConversationItem[];
+  searchHit: boolean;
+  onExpand: () => void;
+}
+
+function sameFoldProps(previous: FoldProps, next: FoldProps): boolean {
+  const a = previous.fold;
+  const b = next.fold;
+  return (
+    a.key === b.key &&
+    a.summary.steps === b.summary.steps &&
+    a.summary.failed === b.summary.failed &&
+    a.summary.durationMs === b.summary.durationMs &&
+    a.indices.length === b.indices.length &&
+    previous.searchHit === next.searchHit &&
+    previous.onExpand === next.onExpand &&
+    b.indices.every(
+      (index, at) =>
+        a.indices[at] === index &&
+        sameItemProps(
+          { ...previous, item: previous.items[index] },
+          { ...next, item: next.items[index] },
+        ),
+    )
+  );
+}
+
+const FoldBlock = memo(function FoldBlock({
+  fold,
+  items,
+  searchHit,
+  onExpand,
+  ...itemProps
+}: FoldProps) {
+  const [open, setOpen] = useRowState("open", false);
+  const shown = open || searchHit;
+  const label = foldLabel(fold.summary);
+  return (
+    <div className="flex flex-col">
+      <WorkSummaryRow
+        verb={label.verb}
+        steps={label.steps}
+        failed={label.failed}
+        open={shown}
+        onToggle={() => {
+          if (!shown) onExpand();
+          setOpen(!shown);
+        }}
+      />
+      <Expand open={shown}>
+        <div className="mt-0.5 ml-1.5 flex flex-col border-l border-line-chip pl-4">
+          {fold.indices.map((index, at) => {
+            const item = items[index];
+            const previous = items[fold.indices[at - 1]];
+            return (
+              <div
+                key={item.id}
+                className={cn(
+                  "flex flex-col",
+                  at > 0 && stepGap(isToolRow(item) && isToolRow(previous)),
+                )}
+              >
+                <RowId value={item.id}>
+                  <Item item={item} {...itemProps} />
+                </RowId>
+              </div>
+            );
+          })}
+        </div>
+      </Expand>
+    </div>
+  );
+}, sameFoldProps);
 
 function turnChanges(items: readonly ConversationItem[], cwd: string) {
   const files = new Set<string>();
@@ -822,6 +935,7 @@ function ExitRow({
 }) {
   const [open, setOpen] = useState(false);
   const now = useConversationClock(60_000);
+  const log = exit.log.split("\n").filter(Boolean);
   if (exit.missingWorktree) {
     return (
       <SystemRow
@@ -832,20 +946,26 @@ function ExitRow({
       />
     );
   }
-  const log = exit.log.split("\n").filter(Boolean);
+  const logToggle = log.length
+    ? [{ label: open ? "Hide log" : "View log", onClick: () => setOpen(!open) }]
+    : [];
   return (
     <div className="flex flex-col">
-      <SystemRow
-        kind="crashed"
-        title="Claude Code exited unexpectedly"
-        description={`${exit.code === null ? "It stopped" : `Exit code ${exit.code}`} · ${relativeTimeLong(exit.at, now)}. Your changes are safe in the worktree.`}
-        actions={[
-          ...(log.length
-            ? [{ label: open ? "Hide log" : "View log", onClick: () => setOpen(!open) }]
-            : []),
-          { label: "Restart", primary: true, onClick: onRestart },
-        ]}
-      />
+      {exit.moveFailed ? (
+        <SystemRow
+          kind="crashed"
+          title="Couldn’t move to the branch"
+          description="This conversation stays where it was. Start a branch to try again."
+          actions={logToggle}
+        />
+      ) : (
+        <SystemRow
+          kind="crashed"
+          title="Claude Code exited unexpectedly"
+          description={`${exit.code === null ? "It stopped" : `Exit code ${exit.code}`} · ${relativeTimeLong(exit.at, now)}. Your changes are safe in the worktree.`}
+          actions={[...logToggle, { label: "Restart", primary: true, onClick: onRestart }]}
+        />
+      )}
       {log.length > 0 && (
         <Expand open={open}>
           <OutputLines
@@ -894,17 +1014,6 @@ function edgeMask(above: boolean, below: boolean): string | undefined {
   return `linear-gradient(to bottom, ${top}, ${bottom})`;
 }
 
-function responses(items: readonly ConversationItem[]): number[][] {
-  const groups: number[][] = [];
-  items.forEach((item, index) => {
-    const current = groups.at(-1);
-    const startsGroup = item.kind === "user" || !current || items[current[0]].kind === "user";
-    if (startsGroup) groups.push([index]);
-    else current.push(index);
-  });
-  return groups;
-}
-
 interface ResponseGroup {
   key: string;
   indices: number[];
@@ -927,7 +1036,7 @@ function responseGroups(items: readonly ConversationItem[], cwd: string): Respon
       indices,
       interrupted: lastInGroup.kind === "divider" && lastInGroup.label === "Interrupted by you",
       summary:
-        group[0].kind === "user" || !lastText
+        opensTurn(group[0]) || !lastText
           ? null
           : {
               text: texts.map((item) => item.text).join("\n\n"),
@@ -938,23 +1047,16 @@ function responseGroups(items: readonly ConversationItem[], cwd: string): Respon
   });
 }
 
-function groupIndexes(groups: readonly ResponseGroup[], count: number): number[] {
-  const of = Array.from<number>({ length: count });
-  groups.forEach((group, groupIndex) => {
-    for (const index of group.indices) of[index] = groupIndex;
-  });
-  return of;
-}
-
 function rowFooter(
   groups: readonly ResponseGroup[],
-  groupIndex: number,
-  index: number,
-  streaming: boolean,
+  rows: readonly HistoryRow[],
+  rowIndex: number,
+  streamingGroup: number,
 ): ResponseGroup["summary"] {
-  const group = groups[groupIndex];
-  if (group.indices.at(-1) !== index || streaming || group.interrupted) return null;
-  return group.summary;
+  const { group } = rows[rowIndex];
+  const lastOfGroup = rows[rowIndex + 1]?.group !== group;
+  if (!lastOfGroup || group === streamingGroup || groups[group].interrupted) return null;
+  return groups[group].summary;
 }
 
 function useReusedItems(items: readonly ConversationItem[]): readonly ConversationItem[] {
@@ -1044,6 +1146,17 @@ function isToolRow(item: ConversationItem | undefined) {
   );
 }
 
+const stepGap = (tight: boolean) => (tight ? "mt-0.5" : "mt-3");
+
+const isStepRow = (row: HistoryRow | undefined, items: readonly ConversationItem[]) =>
+  row?.kind === "fold" || (row !== undefined && isToolRow(items[row.index]));
+
+const tightAbove = (
+  rows: readonly HistoryRow[],
+  items: readonly ConversationItem[],
+  rowIndex: number,
+) => isStepRow(rows[rowIndex], items) && isStepRow(rows[rowIndex - 1], items);
+
 function ResponseFooter({
   responseKey,
   summary,
@@ -1105,7 +1218,7 @@ const ALWAYS_SHOWN_ROWS = 12;
 const neverAdjustScroll = () => false;
 
 function HistoryList({
-  items,
+  rows,
   heights,
   responseKeys,
   getItemKey,
@@ -1113,7 +1226,7 @@ function HistoryList({
   scrollerRef,
   renderRow,
 }: {
-  items: readonly ConversationItem[];
+  rows: readonly HistoryRow[];
   getItemKey: (index: number) => string;
   heights: readonly number[];
   responseKeys: readonly string[];
@@ -1125,7 +1238,7 @@ function HistoryList({
   const [margin, setMargin] = useState(0);
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
-    count: items.length,
+    count: rows.length,
     enabled: windowed,
     getScrollElement: () => scrollerRef.current,
     estimateSize: (index) => heights[index] ?? 0,
@@ -1149,21 +1262,21 @@ function HistoryList({
     const offset =
       list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
     if (Math.abs(offset - margin) > 0.5) setMargin(offset);
-  }, [windowed, items, margin, scrollerRef]);
+  }, [windowed, rows, margin, scrollerRef]);
 
   const slots: WindowSlot[] = windowed
     ? windowSlots(
         shownIndexes(
           range.map((row) => row.index),
           from,
-          items.length,
+          rows.length,
           selected,
         ),
         (index) => virtualizer.measurementsCache[index],
         margin,
         margin + virtualizer.getTotalSize(),
       )
-    : items.map((_, index) => ({ kind: "row", index }));
+    : rows.map((_, index) => ({ kind: "row", index }));
 
   return (
     <div ref={listRef} className="flex flex-col">
@@ -1177,7 +1290,7 @@ function HistoryList({
           />
         ) : (
           <div
-            key={items[slot.index].id}
+            key={rows[slot.index].key}
             data-index={slot.index}
             data-response={responseKeys[slot.index]}
             ref={windowed ? virtualizer.measureElement : undefined}
@@ -1191,7 +1304,7 @@ function HistoryList({
                   }
             }
           >
-            <RowId value={items[slot.index].id}>{renderRow(slot.index, slot.index >= from)}</RowId>
+            <RowId value={rows[slot.index].key}>{renderRow(slot.index, slot.index >= from)}</RowId>
           </div>
         ),
       )}
@@ -1220,6 +1333,8 @@ interface AgentConversationProps {
   context?: number | null;
   branch: string;
   base: string;
+  moved?: BranchMove | null;
+  branchStep?: string | null;
   sending?: readonly { id: string; text: string }[];
   queued?: readonly { id: string; text: string }[];
   onQueuedSend?: (id: string) => void;
@@ -1227,6 +1342,7 @@ interface AgentConversationProps {
   onQueuedCancel?: (id: string) => void;
   actions?: ConversationActions;
   footer?: ReactNode;
+  foldTurns?: boolean;
   className?: string;
 }
 
@@ -1254,6 +1370,8 @@ function Conversation({
   context = null,
   branch,
   base,
+  moved = null,
+  branchStep = null,
   sending = NO_MESSAGES,
   queued = NO_MESSAGES,
   onQueuedSend,
@@ -1262,6 +1380,7 @@ function Conversation({
   actions = NO_ACTIONS,
   searchable = false,
   footer,
+  foldTurns = true,
   className,
 }: AgentConversationProps) {
   const items = useReusedItems(builtItems);
@@ -1302,7 +1421,13 @@ function Conversation({
     setShownSending(new Set([...shownSending, ...sendingTexts]));
   }
   const entrance = (item: ConversationItem) => {
-    if (!seen || seen.has(item.id) || item.kind === "text" || item.kind === "divider")
+    if (
+      !seen ||
+      seen.has(item.id) ||
+      item.kind === "text" ||
+      item.kind === "divider" ||
+      item.kind === "moved"
+    )
       return undefined;
     if (item.kind === "user") return shownSending.has(item.text) ? undefined : "enter-message";
     return "enter-step";
@@ -1332,66 +1457,135 @@ function Conversation({
   };
   const last = items.at(-1);
   const turnStart = items.findLastIndex((item) => item.kind === "user");
-  const insertsAfter = useMemo(() => insertsAfterItems(inserts, items), [inserts, items]);
+  const hasFooter = Boolean(footer);
   const groups = useMemo(() => responseGroups(items, cwd), [items, cwd]);
-  const groupOf = useMemo(() => groupIndexes(groups, items.length), [groups, items.length]);
   const streamingGroup = (working || interrupting) && sending.length === 0 ? groups.length - 1 : -1;
-  const footerAt = (index: number) =>
-    rowFooter(groups, groupOf[index], index, groupOf[index] === streamingGroup);
-  const responseKeys = useMemo(
-    () => groupOf.map((groupIndex) => groups[groupIndex].key),
-    [groups, groupOf],
+  const liveGroup =
+    (working || interrupting || hasFooter) && sending.length === 0 ? groups.length - 1 : -1;
+  const runningKey = Object.entries(tasks)
+    .filter(([, task]) => task.status === "running")
+    .map(([callId]) => callId)
+    .sort()
+    .join(" ");
+  const runningCalls = useMemo(
+    () => new Set(runningKey ? runningKey.split(" ") : []),
+    [runningKey],
   );
+  const rows = useMemo(
+    () =>
+      historyRows(
+        items,
+        groups.map((group) => group.indices),
+        { cwd, enabled: foldTurns, liveGroup, runningCalls },
+      ),
+    [items, groups, cwd, foldTurns, liveGroup, runningCalls],
+  );
+  const [rowMemory] = useState(() => new Map<string, unknown>());
+  const releaseBottom = useCallback(() => {
+    stuckRef.current = false;
+  }, []);
+  const liveTurn = liveGroup >= 0 ? lastFoldKey(items, groups[liveGroup].indices) : null;
+  const [trackedLiveTurn, setTrackedLiveTurn] = useState(liveTurn);
+  if (trackedLiveTurn !== liveTurn) {
+    // A turn that ends while you read further up stays open instead of folding under you.
+    if (trackedLiveTurn && leftAt !== null)
+      rememberRowState(rowMemory, trackedLiveTurn, "open", true);
+    setTrackedLiveTurn(liveTurn);
+  }
+  const insertsAfter = useMemo(
+    () => rowInserts(rows, insertsAfterItems(inserts, items)),
+    [rows, inserts, items],
+  );
+  const footerAt = (rowIndex: number) => rowFooter(groups, rows, rowIndex, streamingGroup);
+  const responseKeys = useMemo(() => rows.map((row) => groups[row.group].key), [rows, groups]);
   const heights = useMemo(
     () =>
-      items.map((item, index) => {
-        const summary = rowFooter(groups, groupOf[index], index, groupOf[index] === streamingGroup);
-        return estimateRowHeight(item, {
-          gap: index === 0 ? 0 : isToolRow(item) && isToolRow(items[index - 1]) ? 2 : 12,
-          inserts: insertsAfter.get(index)?.length ?? 0,
+      rows.map((row, rowIndex) => {
+        const summary = rowFooter(groups, rows, rowIndex, streamingGroup);
+        return estimateRowHeight(row.kind === "fold" ? "fold" : items[row.index], {
+          gap: rowIndex === 0 ? 0 : tightAbove(rows, items, rowIndex) ? 2 : 12,
+          inserts: insertsAfter.get(rowIndex)?.length ?? 0,
           summary: summary !== null,
           changes: Boolean(summary?.changes),
         });
       }),
-    [items, groups, groupOf, insertsAfter, streamingGroup],
+    [rows, items, groups, insertsAfter, streamingGroup],
   );
-  const getItemKey = useCallback((index: number) => items[index].id, [items]);
+  const getItemKey = useCallback((index: number) => rows[index].key, [rows]);
   const wantsWindow = items.length > WINDOW_AFTER_ITEMS && searchQuery === null;
   const [windowed, setWindowed] = useState(wantsWindow);
   if (windowed !== wantsWindow && (!wantsWindow || leftAt === null)) setWindowed(wantsWindow);
   const [hover] = useState(createHoverStore);
-  const [rowMemory] = useState(() => new Map<string, unknown>());
-  const renderRow = (index: number, entering: boolean) => {
-    const item = items[index];
-    const summary = footerAt(index);
+  const searchNeedle = searchQuery?.trim() ?? "";
+  const searchHitKeys = useMemo(
+    () =>
+      searchNeedle
+        ? rows
+            .filter(
+              (row) =>
+                row.kind === "fold" &&
+                foldMatches(
+                  row.indices.map((index) => items[index]),
+                  searchNeedle,
+                  cwd,
+                ),
+            )
+            .map((row) => row.key)
+            .join("\n")
+        : "",
+    [rows, items, searchNeedle, cwd],
+  );
+  const searchHits = useMemo(() => new Set(searchHitKeys.split("\n")), [searchHitKeys]);
+  const runSearch = useEffectEvent((query: string) => search.search(query));
+  const revealSearch = useEffectEvent(() => search.reveal());
+  useEffect(() => {
+    if (searchQuery === null) return;
+    runSearch(searchQuery);
+    if (!searchHitKeys) return;
+    const timer = setTimeout(revealSearch, EXPAND_MS);
+    return () => clearTimeout(timer);
+  }, [searchQuery, searchHitKeys]);
+  const renderRow = (rowIndex: number, entering: boolean) => {
+    const row = rows[rowIndex];
+    const summary = footerAt(rowIndex);
+    const itemProps = {
+      cwd,
+      live: working && (row.kind === "fold" ? row.indices[0] : row.index) > turnStart,
+      subagents,
+      tasks,
+      branch,
+      base,
+      actions,
+    };
     return (
       <>
         <div
           className={cn(
             "flex flex-col",
-            index > 0 && (isToolRow(item) && isToolRow(items[index - 1]) ? "mt-0.5" : "mt-3"),
-            entering && entrance(item),
+            rowIndex > 0 && stepGap(tightAbove(rows, items, rowIndex)),
+            entering && row.kind === "item" && entrance(items[row.index]),
           )}
         >
-          <Item
-            item={item}
-            cwd={cwd}
-            live={working && index > turnStart}
-            subagents={subagents}
-            tasks={tasks}
-            branch={branch}
-            base={base}
-            actions={actions}
-          />
+          {row.kind === "fold" ? (
+            <FoldBlock
+              fold={row}
+              items={items}
+              searchHit={searchHits.has(row.key)}
+              onExpand={releaseBottom}
+              {...itemProps}
+            />
+          ) : (
+            <Item item={items[row.index]} {...itemProps} />
+          )}
         </div>
-        {insertsAfter.get(index)?.map((insert) => (
+        {insertsAfter.get(rowIndex)?.map((insert) => (
           <div key={insert.id} className="mt-3 flex flex-col">
             {insert.node}
           </div>
         ))}
         {summary && (
           <ResponseFooter
-            responseKey={responseKeys[index]}
+            responseKey={responseKeys[rowIndex]}
             summary={summary}
             now={now}
             onViewChanges={actions.onViewChanges}
@@ -1400,7 +1594,6 @@ function Conversation({
       </>
     );
   };
-  const hasFooter = Boolean(footer);
   const spaced = items.length > 0;
 
   const sentCount = useRef(sending.length + queued.length);
@@ -1410,7 +1603,7 @@ function Conversation({
     sentCount.current = count;
   }, [sending.length, queued.length]);
   useLayoutEffect(stickToBottom, [
-    items,
+    rows,
     hasFooter,
     sending.length,
     queued.length,
@@ -1418,6 +1611,8 @@ function Conversation({
     compacting,
     offline,
     endedAt,
+    moved,
+    branchStep,
   ]);
 
   useLayoutEffect(() => {
@@ -1449,10 +1644,7 @@ function Conversation({
             focusRequest={searchFocus}
             current={search.current}
             total={search.total}
-            onQueryChange={(query) => {
-              setSearchQuery(query);
-              search.search(query);
-            }}
+            onQueryChange={setSearchQuery}
             onStep={(delta) => search.step(searchQuery, delta)}
             onClose={closeSearch}
           />
@@ -1488,7 +1680,7 @@ function Conversation({
             <HoveredResponse value={hover}>
               <RowMemory value={rowMemory}>
                 <HistoryList
-                  items={items}
+                  rows={rows}
                   heights={heights}
                   responseKeys={responseKeys}
                   getItemKey={getItemKey}
@@ -1498,6 +1690,11 @@ function Conversation({
                 />
               </RowMemory>
             </HoveredResponse>
+            {moved && (
+              <div className={cn("enter-step", spaced && "mt-3")}>
+                <MovedDivider branch={moved.branch} base={moved.base} />
+              </div>
+            )}
             {sending.map((message) => (
               <div key={message.id} className="enter-message mt-3 flex flex-col">
                 <UserMessage text={message.text} cwd={cwd} onOpenUrl={actions.onOpenUrl} />
@@ -1532,6 +1729,11 @@ function Conversation({
               footer={hasFooter}
               compacting={compacting}
             />
+            {branchStep && (
+              <div key={branchStep} className={cn("enter-fade", spaced && "mt-3")}>
+                <WorkingLine>{branchStep}</WorkingLine>
+              </div>
+            )}
             {offline && (
               <div className={cn("enter-step", spaced && "mt-3")}>
                 <SystemRow

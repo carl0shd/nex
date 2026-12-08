@@ -10,7 +10,7 @@ function pickProject(context: NexToolContext, wanted: string): Project | string 
   const projects = projectRepo.getByWorkspace(context.workspaceId);
   const names = projects.map((project) => project.name).join(", ") || "none";
   if (!wanted) {
-    return context.codeProject ?? `This chat has no project. Name one of: ${names}.`;
+    return context.codeProject ?? `This conversation has no project. Name one of: ${names}.`;
   }
   const found = projects.find((project) => project.id === wanted || sameName(project.name, wanted));
   return found ?? `There is no project ${wanted} in this workspace. Projects: ${names}.`;
@@ -19,20 +19,23 @@ function pickProject(context: NexToolContext, wanted: string): Project | string 
 const handoff: NexTool = {
   name: "handoff",
   description:
-    "Hand this chat off to a new task: Nex creates a task with its own git worktree in a project, the task continues this conversation, and the chat stays open. The user confirms first. Pass message to tell the task what to do first.",
+    "Continue this conversation in a project: Nex creates a new conversation with its own git worktree in that project, it continues this conversation, and this one stays open. Call it yourself when the work needs code in a project; the user confirms first. Pass message to say what to do first there.",
   inputSchema: {
     type: "object",
     properties: {
-      title: { type: "string", description: "The task's title. Defaults to this chat's title." },
+      title: {
+        type: "string",
+        description: "The new conversation's title. Defaults to this one's title.",
+      },
       project: {
         type: "string",
-        description: "Project name. Required when the chat has no project.",
+        description: "Project name.",
       },
-      message: { type: "string", description: "The task's first message." },
+      message: { type: "string", description: "The new conversation's first message." },
     },
     additionalProperties: false,
   },
-  available: ({ session }) => session.kind === "chat",
+  available: ({ session, codeProject }) => session.kind === "chat" && !codeProject,
   handler: async (input, context) => {
     const project = pickProject(context, stringArg(input, "project"));
     if (typeof project === "string") return { text: project, isError: true };
@@ -54,7 +57,7 @@ const handoff: NexTool = {
       message: message || undefined,
     });
     return {
-      text: `Started the task "${task.title || task.name}" in ${project.name}, on the branch ${task.branch || "(none: the project isn't a git repository)"}. It continues this conversation in ${task.worktreePath}${message ? " and got your message" : ""}. This chat stays open.`,
+      text: `Started "${task.title || task.name}" in ${project.name}, on the branch ${task.branch || "(none: the project isn't a git repository)"}. It continues this conversation in ${task.worktreePath}${message ? " and got your message" : ""}. This conversation stays open.`,
     };
   },
 };

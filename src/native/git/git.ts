@@ -1,7 +1,7 @@
 import { execFile } from "child_process";
 import { existsSync, readFileSync, appendFileSync, mkdirSync, rmSync } from "fs";
 import { lstat, readFile, readlink } from "fs/promises";
-import { join } from "path";
+import { dirname, join, resolve as resolvePath } from "path";
 import {
   countAddedLines,
   parseRawNumstat,
@@ -9,6 +9,8 @@ import {
   type WorktreeFileTotals,
   type WorktreeTotals,
 } from "@native/git/diff-totals";
+import { readFolderEntries } from "@native/git/folder-entries";
+import { innermostSubmodule, prefixMovedPaths } from "@native/git/submodule-paths";
 import { gitQuotes, untrackedPatch, type UntrackedFile } from "@native/git/untracked-patch";
 import { nudgeWorktree, worktreeVersion } from "@native/git/watcher";
 import { runJob, type JobTier } from "@native/jobs/jobs";
@@ -104,6 +106,28 @@ export async function isGitRepo(path: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+export function isGitCheckout(path: string): boolean {
+  if (!path) return false;
+  for (let folder = resolvePath(path); ; folder = dirname(folder)) {
+    if (existsSync(join(folder, ".git"))) return true;
+    if (dirname(folder) === folder) return false;
+  }
+}
+
+export async function branchRefs(repo: string): Promise<Set<string>> {
+  const output = await gitSilent(repo, [
+    "for-each-ref",
+    "--format=%(refname)",
+    "refs/heads/",
+    "refs/remotes/origin/",
+  ]);
+  const names = output
+    .split("\n")
+    .map((ref) => ref.replace(/^refs\/heads\/|^refs\/remotes\/origin\//, "").trim())
+    .filter((name) => name && name !== "HEAD");
+  return new Set(names);
 }
 
 export async function detectBaseBranch(repo: string): Promise<string> {
@@ -290,6 +314,7 @@ const UNWATCHED_LIST_KEPT_MS = 2000;
 const yieldToEventLoop = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 async function readWorktreeEntries(repo: string): Promise<WorktreeEntry[]> {
+  if (!(await isGitRepo(repo))) return readFolderEntries(repo);
   const files = await listPaths(repo, [
     "-c",
     "core.quotepath=false",
@@ -395,6 +420,79 @@ async function resolveDiffBase(worktreePath: string, baseBranch?: string): Promi
   return "HEAD";
 }
 
+// A detached submodule already on origin has nothing unpushed; otherwise it counts from where it
+// left origin's default branch, never from the range its gitlink moved across.
+async function submoduleBase(dir: string): Promise<string> {
+  const pushed = await pushedBase(dir);
+  if (pushed) return pushed;
+  const unpushed = await gitSilent(dir, ["rev-list", "-n1", "HEAD", "--not", "--remotes=origin"]);
+  if (!unpushed) return "HEAD";
+  return (await gitSilent(dir, ["merge-base", "refs/remotes/origin/HEAD", "HEAD"])) || "HEAD";
+}
+
+interface RepoAt {
+  dir: string;
+  prefix: string;
+}
+
+interface DiffRepo extends RepoAt {
+  base: string;
+  expanded: string[];
+}
+
+async function initializedSubmodules(dir: string): Promise<string[]> {
+  return (await listSubmodules(dir))
+    .map((submodule) => submodule.path)
+    .filter((path) => existsSync(join(dir, path, ".git")));
+}
+
+// A submodule with work of its own is diffed in its own repo, under its path, instead of as the
+// parent's one gitlink line.
+async function diffRepos(dir: string, prefix: string, base: string): Promise<DiffRepo[]> {
+  const submodules = await initializedSubmodules(dir);
+  const expanded =
+    submodules.length === 0
+      ? []
+      : await listPaths(dir, [
+          "-c",
+          "core.quotepath=false",
+          "diff",
+          "--name-only",
+          "-z",
+          "--ignore-submodules=none",
+          base,
+          "--",
+          ...submodules.map((path) => `:(literal)${path}`),
+        ]);
+  const nested = await Promise.all(
+    expanded.map(async (path) => {
+      const submodule = join(dir, path);
+      return diffRepos(submodule, `${prefix}${path}/`, await submoduleBase(submodule));
+    }),
+  );
+  return [{ dir, prefix, base, expanded }, ...nested.flat()];
+}
+
+async function worktreeRepos(worktreePath: string, baseBranch?: string): Promise<DiffRepo[]> {
+  return diffRepos(worktreePath, "", await resolveDiffBase(worktreePath, baseBranch));
+}
+
+const outsideExpanded = (repo: DiffRepo) =>
+  repo.expanded.length === 0
+    ? []
+    : ["--", ...repo.expanded.map((path) => `:(exclude,literal)${path}`)];
+
+async function owningRepo(worktreePath: string, path: string): Promise<RepoAt> {
+  const owner: RepoAt = { dir: worktreePath, prefix: "" };
+  for (;;) {
+    const inner = path.slice(owner.prefix.length);
+    const submodule = innermostSubmodule(inner, await initializedSubmodules(owner.dir));
+    if (!submodule) return owner;
+    owner.dir = join(owner.dir, submodule);
+    owner.prefix = `${owner.prefix}${submodule}/`;
+  }
+}
+
 function untrackedPaths(worktreePath: string): Promise<string[]> {
   return listPaths(worktreePath, [
     "-c",
@@ -405,6 +503,24 @@ function untrackedPaths(worktreePath: string): Promise<string[]> {
     "-z",
   ]);
 }
+
+async function repoPaths(repos: DiffRepo[], list: (repo: DiffRepo) => Promise<string[]>) {
+  const lists = await Promise.all(
+    repos.map(async (repo) => (await list(repo)).map((path) => repo.prefix + path)),
+  );
+  return lists.flat();
+}
+
+const changedPaths = (repo: DiffRepo) =>
+  listPaths(repo.dir, [
+    "-c",
+    "core.quotepath=false",
+    "diff",
+    "--name-only",
+    "-z",
+    repo.base,
+    ...outsideExpanded(repo),
+  ]);
 
 interface UntrackedEntry {
   path: string;
@@ -511,36 +627,40 @@ export async function getWorktreeDiff(
   return (await getWorktreePatch(worktreePath, options, () => "visible")).patch;
 }
 
+async function trackedPatch(repo: DiffRepo, whitespace: string[]): Promise<string> {
+  const patch = await gitDiffRaw(repo.dir, [
+    "-c",
+    "core.quotepath=false",
+    "diff",
+    "--submodule=short",
+    `--src-prefix=a/${repo.prefix}`,
+    `--dst-prefix=b/${repo.prefix}`,
+    ...whitespace,
+    repo.base,
+    ...outsideExpanded(repo),
+  ]);
+  return repo.prefix ? prefixMovedPaths(patch, repo.prefix) : patch;
+}
+
 async function buildWorktreePatch(
   worktreePath: string,
   options: WorktreeDiffOptions,
 ): Promise<WorktreePatch> {
-  const base = await resolveDiffBase(worktreePath, options.baseBranch);
+  const repos = await worktreeRepos(worktreePath, options.baseBranch);
   const whitespace = options.ignoreWhitespace ? ["-w"] : [];
 
   const [tracked, untracked] = await Promise.all([
-    gitDiffRaw(worktreePath, ["-c", "core.quotepath=false", "diff", ...whitespace, base]),
-    untrackedPaths(worktreePath),
+    Promise.all(repos.map((repo) => trackedPatch(repo, whitespace))),
+    repoPaths(repos, (repo) => untrackedPaths(repo.dir)),
   ]);
-  const changed = new Set(
-    untracked.length === 0
-      ? []
-      : await listPaths(worktreePath, [
-          "-c",
-          "core.quotepath=false",
-          "diff",
-          "--name-only",
-          "-z",
-          base,
-        ]),
-  );
+  const changed = new Set(untracked.length === 0 ? [] : await repoPaths(repos, changedPaths));
   const { entries, tooLarge } = await pickUntracked(worktreePath, untracked, changed);
   const patches = await mapWithConcurrency(entries, UNTRACKED_CONCURRENCY, (entry) =>
     untrackedFilePatch(worktreePath, entry),
   );
 
-  let patch = tracked;
-  for (const part of patches) {
+  let patch = "";
+  for (const part of [...tracked, ...patches]) {
     if (!part) continue;
     if (patch && !patch.endsWith("\n")) patch += "\n";
     patch += part;
@@ -574,24 +694,30 @@ async function untrackedTotals(
   return { path: entry.path, status: "A", added, removed: 0 };
 }
 
+async function trackedTotals(repo: DiffRepo): Promise<WorktreeFileTotals[]> {
+  const numstat = await gitDiffRaw(repo.dir, [
+    "-c",
+    "core.quotepath=false",
+    "diff",
+    "--raw",
+    "--numstat",
+    "-z",
+    repo.base,
+    ...outsideExpanded(repo),
+  ]);
+  return parseRawNumstat(numstat).map((file) => ({ ...file, path: repo.prefix + file.path }));
+}
+
 async function buildWorktreeTotals(
   worktreePath: string,
   baseBranch?: string,
 ): Promise<WorktreeTotals> {
-  const base = await resolveDiffBase(worktreePath, baseBranch);
-  const [numstat, untracked] = await Promise.all([
-    gitDiffRaw(worktreePath, [
-      "-c",
-      "core.quotepath=false",
-      "diff",
-      "--raw",
-      "--numstat",
-      "-z",
-      base,
-    ]),
-    untrackedPaths(worktreePath),
+  const repos = await worktreeRepos(worktreePath, baseBranch);
+  const [numstats, untracked] = await Promise.all([
+    Promise.all(repos.map(trackedTotals)),
+    repoPaths(repos, (repo) => untrackedPaths(repo.dir)),
   ]);
-  const tracked = parseRawNumstat(numstat);
+  const tracked = numstats.flat();
   const { entries, tooLarge } = await pickUntracked(
     worktreePath,
     untracked,
@@ -623,9 +749,13 @@ export async function readWorktreeFileVersions(
   input: WorktreeFileVersionsInput,
 ): Promise<WorktreeFileVersions> {
   const { worktreePath, path, prevPath, baseBranch } = input;
-  const base = await resolveDiffBase(worktreePath, baseBranch);
+  const owner = await owningRepo(worktreePath, path);
+  const base = owner.prefix
+    ? await submoduleBase(owner.dir)
+    : await resolveDiffBase(worktreePath, baseBranch);
+  const oldPath = (prevPath ?? path).slice(owner.prefix.length);
 
-  const oldContents = await gitReadRaw(worktreePath, ["show", `${base}:${prevPath ?? path}`]);
+  const oldContents = await gitReadRaw(owner.dir, ["show", `${base}:${oldPath}`]);
 
   let newContents: string | null = null;
   try {
@@ -644,12 +774,15 @@ export async function discardWorktreeFileChanges(
   path: string,
   prevPath?: string,
 ): Promise<void> {
-  const paths = prevPath && prevPath !== path ? [path, prevPath] : [path];
+  const owner = await owningRepo(worktreePath, path);
+  const paths = (prevPath && prevPath !== path ? [path, prevPath] : [path]).map((target) =>
+    target.slice(owner.prefix.length),
+  );
 
   for (const target of paths) {
-    const existsInHead = await gitOk(worktreePath, ["cat-file", "-e", `HEAD:${target}`]);
+    const existsInHead = await gitOk(owner.dir, ["cat-file", "-e", `HEAD:${target}`]);
     if (existsInHead) {
-      await gitSilent(worktreePath, [
+      await gitSilent(owner.dir, [
         "restore",
         "--staged",
         "--worktree",
@@ -660,9 +793,9 @@ export async function discardWorktreeFileChanges(
       continue;
     }
 
-    await gitSilent(worktreePath, ["rm", "-f", "--cached", "--ignore-unmatch", "--", target]);
+    await gitSilent(owner.dir, ["rm", "-f", "--cached", "--ignore-unmatch", "--", target]);
     try {
-      rmSync(join(worktreePath, target), { force: true });
+      rmSync(join(owner.dir, target), { force: true });
     } catch {
       /* already gone */
     }
@@ -699,20 +832,4 @@ export function setupGitExclude(repo: string): void {
   if (additions.length > 0) {
     appendFileSync(excludePath, additions.join("\n") + "\n");
   }
-}
-
-export async function renameBranch(
-  repoOrWorktree: string,
-  from: string,
-  to: string,
-): Promise<void> {
-  await git(repoOrWorktree, ["branch", "-m", from, to]);
-}
-
-export async function isBranchPushed(repo: string, branch: string): Promise<boolean> {
-  const [onOrigin, merge] = await Promise.all([
-    refExists(repo, `refs/remotes/origin/${branch}`),
-    gitSilent(repo, ["config", "--get", `branch.${branch}.merge`]),
-  ]);
-  return onOrigin || merge === `refs/heads/${branch}`;
 }

@@ -19,8 +19,8 @@ import type {
   Session,
   CreateSessionInput,
   UpdateSessionInput,
-  StartWorkInput,
-  StartWorkStep,
+  BranchProgress,
+  SessionMove,
   StartChatInput,
   SavedAgent,
   CreateSavedAgentInput,
@@ -150,8 +150,6 @@ interface NexAPI {
   finishSignIn: (input: FinishSignInInput) => Promise<AgentAccount>;
   discardSignIn: (configDir: string) => Promise<void>;
   onSignInUrl: (callback: (url: string) => void) => () => void;
-  startWork: (input: StartWorkInput) => Promise<Session>;
-  onStartWorkStep: (callback: (step: StartWorkStep) => void) => () => void;
   detectGit: () => Promise<GitInfo>;
   cloneRepository: (url: string, parentDir: string) => Promise<CloneResult>;
   detectGh: () => Promise<GhInfo>;
@@ -334,11 +332,11 @@ interface NexAPI {
   ensurePersonalWorkspace: () => Promise<Workspace>;
   seeRun: (id: string) => Promise<void>;
   onSessionChanged: (callback: (change: SessionChange) => void) => () => void;
-  refineSessionTitle: (
-    sessionId: string,
-    message: string,
-    options: { branch: boolean },
-  ) => Promise<void>;
+  refineSessionTitle: (sessionId: string, message: string) => Promise<void>;
+  startBranch: (sessionId: string) => Promise<Session>;
+  onBranchProgress: (callback: (progress: BranchProgress) => void) => () => void;
+  onSessionMoved: (callback: (move: SessionMove) => void) => () => void;
+  sessionMoves: () => Promise<SessionMove[]>;
   listSessionFiles: (sessionId: string) => Promise<SessionFile[]>;
   readSessionFile: (sessionId: string, path: string) => Promise<SessionFilePreview>;
   watchSessionFiles: (sessionId: string, callback: () => void) => () => void;

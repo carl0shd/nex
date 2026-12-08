@@ -144,6 +144,10 @@ export function setAgentSessionId(id: string, sessionId: string | null): void {
   getDb().prepare("UPDATE terminals SET agent_session_id = ? WHERE id = ?").run(sessionId, id);
 }
 
+export function setCwd(id: string, cwd: string): void {
+  getDb().prepare("UPDATE terminals SET cwd = ? WHERE id = ?").run(cwd, id);
+}
+
 export function getAllIds(): string[] {
   const rows = getDb().prepare("SELECT id FROM terminals").all() as { id: string }[];
   return rows.map((r) => r.id);

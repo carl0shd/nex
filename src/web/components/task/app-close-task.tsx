@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Overlay } from "@/components/primitives/overlay";
 import { CloseTaskDialog } from "@/components/task/close-task-dialog";
 import { notifyCompact } from "@/lib/notify";
-import { isChat } from "@/lib/session-place";
+import { isChat, wasConversation } from "@/lib/session-place";
 import { closeEnvironment } from "@/lib/task-environment";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 import { useCloseTaskStore } from "@/stores/close-task.store";
@@ -75,6 +75,7 @@ function CloseTask({ sessionId, onDone }: { sessionId: string; onDone: () => voi
                 branch: session.branch,
                 uncommitted: counted,
                 environment: closeEnvironment(env, envBytes),
+                conversation: wasConversation(session),
               }
         }
         onCancel={onDone}

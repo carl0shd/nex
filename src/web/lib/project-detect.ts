@@ -23,6 +23,7 @@ export function projectConfig(inspection: RepoInspection): ProjectConfig {
   const base = inspection.baseBranch ?? "main";
   const manager = inspection.packageManager;
   return {
+    git: inspection.git,
     branches: [base, ...inspection.branches.filter((branch) => branch !== base)],
     branch: { base, prefix: DEFAULT_PREFIX, pull: true },
     setup: {

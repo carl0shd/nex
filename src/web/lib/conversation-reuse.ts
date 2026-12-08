@@ -65,6 +65,10 @@ export function sameItem(a: ConversationItem, b: ConversationItem): boolean {
     }
     case "divider":
       return a.label === (b as typeof a).label;
+    case "moved": {
+      const other = b as typeof a;
+      return a.branch === other.branch && a.base === other.base;
+    }
     case "compacted": {
       const other = b as typeof a;
       return a.before === other.before && a.after === other.after && a.summary === other.summary;

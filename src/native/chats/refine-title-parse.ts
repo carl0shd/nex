@@ -135,7 +135,7 @@ export function clipTitle(text: string, length = TITLE_LENGTH): string {
 const mentionWord = (path: string) =>
   (path.split("/").filter(Boolean).at(-1) ?? "").replace(/\.[^.]*$/, "");
 
-export function slugWords(text: string, max = SLUG_WORDS): string[] {
+export function cleanWords(text: string): string[] {
   return text
     .replace(/https?:\/\/\S+/g, " ")
     .replace(/@(\S+)/g, (_, path: string) => ` ${mentionWord(path)} `)
@@ -144,7 +144,12 @@ export function slugWords(text: string, max = SLUG_WORDS): string[] {
     .replace(/[̀-ͯ]/g, "")
     .replace(/[^a-z0-9\s-]/g, " ")
     .split(/[\s-]+/)
-    .filter((word) => word && !STOP_WORDS.has(word))
+    .filter(Boolean);
+}
+
+export function slugWords(text: string, max = SLUG_WORDS): string[] {
+  return cleanWords(text)
+    .filter((word) => !STOP_WORDS.has(word))
     .slice(0, max);
 }
 
@@ -200,10 +205,14 @@ const oneLine = (value: unknown) =>
         .trim()
     : "";
 
-export function parseRefineOutput(stdout: string): RefineProposal | null {
+function answerIn(stdout: string): Record<string, unknown> | null {
   const result = resultLine(stdout);
   if (!result || result.is_error === true || typeof result.result !== "string") return null;
-  const answer = objectIn(result.result);
+  return objectIn(result.result);
+}
+
+export function parseRefineOutput(stdout: string): RefineProposal | null {
+  const answer = answerIn(stdout);
   if (!answer) return null;
   const title = oneLine(answer.title);
   const branch = oneLine(answer.branch);
@@ -214,4 +223,32 @@ export function parseRefineOutput(stdout: string): RefineProposal | null {
 export function refinedBranch(proposed: string, prefix: string): string | null {
   const words = slugWords(proposed);
   return words.length ? withPrefix(words.join("-"), prefix) : null;
+}
+
+export function parseBranchOutput(stdout: string): string | null {
+  return oneLine(answerIn(stdout)?.branch) || null;
+}
+
+const textOf = (content: unknown): string => {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .filter((block): block is { type: "text"; text: string } => {
+      const item = block as { type?: unknown; text?: unknown };
+      return item.type === "text" && typeof item.text === "string";
+    })
+    .map((block) => block.text)
+    .join("\n");
+};
+
+export function conversationDigest(title: string, entries: readonly unknown[], max = 4000): string {
+  const lines = entries.flatMap((entry) => {
+    if (!isRecord(entry) || (entry.type !== "user" && entry.type !== "assistant")) return [];
+    const message = isRecord(entry.message) ? entry.message : null;
+    const text = textOf(message?.content).trim();
+    return text ? [`${entry.type === "user" ? "User" : "Claude"}: ${text}`] : [];
+  });
+  const body = lines.join("\n\n");
+  const tail = body.length > max ? body.slice(-max) : body;
+  return [title && `Title: ${title}`, tail].filter(Boolean).join("\n\n");
 }

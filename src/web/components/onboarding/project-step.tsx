@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 export interface ProjectDraft {
   name: string;
   path: string;
+  git: boolean;
   branch: string;
   clean: boolean;
   branchPrefix: string;
@@ -56,6 +57,7 @@ function CommandToggle({
 const PLACEHOLDER: ProjectDraft = {
   name: "your-repo",
   path: "~/code/your-repo",
+  git: true,
   branch: "main",
   clean: true,
   branchPrefix: "feat/",
@@ -139,7 +141,7 @@ export function ProjectStep({
     <OnboardingStep
       step={3}
       title="Add your first project"
-      description="Point Nex at a git repo. Every task gets its own worktree, so agents never step on each other."
+      description="Point Nex at a folder. In a git repo, every task gets its own worktree, so agents never step on each other."
       onBack={onBack}
       secondary={onSkip && { label: "Skip for now", onClick: onSkip }}
       primary={{
@@ -147,7 +149,7 @@ export function ProjectStep({
         onClick: onAdd,
         disabled: !project || saving,
       }}
-      aside={<WorktreeTree project={project ?? PLACEHOLDER} />}
+      aside={<WorktreeTree project={project?.git ? project : PLACEHOLDER} />}
     >
       {cloning ? (
         cloning
@@ -168,7 +170,7 @@ export function ProjectStep({
           {reading && (
             <span className="flex items-center gap-2 px-1 text-xs text-ink-3">
               <Spinner className="size-3" />
-              Reading the repo…
+              Reading the folder…
             </span>
           )}
         </div>
@@ -199,7 +201,9 @@ function PickedProject({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="text-base font-medium text-ink">{project.name}</span>
             <span className="truncate text-2xs text-ink-4">
-              {project.path} · {project.branch} · {project.clean ? "clean" : "uncommitted changes"}
+              {project.git
+                ? `${project.path} · ${project.branch} · ${project.clean ? "clean" : "uncommitted changes"}`
+                : project.path}
             </span>
           </span>
           <Button size="sm" onClick={onChooseFolder}>
@@ -220,19 +224,21 @@ function PickedProject({
           )}
         </div>
       </div>
-      <TextField
-        label="Branch prefix"
-        mono
-        value={project.branchPrefix}
-        onChange={(event) => onChange({ ...project, branchPrefix: event.target.value })}
-        hint={
-          <>
-            A task called “{EXAMPLE_TASK}” runs on{" "}
-            <span className="text-ink-3">{taskBranchName(EXAMPLE_TASK, prefix)}</span>
-          </>
-        }
-      />
-      {project.commands.length > 0 && (
+      {project.git && (
+        <TextField
+          label="Branch prefix"
+          mono
+          value={project.branchPrefix}
+          onChange={(event) => onChange({ ...project, branchPrefix: event.target.value })}
+          hint={
+            <>
+              A task called “{EXAMPLE_TASK}” runs on{" "}
+              <span className="text-ink-3">{taskBranchName(EXAMPLE_TASK, prefix)}</span>
+            </>
+          }
+        />
+      )}
+      {project.git && project.commands.length > 0 && (
         <div className="flex flex-col gap-2">
           <span className="text-xs font-medium text-ink-3">
             Quick commands <span className="font-normal text-ink-4">· found in package.json</span>

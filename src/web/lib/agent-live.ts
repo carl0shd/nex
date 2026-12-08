@@ -51,6 +51,7 @@ export interface AgentExit {
   log: string;
   at: number;
   missingWorktree?: boolean;
+  moveFailed?: boolean;
 }
 
 export interface SubagentStep {
@@ -332,6 +333,7 @@ export function applyLiveEvent(state: LiveState, event: Record<string, unknown>)
         log: String(event.log ?? ""),
         at: Date.now(),
         missingWorktree: event.reason === "missing-worktree",
+        moveFailed: event.reason === "move-failed",
       },
     };
   }
