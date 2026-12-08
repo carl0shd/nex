@@ -1,5 +1,20 @@
 # nex
 
+## 2.4.1
+
+### Patch Changes
+
+- e869f28: The "Claude is driving" bar in the browser now slides in and out smoothly instead of making the page jump.
+- e869f28: Changes now marks modified, new and deleted files with small file icons instead of letters.
+- e869f28: Files in Changes now open and close smoothly, with the files below sliding into place.
+- e869f28: We fixed an issue where a file's header in Changes jumped when you opened or closed it.
+- e869f28: We polished Changes: files have a clearer edge and the unmodified lines get room under the file name.
+- e869f28: In Changes, a file's name now stays pinned at the top while you scroll through its diff.
+- e869f28: We removed the Files tab from conversations to keep the side panel focused on changes, the browser, the shell and notes.
+- e869f28: Switch tabs in a task with ⌥1–4 instead of ⌃1–4.
+- e869f28: Press ⌘↵ while Claude is working to send your message right away instead of queuing it.
+- e869f28: The side panel's Changes now works like the Changes tab: every file is listed with its diff, and you open or close each one from its header.
+
 ## 2.4.0
 
 ### Minor Changes
