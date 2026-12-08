@@ -12,7 +12,6 @@ import { useAgentModels } from "@/hooks/use-agent-models";
 import { accountLabel } from "@/lib/accounts";
 import { notifyCompact } from "@/lib/notify";
 import { PERMISSION_LABEL } from "@/lib/permission-modes";
-import { taskSlug, uniqueSlug } from "@/lib/task-branch";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 import { useOnboardingStore } from "@/stores/onboarding.store";
 import { usePreferencesStore } from "@/stores/preferences.store";
@@ -26,14 +25,12 @@ interface Setup {
   agent: Agent;
   accounts: AgentAccount[];
   account: AgentAccount | null;
-  branches: string[];
 }
 
-async function loadSetup(projectPath: string): Promise<Setup | null> {
-  const [agents, accounts, isRepo] = await Promise.all([
+async function loadSetup(): Promise<Setup | null> {
+  const [agents, accounts] = await Promise.all([
     window.api.getAgents(),
     window.api.getAgentAccounts(),
-    window.api.isGitRepo(projectPath),
   ]);
   const agent = agents.find((item) => item.slug === CLAUDE_SLUG);
   if (!agent) return null;
@@ -42,7 +39,6 @@ async function loadSetup(projectPath: string): Promise<Setup | null> {
     agent,
     accounts: own,
     account: own.find((account) => account.isDefault) ?? own[0] ?? null,
-    branches: isRepo ? await window.api.listBranches(projectPath) : [],
   };
 }
 
@@ -59,7 +55,7 @@ export function AppFirstTaskStep({
   const workspace = useWorkspaceStore((s) =>
     s.workspaces.find((item) => item.id === project?.workspaceId),
   );
-  const startTask = useWorkspaceStore((s) => s.startTask);
+  const startChat = useWorkspaceStore((s) => s.startChat);
   const markFirstTaskStarted = useOnboardingStore((s) => s.markFirstTaskStarted);
   const setAddAgentHint = useSettingsStore((s) => s.setAddAgentHint);
   const [setup, setSetup] = useState<Setup | null>(null);
@@ -72,33 +68,25 @@ export function AppFirstTaskStep({
   const [effort, setEffort] = useState<Effort>(prefs.effort as Effort);
   const [mode, setMode] = useState<PermissionMode>(prefs.permissions as PermissionMode);
 
-  const projectPath = project?.path;
   useEffect(() => {
-    if (!projectPath) return;
     let cancelled = false;
-    void loadSetup(projectPath).then((next) => !cancelled && setSetup(next));
+    void loadSetup().then((next) => !cancelled && setSetup(next));
     return () => {
       cancelled = true;
     };
-  }, [projectPath]);
+  }, []);
 
   if (!project || !workspace || !setup) return null;
 
-  const prefix = project.branchPrefix.replace(/\/+$/, "");
   const account = setup.accounts.find((item) => item.id === accountId) ?? setup.account;
   const modelId = resolveModel(models, model)?.id ?? model;
 
   const start = async () => {
-    const taken = new Set(
-      setup.branches
-        .filter((branch) => !prefix || branch.startsWith(`${prefix}/`))
-        .map((branch) => (prefix ? branch.slice(prefix.length + 1) : branch)),
-    );
     setProgress("starting");
     try {
-      await startTask({
+      await startChat({
+        workspaceId: workspace.id,
         projectId: project.id,
-        name: uniqueSlug(taskSlug(draft.title), taken),
         title: draft.title.trim(),
         agentId: setup.agent.id,
         accountId: account?.id,
@@ -113,7 +101,7 @@ export function AppFirstTaskStep({
       setProgress("idle");
       notifyCompact({
         tone: "red",
-        title: error instanceof Error ? error.message : "Couldn’t start the task",
+        title: error instanceof Error ? error.message : "Couldn’t start the conversation",
       });
     }
   };
@@ -132,7 +120,6 @@ export function AppFirstTaskStep({
         },
         account: account ? accountLabel(account) : "Claude Code",
         mode: PERMISSION_LABEL[mode],
-        branchPrefix: prefix,
       }}
       settings={{
         accounts: setup.accounts.map((item) => ({ id: item.id, label: accountLabel(item) })),

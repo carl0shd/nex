@@ -33,7 +33,7 @@ src/
 │   │   ├── fix-env.ts         # Restores the login shell PATH in packaged builds
 │   │   ├── services.ts        # Spawn sources and the init of MCP, memory, agents, background
 │   │   └── menu.ts            # Native app menu
-│   ├── chats/                 # Chats: start, archive, folders, files, titles, handoff, session push
+│   ├── chats/                 # Conversations: start, branch on demand, archive, folders, files, titles, handoff, session push
 │   ├── saved-agents/          # Saved agents: run, scheduler, agent-to-agent tools, drafts, spawn note
 │   ├── memory/                # Memory: install, the one kioku queue, memories, pointers, journal tail, spawn source
 │   ├── nex-mcp/               # Nex MCP server: HTTP server, per-session tokens, tool registry, tools/
@@ -130,8 +130,10 @@ pnpm changeset        # add a changeset (Claude writes them by hand, see Release
 - **Settings** use a key-value table (`settings.repo.ts`) for app preferences, window state, etc.
 - **Migrations** are incremental in `native/db/migrations.ts` using `PRAGMA user_version`. Each entry in the `migrations` array is a new version. Never modify existing migrations — always append a new one.
 - **Zustand stores** in `web/stores/` cache DB data in the renderer. Hydrated on app mount via `useAppData` hook.
-- **Sessions have a kind:** `worktree` (a task with its branch), `folder` (a task in a plain folder) or
-  `chat`. A chat's `projectId` is the project it is about, or the workspace's hidden `general` project
+- **Sessions have a kind:** `worktree` (a conversation on its branch), `folder` (a task in a plain
+  folder; only a handoff to a plain-folder project still makes one) or `chat` (a conversation that hasn't branched). A
+  `chat` in a git project becomes `worktree` in place when it branches (see Chats); `wasConversation`
+  tells those rows apart from tasks made by `startWork` by their notes path. A chat's `projectId` is the project it is about, or the workspace's hidden `general` project
   for "No project"; `workspace.store.ts` `load()` splits that one into `generalProjects`, so every list
   reads `projects` and never sees it. Session → workspace and project goes through `lib/session-place.ts`.
 - **Main pushes sessions:** anything main creates or changes calls `publishSession` (`chats/session-events.ts`,
@@ -140,7 +142,8 @@ pnpm changeset        # add a changeset (Claude writes them by hand, see Release
 
 ### Chats
 
-A chat is a session with `kind = "chat"` and no worktree (`native/chats/`). `startChat` makes its folder
+Everything starts as a conversation: a session with `kind = "chat"` and no worktree (`native/chats/`),
+which becomes a task when it branches (see Branch on demand). `startChat` makes its folder
 `<nexDir>/chats/<project or workspace id>/<session id>/` and its notes `<nexDir>/notes/<session id>.md`,
 then starts the agent there like a task, with no environment, setup or quick commands. A chat about a
 project gets the project with `--add-dir` (and `CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1`).
@@ -150,35 +153,64 @@ in the store, which `sessionPlace` and the sidebar model read), is picked as "Pe
 project" (`PERSONAL_PLACE`), gets only the Personal memory and is listed first.
 Closing a chat archives it (`sessions.archived`): the folder and transcript stay, and `getAll()` leaves
 it out. `workspace.store.ts` keeps them as `archivedChats` (`getArchivedSessions`, reread on every
-removal); the sidebar folds them under "Archived · N" at the end of Chats (`ArchivedChatRow`, the newest
+removal); the sidebar folds them under "Archived · N" at the end of Conversations (`ArchivedChatRow`, the newest
 ten, `archivedChats` in `lib/sidebar-model.ts`), ⌘K lists them as "Archived chats" while searching, and
 a child's "from `<parent>` · closed" link reopens the parent; `reopenChat` restores and opens one, Open
 in Finder shows its folder, and Delete chat (`DeleteChatDialog`, `deleteChat` in `chats/close.ts`) removes the
-row, transcript, notes and its own folder under `chats/`. ⌘N opens the new dialog for a chat. Saved agents (`saved_agents`, `agent_schedules`) start
-chats through `saved-agents/run.ts` (see Saved agents).
+row, transcript, notes and its own folder under `chats/`. A branched conversation closes like a task
+(worktree, branch and environment go) and also loses its chat folder, notes and transcript copies
+(`removeConversationLeftovers`). ⌘T opens the new dialog on the most recent project
+(`lib/recent-project.ts`), ⌘N on "No project". Saved agents (`saved_agents`,
+`agent_schedules`) start chats through `saved-agents/run.ts` (see Saved agents) and branch the same way.
 
-- **Names** come from the first message: `lib/task-branch.ts` (`taskSlug`, `taskBranchName`, `taskTitle`)
-  uses the pure rule in `native/chats/refine-title-parse.ts` — the first sentence (a dot inside a word
-  like `tax.ts` or `39.2` doesn't end it), lowercased, accents and symbols stripped, English and
-  Spanish stopwords dropped, a mentioned file read as its name, links skipped, the first four words,
-  then the project's prefix. Right after the first message `refineSessionTitle`
+- **Branch on demand** (`chats/start-branch.ts`, `chats/branch-move.ts`): a conversation in a git project
+  (`branchable`) can't edit the main checkout (see Agent › Main checkout fence) and calls the
+  `start_branch` Nex tool (`branch`, `base?`, `reason?`) when the work needs code, a commit or a pull
+  request. `startBranch` resolves the base (asked, else the project's, else `detectBaseBranch`), fetches,
+  picks a free name (`branch-name.ts`: the project's prefix, numbered past taken branches, worktree
+  folders, task names and environment slugs), then shows the card "Start `<branch>` from `<base>`" (with
+  the reason and "Its environment starts too." as body lines) unless the mode is Auto or bypass; automatic
+  runs always get it. A Stop before or during the card drops it ("The user stopped this. Nothing
+  changed."), and so does a close. `prepareWorktree` (`git/start-work.ts`, shared with `startWork`) makes the worktree (folder and
+  environment slug named after the branch), the move is saved as `branch-move:<id>` (`pending`), and the
+  turn's end is held (`holdTurnEnd`). At its `result` `moveSession` runs `swapAgent`: it ends the old
+  process's stdin and waits for it to exit, then `applyMove` copies the Claude transcript into the
+  worktree's project folder (`copyClaudeSessions`), sets the terminals' cwd and `convertToWorktree` keeps
+  the same row, id, card and sidebar entry, then runs setup and the environment (`initBranchSetup`).
+  The next message carries "[Nex: moved to …]" (`moveAnnouncement`, stage `announce`), which starts the
+  new process in the worktree; after a clean turn Nex sends it itself with "Continue with what you were
+  about to do.", after a Stop or an error it waits for the user's next message. Messages sent during the
+  swap are held and go out after it. The conversation shows "Moved to `<branch>` from `<base>`"
+  (`parseMoveBlock`, a `moved` item, or `sessionMoves()` until the announcement is sent) and each step as
+  a working line (`branch-progress.store.ts`, `branchStepLabel`); a failed move leaves a `move-failed`
+  row and the conversation where it was. "Start a branch" (`StartBranchButton` in both headers and the
+  same item in their ⋯ menus, `useStartBranch`, `forceBranch`) moves it while Claude is idle (and retries
+  a failed move), named by Haiku from the conversation (`nameBranchFromConversation`), without a card
+  and without spending a turn. Conversations with no project or a plain-folder project never branch;
+  `reconcileMoves` finishes or drops a pending move at launch.
+
+- **Names:** the title starts as the first sentence of the first message (`taskTitle` in
+  `lib/task-branch.ts`; a dot inside a word like `tax.ts` or `39.2` doesn't end it). Branches are named
+  by Claude through `start_branch`, or by Haiku when the user forces one; the old rule slug
+  (`ruleSlug` in `native/chats/refine-title-parse.ts`: lowercased, accents and symbols stripped, English
+  and Spanish stopwords dropped, a mentioned file read as its name, links skipped, the first four words)
+  is only the fallback of a forced branch and, with the prefix (`taskBranchName`), the example in the
+  project's branch settings. Right after the first message `refineSessionTitle`
   (`native/chats/refine-title.ts`) asks Haiku once: `claude -p --model haiku --output-format json
   --tools '' --no-session-persistence --setting-sources '' --strict-mcp-config
   --disable-slash-commands --system-prompt …` with the message on stdin, the session's account
   config dir, cwd `getNexDir()`, 30 s at most. It sets the title only while it is still the one set at
-  start, and for a worktree task renames the branch with `git branch -m` (`git.ts` `renameBranch`)
-  only when it isn't on origin and its upstream isn't a branch of the same name (`isBranchPushed`;
-  a new worktree tracks `origin/<base>`, which doesn't count) and the new name is free; the
-  worktree folder, `session.name` and the environment slug never change. Any failure leaves things as
-  they are, and it always ends with `publishSession`.
-- **Files:** `chats/chat-files.ts` lists a chat's own folder (`worktreePath`; tasks get nothing)
+  start and never touches a branch: branches are named when they are made. Any failure leaves things
+  as they are, and it always ends with `publishSession`.
+- **Files:** `chats/chat-files.ts` lists a chat's own folder (`filesFolder`: `worktreePath`, or the
+  chat folder for a branched conversation, which keeps its Files tab; other tasks get nothing)
   up to 6 levels and 500 files, skipping dotfiles and `node_modules`, newest first; `writing` is a
   change in the last 2 s, and the watcher (debounced recursive `fs.watch`, at most a second late)
   fires again 2 s after the last change so "writing…" clears. `readSessionFile` resolves real paths
   and refuses anything outside the folder, reads text up to 256 KB (binary sniffed) and returns
   images as `nex-file://` URLs, each path segment encoded. Pure parts in `chats/chat-files-scan.ts`.
-- **Handoff** (`chats/handoff.ts` `chatToTask`, through the `handoff` Nex tool): after the card,
-  `startWork` makes a task in the chat's project (a loose chat names one), named from the title
+- **Handoff** (`chats/handoff.ts` `chatToTask`, through the `handoff` Nex tool, only for conversations
+  with no project): after the card, `startWork` makes a task in the project the chat names, named from the title
   (`handoffSlug`, numbered until free), with the chat's model settings, and resumes the chat's Claude
   conversation in the worktree as "Continue a Claude Code session" does; the task opens and the chat stays.
 
@@ -234,7 +266,7 @@ uses both. Agents of a workspace are ordered with Move up / Move down (`reorderS
   and either way its process stops (a reply resumes it). `sessions.run_seen` ends that: an `attention`
   run is seen when the user opens it (`seeRun` from `openTask`, `openFocus`, `selectTask`), any
   automatic run when the user sends it a message (`AGENT_SEND`). A seen run leaves Needs you and the
-  menu bar, a seen quiet run becomes a normal chat in Chats and the strip, and seen runs are never
+  menu bar, a seen quiet run becomes a normal conversation in Conversations and the strip, and seen runs are never
   judged again (`quiet-runs.ts`). Every automatic run's first turn fires an "Automatic run" toast.
 
 ### Window
@@ -302,10 +334,11 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   (`Sidebar`, `SidebarRail`, `SidebarSections`, `TaskRow`, `AgentRow`, `SectionLabel` and its round
   `SidebarAction`, `DeleteAgentDialog`, `ProjectsPopover`, `ProjectRow`, `WorkspaceHeader`,
   `SidebarLink`, `NewWorkspaceRow` — the inline name field with its color and badge popover — and
-  `AddProjectRow`; the links are New ⌘T (the dialog picks task, chat or agent; ⌘N opens it on Chat), Overview and Tasks; below them
+  `AddProjectRow`; the links are New ⌘T (a new conversation; ⌘N opens it on "No project"), Overview and Tasks; below them
   `sidebarSections` (`lib/sidebar-model.ts`, from `sidebarEntries`) builds "Needs you" (only while
   something waits: a waiting agent, a pending permission or an unseen automatic run marked `attention`;
-  those rows leave their own section), then Agents, Chats and Tasks, each with a `+` and shown only when it has something (⌘K has New agent); an agent row
+  those rows leave their own section), then Agents and Conversations (chats and tasks in one list, so a
+  row stays put when it branches; a branched row ends with a branch icon), each with a `+` and shown only when it has something (⌘K has New agent); an agent row
   (`SavedAgentTile`) starts a chat with it (⋯: New chat, Edit agent, Move up, Move down, Delete) and
   its automatic runs that found nothing fold under it into one "N checks · nothing new" row
   (`SidebarDisclosure`, shared with Archived), whose runs open in focus, from ⌘K too, since the strip
@@ -320,7 +353,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   with its tasks, its environments pause, and Settings shows it again — `shownSessions` /
   `stripSessions` in `lib/sidebar-model.ts`, and `stripSessions` also leaves quiet automatic runs out;
   `environments` is a footer slot, the lists scroll, and the rail shows the same sections as icons
-  (chat, branch or the agent's tile, with a green, orange or red badge) and keeps the footer's
+  (a chat icon, a branch icon once it branched, or the agent's tile, with a green, orange or red badge) and keeps the footer's
   Environments, Projects and Add workspace as icon buttons; a popover opened inside another registers with it through
   `AnchoredPopover`, so using it doesn't close the outer one; `layout/sidebar-frame.tsx` animates the
   width, swaps rail and sidebar and toggles on ⌘S), `task/`
@@ -335,9 +368,13 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   `CodeBlock`); `AppTaskCard` serves tasks and chats: a chat's header meta is "`<project or
   workspace>` · Chat · $cost" (plus a clock, and "late", for automatic runs), its tabs are Agent, Notes
   and Shell (a stored Changes view falls back to Agent), it has no environment button, quick commands,
-  branch copy or "Open in IDE", and its ⋯ menu adds "Save as agent" (`useAgentDialogStore.fromChat`);
+  branch copy or "Open in IDE", and its ⋯ menu adds "Save as agent" (`useAgentDialogStore.fromChat`,
+  branched conversations too); in a git project the header and ⋯ have a quiet "Start a branch",
+  disabled while Claude works or a move runs; the card keys on `kind`, which flips live when it
+  branches, and gains Changes, the environment button, branch meta and quick commands;
   closing a chat (`task/close-task-dialog.tsx`, `kind: "chat"`) says it is archived with its files
-  kept and counts no uncommitted files; `AppTaskNotes` rereads the notes when a Nex tool writes them
+  kept and counts no uncommitted files, and closing a branched conversation adds a "Conversation ·
+  Deleted" row; `AppTaskNotes` rereads the notes when a Nex tool writes them
   (`notes-changed`, `lib/session-notes.ts`), and the old view's pending autosave is dropped so it
   can't overwrite Claude's text),
   `composer/` (`Composer` holds its own menu state; `ComposerPill`, `ContextRing`, `PermissionChip` +
@@ -380,14 +417,15 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   (`ConnectorsPopover`: Sign in or Reconnect per server, Manage connectors); the right side is spend
   and age (`stripSummary`); labels are pure in `session/strip-labels.ts`), `task-view/`
   (`AppExpandedTask`, the focus view `routes/home.tsx` shows while `focusedTaskId` is set:
-  `TaskViewHeader` (Back to tasks, title you can rename, status, the meta line — `TaskMeta` "project /
-  branch ← base", or `ChatMeta` "workspace or project · Chat" with the saved agent's tile and name and
+  `TaskViewHeader` (Back to tasks, title you can rename, status, "Start a branch" for a conversation
+  that can branch, the meta line — `TaskMeta` "project / branch ← base" (with the agent's tile, the
+  clock and the parent link a branched conversation keeps), or `ChatMeta` "workspace or project · Chat" with the saved agent's tile and name and
   a "from <parent>" link that opens the parent in focus, or reopens it when it was closed — the panel toggle and ⋯
   with Rename, Minimize, Open in Finder / <editor> / <terminal>, Copy branch name, Save as agent for
-  chats and Close; the session chips (`AppSessionStrip inline`) sit on the header's right, before the quick commands; below 1080px of
+  conversations and Close; the session chips (`AppSessionStrip inline`) sit on the header's right, before the quick commands; below 1080px of
   width they drop to a second header row (container query), so there is no strip row), the environment banner for tasks, `TaskChat` (the same
   `AppTaskAgent` as the card, centered) and `TaskDock`; the dock's tabs come only from
-  `dockTabsFor(kind)` and `dockFor` / `dockTab` (`lib/dock.ts`) map a tab a kind lacks (changes ↔
+  `dockTabsFor(kind, hasFiles)` (a branched conversation with files gets Changes and Files) and `dockFor` / `dockTab` (`lib/dock.ts`) map a tab a kind lacks (changes ↔
   files); open, tab and expanded live in `workspace.store` `dock[id]`; the panel's left edge resizes it (`ResizeHandle edge="left"`, 600px up to the view minus 360px
   of chat, double-click back to 600; one `dockWidth` preference for every task); Expand makes the panel fill the
   view and the chat comes back with Show chat; the browser stays mounted once opened and is hidden
@@ -399,7 +437,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   task or agent dialog is open) toggles focus for the active task, Esc (a `useHotkey` targeted at the
   view's root `<section>`, which takes focus when the view opens) goes back when Claude is idle, you
   aren't typing, no dialog or menu is open and no other handler took the key (it checks
-  `defaultPrevented` a tick later, which is how the image viewer keeps its Esc), and ⌃1–4 switch the
+  `defaultPrevented` a tick later, which is how the image viewer keeps its Esc), and ⌃1–5 switch the
   dock tabs; quick commands stay
   on the strip card), `files/` (`AppSessionFiles` in a chat's Files tab: `FilesView` with the count
   and Open in Finder, `FileList` (`FileIcon` by kind, size and age or "writing…") and `FilePreview` —
@@ -410,34 +448,30 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   (the sidebar's Overview and Tasks links switch `homeView` in `workspace.store.ts`; opening a task goes to Tasks; `AgentStrip`, the Tasks view — freely scrolling task cards with the previous one peeking, `StripSummary` in a glass pill and a
   scroll map; the pill's `TaskGroupingToggle` (the `taskGrouping` preference, shown with two or more workspaces) turns it into one full-height row per workspace (`groupByWorkspace`), snapping vertically with its own vertical scroll map, and dragging a card by its header (`data-drag-handle`, `hooks/use-strip-drag.ts`) reorders tasks (`reorderTasks`), over the same full-window scene (`HomeBackdrop`) — `HomeHero`, the Overview in `routes/home.tsx`: the greeting, `HomePrompt`
   (the same message field and pills as the new dialog over `hooks/use-task-fields.tsx`; it opens on
-  "No project", placeholder "Ask anything", and starts a chat unless a project with Worktree on is
-  picked; `AppHomePrompt` wires it through `hooks/use-new-task-launcher.ts`, which `AppNewTask` uses
+  the most recent project (`lib/recent-project.ts`), placeholder "Ask anything", and always starts a
+  conversation; `AppHomePrompt` wires it through `hooks/use-new-task-launcher.ts`, which `AppNewTask` uses
   too; Home's status items, stats and the workspace rows of Tasks come from `sidebarEntries`, so loose
-  chats count and group with their workspace) and `HomeStats` (`HomeStat` tiles: tasks by state, which opens Tasks, chats by state when there are any, saved agents with their next run, spend today, the usage limit and environments; `lib/home-stats.ts`, counts in `lib/task-status.ts`) over `DitherScene`; the route renders one `HomeBackdrop` for Overview and Tasks (so switching never redraws it, `HomeHero backdrop={false}`), which `fullWindow` portals into the app shell's backdrop layer
+  chats count and group with their workspace) and `HomeStats` (`HomeStat` tiles: conversations by state, which opens Tasks, those on a branch when there are any (`conversationCounts`), saved agents with their next run, spend today, the usage limit and environments; `lib/home-stats.ts`, counts in `lib/task-status.ts`) over `DitherScene`; the route renders one `HomeBackdrop` for Overview and Tasks (so switching never redraws it, `HomeHero backdrop={false}`), which `fullWindow` portals into the app shell's backdrop layer
   (`layout/app-backdrop.tsx`) with `ChromeGlass` (`layout/chrome-glass.tsx`), one blurred `bg-page-glass` layer clipped to the
   titlebar and sidebar so the blur runs on without a seam (titlebar and sidebar themselves have no background); `TasksEmpty` (Tasks with nothing running) and
   `AddAgentSlot`, the dashed card next to the only task), `new-task/`
-  (`NewTaskDialog` over a `scrim`: a Task · Chat · Agent `SegmentedControl` (`fields.setKind`: Task
-  turns the worktree on or picks a project, Chat turns it off, Agent closes it and opens the agent
-  dialog with the message as instructions), the branch preview
-  "`<branch>` from `<base>`" on the right while a worktree task is picked, one message field
-  (`DetailsEditor` `variant="message"`: the title-sized placeholder "What should Claude do?" while
-  empty, body size once you type; `@` opens the composer's `FilePicker` over the project's files and
-  inserts a `FilePill`, sent as `@path`; pasted links become `LinkPill`s, pasted or dropped files go
-  to the `AttachmentTray`), then the `FieldPill`s — project (`ProjectPicker`: "No project" first, one
-  per workspace when there are several, then projects by workspace; the pill shows "No project ·
-  badge"), the Worktree toggle (the home prompt only; the dialog's kind control replaces it), base branch
-  (worktree tasks only), Environment, agent (`AgentPicker`: the workspace's saved agents above the
-  Claude accounts; picking one fills model, effort, mode, account and default project from it), model
-  and mode — and "Start task" or "Start chat ⌘↵" (`StartButton`); while a task starts, the branch preview gives way to the step `startWork` reports (`WORK_START_PROGRESS`: fetch, worktree, submodules, files; labels in `lib/start-work-step.ts`). ⌘T opens it for a task, ⌘N (or
-  `useNewTaskStore.show(undefined, { mode: "chat" })`) for a chat with "No project", and
-  `{ savedAgentId }` preselects an agent; a chat only needs a workspace, a task a project.
-  `hooks/use-task-fields.tsx` holds the fields (`NewTaskDraft` = message, project or null, workspace,
-  worktree, base, branch, agent, savedAgent, model, effort, mode, environment, attachments, resume)
-  and `hooks/use-new-task-launcher.ts` starts it: a task with `startTask` (name = the unique rule
-  slug, unique against the project's task names, their branches after a rename and its git branches
-  — `takenSlugs` —, title = the first sentence), a chat with `startChat`, a saved agent with
-  `runSavedAgent` (then `configureAgent` when the model, effort or mode were changed in the dialog).
+  (`NewTaskDialog` over a `scrim`: one message field (`DetailsEditor` `variant="message"`: the
+  title-sized placeholder "What should Claude do?" while empty, body size once you type; `@` opens the
+  composer's `FilePicker` over the project's files and inserts a `FilePill`, sent as `@path`; pasted
+  links become `LinkPill`s, pasted or dropped files go to the `AttachmentTray`), then the `FieldPill`s —
+  project (`ProjectPicker`: "No project" first, one per workspace when there are several, then projects
+  by workspace; the pill shows "No project · badge"), agent (`AgentPicker`: the workspace's saved agents
+  above the Claude accounts; picking one fills model, effort, mode, account and default project from
+  it), model, mode and, when the project has past Claude sessions, "New conversation" or the one to
+  continue — and "Start ⌘↵" (`StartButton`). No kind control, worktree toggle or branch preview:
+  Claude names the branch when it needs one (see Chats › Branch on demand), and creating a saved agent
+  lives in the sidebar's `+` and ⌘K. ⌘T opens it on the most recent project, ⌘N (or
+  `useNewTaskStore.show(undefined, { place: "none" })`) on "No project", and `{ savedAgentId }`
+  preselects an agent. `hooks/use-task-fields.tsx` holds the fields (`NewTaskDraft` = message, project
+  or null, workspace, agent, savedAgent, model, effort, mode, attachments, resume) and
+  `hooks/use-new-task-launcher.ts` starts it: a conversation with `startChat` (title = the first
+  sentence), a saved agent with `runSavedAgent` (then `configureAgent` when the model, effort or mode
+  were changed in the dialog).
   After the start the renderer calls `refineSessionTitle`), `usage/` (`UsagePanel` opens from the titlebar's `UsagePill`:
   `AccountSwitch`, `SessionLimit` with the projected end of the window, `SpendTrend` sparkline and
   the tasks and chats that spent it, by title, a loose chat under its workspace's name; tones and the sparkline math live in `lib/usage.ts`; the summary is shared through `usage-summary.store.ts`, and each task header shows its spend with `useTaskCost`, past conversations of the task included), `command/` (`CommandPalette` — ⌘K over a
@@ -467,7 +501,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   the project's own memory is a switch, applied on Continue), `FirstTaskStep` — over `OnboardingChrome` and the `OnboardingStep`
   layout (⌘↵ runs the primary action); `AddAccountDialog` covers every sign-in stage; `CheckList`
   and `OnboardingPanel` are shared; environment progress and sign-in come in from props), `projects/`
-  (`AddProjectDialog`: `RepoDropZone` + `FoundRepos` (repos from `native/git/discover.ts`) + `AppCloneRepo` / `CloneRepoPanel` (GitHub through `gh`, or a git URL), then `PickedRepo` and one `SetupSection` per
+  (`AddProjectDialog`: `RepoDropZone` (any folder: `repoAt` only refuses what isn't a directory) + `FoundRepos` (git repos from `native/git/discover.ts`) + `AppCloneRepo` / `CloneRepoPanel` (GitHub through `gh`, or a git URL), then `PickedRepo` and one `SetupSection` per
   line — `BranchEditor`, `WorktreeSetupEditor`, `EnvironmentEditor` (`projects/environment-editor.tsx`:
   one sentence and a test status line with "Test it", issues folded into one line, services as
   `ServiceChip`s grouped "You open" / "Runs in the background" / "Data" (`serviceRole`; the Data
@@ -477,7 +511,13 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   last, only while memory is ready, "Tasks and chats here share <project> memory" (`ProjectConfig.memory`,
   `ProjectMemoryEditor`; a new project shows it with a New tag and turns it on after `createProject`); the dialog never grows past the window: header
   and actions stay put and the body scrolls (`quiet-scroll`), for adding, editing and onboarding; each
-  line's sentence comes from `lib/project-summary.ts`; the base branch, pull and worktree setup are saved on the
+  line's sentence comes from `lib/project-summary.ts`; a folder that isn't a git repo (`ProjectConfig.git`,
+  from `inspectRepo`) shows one static "Not a git repo" line instead of branch, worktree setup, environment and
+  quick commands (conversations there never branch, so none of them would run), saves no branch settings and
+  gets no detected environment (`PROJECT_CREATE` only detects one for git repos); onboarding's `ProjectStep` drops
+  the branch prefix and quick commands the same way, and the remove dialog drops the branches row. `@` file
+  pickers (`listWorktreeFiles`) walk a folder that isn't git instead (`git/folder-entries.ts`: no dotfiles or
+  `node_modules`, 6 levels, 5000 files); the base branch, pull and worktree setup are saved on the
   project and `native/git/start-work.ts` applies them: start from `origin/<base>`, copy files, run install and
   script in a "Setup" shell), `environment/` (`EnvTaskButton` = the tab bar
   `EnvButton` (running, starting, paused, down, waiting) + `EnvMenu` (a service whose port another app
@@ -501,7 +541,7 @@ only exception is inline `style` for dynamic colors passed as props (e.g. worksp
 
 - The palette lives in `:root` (light) and `.dark` (the wireframe palette — the default). **A theme
   only overrides these variables**, and `@theme inline` turns them into utilities:
-  surfaces `page` · `canvas` · `surface` · `surface-raised` · `elevated` · `inset`; fills `field` ·
+  surfaces `page` · `canvas` · `surface` · `surface-raised` · `elevated` · `inset` · `bubble` (your messages); fills `field` ·
   `hover` · `hover-2` · `glass` · `page-glass` · `surface-glass` · `card-glass` (task cards over the scene); ink `ink` … `ink-6`, `inverse`; lines `line-soft` · `line` ·
   `line-chip` · `line-strong` · `line-focus` · `ring-idle`; brand `accent` (logo green #33843F) ·
   `accent-hover` · `accent-ink` · `accent-tint` · `on-accent`; semantic `green` · `orange` · `red`
@@ -609,8 +649,8 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
 - **Ultracode** is Claude Code's session mode, not an effort: the composer's Ultracode step runs `--effort max`
   with `--settings {"ultracode":true}`, and switching it on or off mid-task sends `apply_flag_settings`.
 - **Continuing a Claude Code session:** `agents/claude-sessions.ts` lists the CLI conversations of a project's
-  folder (not ones a task already owns); picking one in the "New chat" pill copies its transcript into the
-  task's worktree folder and the agent starts with `--resume`.
+  folder (not ones a task already owns); picking one in the "New conversation" pill copies its transcript
+  into the session's folder and the agent starts with `--resume`.
 - **No AI credit in git or GitHub:** every agent starts with `agentFlagSettings` (`agents/attribution.ts`) in
   `--settings` (empty `attribution`, `includeCoAuthoredBy: false` and a `PreToolUse` hook that blocks a Bash
   command crediting Claude) and `NO_ATTRIBUTION_RULE` first in `--append-system-prompt`; `apply_flag_settings`
@@ -622,7 +662,19 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   `--plugin-dir`. Its `signature` restarts the agent between turns when it changes, so sources must be
   deterministic and notes hold only facts fixed at creation (`agents/nex-note.ts`); a source registered
   later calls `refreshAllAgentSpawns()`. `mcp__<server>__*` allow rules are also answered in `handleControl`, and so are `Bash(<program> *)` rules for one plain command of that program (quoted text and a quoted heredoc allowed; no chaining, redirects or substitution), so a hook's ask for `kioku` (such as `namespace add`) never reaches the user.
-- **Turn and stop events:** `onAgentTurnEnd` fires on each `result` line with its answer; `onAgentStopped`
+- **Main checkout fence** (`agents/checkout-guard.ts`): a branchable conversation runs in its chat folder
+  with the project as `--add-dir` and, from the `chat` spawn source, `permissions.deny` for `Edit`,
+  `Write` and `NotebookEdit` under the project (`mainCheckoutFence`; a path rules can't spell gets a
+  `PreToolUse` hook instead), the project's `.mcp.json` servers the user approved and its local servers
+  (`projectServersFor`) and a note to call `start_branch`; Bash can't be fenced, so the note covers it.
+  Before the branch the project's `.claude/settings.json` permissions and hooks, agents and commands
+  don't load (they only load from the cwd). After it, the worktree session gets no fence and keeps its
+  old chat folder as `--add-dir`. A conversation in a plain-folder project gets the same `--add-dir` and
+  project servers but no fence: there is no branch to move to, so its note tells Claude to work in the
+  folder directly.
+- **Turn and stop events:** `onAgentTurnEnd` fires on each `result` line with its answer, except a clean
+  `result` held by `holdTurnEnd` for a branch move, which isn't forwarded, leaves the state alone and
+  fires nothing (`heldTurnIsClean` in `agents/turn-hold.ts`); `onAgentStopped`
   on an interrupt (`interrupt` for "Send now", `stop` for Stop and Esc, passed by `agentInterrupt`) or
   a close (`closeAgent`, `closed`), never on a restart.
 - **Nex tools** (`native/nex-mcp/`): a hand-written MCP server over HTTP on `127.0.0.1` (random port,
@@ -634,11 +686,12 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   server to `--mcp-config`, `mcp__nex__*` to the allow rules and a short note. Tools register by group
   with `registerNexTools` (`registry.ts`), one file per group in `tools/` plus the `agents` group in
   `saved-agents/tools.ts`: `show`, `open_file`, `task_info`, `set_title`, `notes_read` /
-  `notes_write` / `notes_append` / `notes_edit`, `notify`, the shell tools (see below), `handoff`
-  (chats only), `env_status` / `env_control` / `env_logs`, `commands` / `run_command` /
-  `stop_command` and `changes` / `changes_diff` (tasks only), and the agent tools (see Saved agents). Tool lists are fixed per session kind when Claude connects. A tool that
+  `notes_write` / `notes_append` / `notes_edit`, `notify`, the shell tools (see below), `start_branch`
+  (`tools/branch.ts`, conversations that can branch), `handoff` (conversations with no project), `env_status` / `env_control` / `env_logs`, `commands` / `run_command` /
+  `stop_command` and `changes` / `changes_diff` (tasks only), and the agent tools (see Saved agents). Tool lists are fixed when Claude connects (each tool's `available`), and a branch move restarts the process. A tool that
   touches another session, creates one or changes the user's project asks first with
-  `requestPermission` (a Nex permission card worded by `nexPermissionPrompt`), since the allow rule
+  `requestPermission` (a Nex permission card worded by `nexPermissionPrompt`: `subject` for code,
+  `body` lines for prose), since the allow rule
   skips Claude's own prompt. Tools reach the renderer as `NEX_COMMAND`s (`nex-mcp/broadcast.ts`);
   `components/nex/app-nex-commands.tsx` shows the panel or file when you look at that conversation
   and otherwise only prepares it there (`nex-reaction.ts`), opens a handed off task, turns `notify`
@@ -660,7 +713,8 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   (`browser-open` command) and waits 1.5 s for it. The task's own `.nex` and `.localhost` addresses
   (`isTaskHost`) open freely; any other host asks once per conversation with a permission card.
 - **`open_file`**: paths are relative to the session's folder; a task only shows files with changes
-  (diff, in Changes), a chat any file of its folder (Files); the line is shown but not scrolled to.
+  (diff, in Changes), a chat any file of its folder (Files), and a branched conversation also a file of
+  its old chat folder given by absolute path (Files); the line is shown but not scrolled to.
   **`run_command`** spawns the quick command's terminal in main so it runs even off screen, and
   returns its first output.
 - **Shell tools** (`tools/shells.ts`, tasks and chats, shell terminals only, never the agent's):
@@ -771,6 +825,15 @@ permissions, toasts, Needs you, the tray) but cost close to nothing until they a
   state themselves) sits after the list and is never virtualized. Every row a text selection spans
   stays mounted (`useSelectedRows`), so copy gets all of it. Shorter histories use
   `content-visibility: auto`. Chromium's scroll anchoring holds the view; the virtualizer never adjusts it.
+- **Folded turns** (`lib/turn-fold.ts`): the list's rows come from `historyRows`, not straight from
+  items. Every finished turn folds its steps (tool rows, reads, agents, thoughts, a finished plan and
+  every text but the last) into one `FoldBlock` row, "Worked for 40s · 5 steps · 1 failed" (`foldLabel`),
+  placed where the first folded step was and keyed `fold:<turn>` (a slash command starts its own
+  fold); it opens with `Expand` (state in `useRowState`, and opening it releases the bottom pin). Nex tools, questions and plans, pull requests, agents still running, an unfinished
+  plan, system rows, slash commands and the answer stay out. The live turn (working, interrupting or a
+  card waiting) never folds, a turn that ends while you read further up stays open, inserts anchored on
+  a folded step go after the summary, and ⌘F opens a fold whose steps match (`foldMatches`). The
+  subagent sheet passes `foldTurns={false}`; the gallery has a "Fold finished turns" switch.
 - **Scene:** `DitherScene` `paused` keeps its last frame and stops drawing while the focus view's
   chrome is solid or the window is hidden (`HomeBackdrop`).
 - **Terminals** (`pty/manager.ts`, `pty/scrollback.ts`, `terminal/pty-link.ts`): main sends `PTY_DATA`
@@ -882,7 +945,7 @@ filled from the image and traefik all behave as in compose.
 - **Claude's docker** points at Colima: the agent starts with `DOCKER_HOST` set (and `DOCKER_CONTEXT` dropped) while its task has an environment, so the note's commands are plain `docker compose -p …`.
 - **Claude knows its environment:** `agentEnvironmentNote` lists each service with its task address and
   container and how to `exec` and read logs with the compose command; the `environment` spawn source puts it
-  in `--append-system-prompt` on the next agent start. Chats never start an environment.
+  in `--append-system-prompt` on the next agent start. Unbranched conversations never start an environment.
 - **Uninstall** runs `down` on every Nex project, deletes the `nex` Colima profile (Colima and Docker stay
   installed) and removes `/etc/resolver/nex` plus what Apple container's setup left (`containerization.*`
   resolvers, the `pf` anchor and its LaunchDaemon) in one admin prompt. Repair writes the resolver and
@@ -908,10 +971,11 @@ filled from the image and traefik all behave as in compose.
   framework ports, `--host 0.0.0.0` for vite-like servers, database URLs in `.env.example`, Procfile,
   seeds). Anything Nex can't use becomes a warning in the editor; the editor drops a
   warning about a service that already has a validation error, so a problem never shows twice.
-- **When:** on task creation if `envStartOnCreate`, otherwise the next time the task is opened or its
-  first message; never blocking either. The new task dialog's Environment switch (`FieldToggle`, only for projects
-  with an environment) creates a task with `sessions.env_off`: nothing starts it by itself and Claude gets no
-  note; the tab bar globe (`EnvButton` `off`) or the empty state's "Start it" starts it, clears the flag and restarts
+- **When:** when a conversation branches (or a handoff makes a task) if `envStartOnCreate`, otherwise the
+  next time the task is opened or its first message; never blocking either. A task with `sessions.env_off`
+  (older tasks made with the dialog's former Environment switch; a chat starts with it and a branch
+  move clears it) has nothing
+  start it by itself and Claude gets no note; the tab bar globe (`EnvButton` `off`) or the empty state's "Start it" starts it, clears the flag and restarts
   the agent between turns so it gets the note. The renderer reports the viewed task (`viewTaskEnvironment`).
 - **Queue and budget:** at most `envRunAtMost` environments starting or running, and new ones must fit
   `envMemory` counting `docker stats` of running Nex containers plus the limits of environments still
@@ -990,7 +1054,10 @@ patch is parsed into files by `lib/worktree-changes.ts`:
 
 - **What it shows:** what isn't pushed yet — from `merge-base(origin/<branch>, HEAD)` (or the
   upstream) when the branch is on origin, else from `merge-base(baseBranch, HEAD)`, through the
-  working tree, so unpushed commits count, plus staged, unstaged and untracked files. Built in `native/git/git.ts` (`getWorktreeDiff`). A path staged as deleted and then
+  working tree, so unpushed commits count, plus staged, unstaged and untracked files. Built in `native/git/git.ts` (`getWorktreeDiff`). An initialized
+  submodule with changes is diffed in its own repo under its path (`diffRepos`, from where it left
+  origin, `submoduleBase`) instead of as one gitlink line, and reading or discarding a file goes to the
+  repo that owns it (`owningRepo`; pure parts in `git/submodule-paths.ts`). A path staged as deleted and then
   recreated would otherwise appear twice, so untracked files already present in the tracked diff
   are filtered out — the renderer keys files by path and needs them unique.
 - **Refresh:** `native/git/watcher.ts` watches the worktree (recursive, skipping `node_modules` and

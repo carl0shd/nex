@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   insertsAfterItems,
   insertsByTurn,
+  pendingMove,
   type ConversationInsert,
 } from "@/lib/conversation-inserts";
 
@@ -119,5 +120,27 @@ describe("insertsAfterItems", () => {
 
   it("places nothing without items", () => {
     expect(insertsAfterItems([insert("a", "2026-01-01T10:00:00Z")], []).size).toBe(0);
+  });
+});
+
+describe("pendingMove", () => {
+  const moved = { branch: "feat/fix-tax", base: "main" };
+
+  it("shows a move until the conversation has its announcement", () => {
+    expect(pendingMove([{ kind: "user", id: "u1", text: "Fix the tax" }], moved)).toEqual(moved);
+    expect(pendingMove([], moved)).toEqual(moved);
+  });
+
+  it("is gone once the transcript has the moved row for that branch", () => {
+    expect(
+      pendingMove([{ kind: "moved", id: "u2-moved", branch: "feat/fix-tax", base: "main" }], moved),
+    ).toBeNull();
+  });
+
+  it("ignores an older move to another branch", () => {
+    expect(
+      pendingMove([{ kind: "moved", id: "u2-moved", branch: "feat/old", base: "main" }], moved),
+    ).toEqual(moved);
+    expect(pendingMove([], null)).toBeNull();
   });
 });

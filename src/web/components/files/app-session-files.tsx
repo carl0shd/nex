@@ -6,6 +6,7 @@ import { FilesView, type FilesLayout } from "@/components/files/files-view";
 import { useNow } from "@/hooks/use-now";
 import { useSessionFilePreview } from "@/hooks/use-session-files";
 import { notifyCompact } from "@/lib/notify";
+import { filesFolder } from "@/lib/session-place";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
 const open = (path: string) =>
@@ -22,9 +23,10 @@ export function AppSessionFiles({
   files: readonly SessionFile[] | null;
   layout: FilesLayout;
 }) {
-  const folder = useWorkspaceStore(
-    (s) => s.sessions.find((item) => item.id === sessionId)?.worktreePath ?? "",
-  );
+  const folder = useWorkspaceStore((s) => {
+    const session = s.sessions.find((item) => item.id === sessionId);
+    return session ? filesFolder(session) : "";
+  });
   const request = useWorkspaceStore((s) =>
     s.fileRequest?.sessionId === sessionId && !s.fileRequest.diff ? s.fileRequest : null,
   );

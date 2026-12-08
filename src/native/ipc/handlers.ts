@@ -123,7 +123,6 @@ import {
   signInAccount,
   reauthAccount,
 } from "@native/agents/sign-in";
-import { startWork } from "@native/git/start-work";
 import { savedAgentModels } from "@native/agents/agent-models";
 import {
   agentCommand,
@@ -179,7 +178,9 @@ import type {
   UpdateSavedAgentInput,
 } from "@native/db/types";
 import { startChat } from "@native/chats/start-chat";
-import { archiveChat, deleteChat } from "@native/chats/close";
+import { archiveChat, deleteChat, removeConversationLeftovers } from "@native/chats/close";
+import { dropPendingMove, onSessionMoved, sessionMoves } from "@native/chats/branch-move";
+import { forceBranch } from "@native/chats/start-branch";
 import { publishSession } from "@native/chats/session-events";
 import { refineSessionTitle } from "@native/chats/refine-title";
 import { listSessionFiles, readSessionFile, watchSessionFiles } from "@native/chats/chat-files";
@@ -283,7 +284,33 @@ function deleteAgentSessionFile(terminal: Terminal): void {
  * Counted because several views can watch the same worktree at once.
  */
 const worktreeWatchers = new Map<string, { stop: () => void; count: number }>();
-const transcriptWatchers = new Map<string, { stop: () => void; count: number }>();
+interface TranscriptWatcher {
+  stop: () => void;
+  count: number;
+  sender: Electron.WebContents;
+  terminalId: string;
+}
+
+const transcriptWatchers = new Map<string, TranscriptWatcher>();
+
+function watchTranscriptFor(sender: Electron.WebContents, terminalId: string): () => void {
+  return watchTranscript(terminalId, () => {
+    if (sender.isDestroyed()) return;
+    sender.send(IPC.TRANSCRIPT_CHANGED, { terminalId });
+  });
+}
+
+function rearmTranscriptWatchers(sessionId: string): void {
+  const terminalIds = new Set(terminalRepo.getBySession(sessionId).map((terminal) => terminal.id));
+  for (const entry of transcriptWatchers.values()) {
+    if (!terminalIds.has(entry.terminalId)) continue;
+    entry.stop();
+    entry.stop = watchTranscriptFor(entry.sender, entry.terminalId);
+    if (!entry.sender.isDestroyed()) {
+      entry.sender.send(IPC.TRANSCRIPT_CHANGED, { terminalId: entry.terminalId });
+    }
+  }
+}
 
 function stopTranscriptWatchersFor(senderId: number): void {
   const prefix = `${senderId}:`;
@@ -351,12 +378,13 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(IPC.PROJECT_GET_BY_WORKSPACE, (_, workspaceId) =>
     projectRepo.getByWorkspace(workspaceId),
   );
-  ipcMain.handle(IPC.PROJECT_CREATE, async (_, input: CreateProjectInput) =>
-    projectRepo.create({
+  ipcMain.handle(IPC.PROJECT_CREATE, async (_, input: CreateProjectInput) => {
+    const detect = !input.environment && (await isGitRepo(input.path));
+    return projectRepo.create({
       ...input,
-      environment: input.environment ?? (await detectEnvironment(input.path)),
-    }),
-  );
+      environment: detect ? await detectEnvironment(input.path) : input.environment,
+    });
+  });
   ipcMain.handle(IPC.PROJECT_UPDATE, (_, id, input) => projectRepo.update(id, input));
   ipcMain.handle(IPC.PROJECT_DELETE, (_, id) => {
     const project = projectRepo.getById(id);
@@ -393,7 +421,9 @@ export function registerIPCHandlers(): void {
     if (session?.kind === "chat") return archiveChat(id);
     const removingEnvironment = deleteTaskEnvironment(id);
     closeAgent(id);
-    for (const term of terminalRepo.getBySession(id)) {
+    await dropPendingMove(id);
+    const terminals = terminalRepo.getBySession(id);
+    for (const term of terminals) {
       if (!keepBranch) deleteAgentSessionFile(term);
       killTerminal(term.id);
       unmarkTerminalFresh(term.id);
@@ -404,6 +434,10 @@ export function registerIPCHandlers(): void {
         await removeWorktree(project.path, session.worktreePath).catch(() => {});
         if (!keepBranch) await deleteBranch(project.path, session.branch).catch(() => {});
       }
+    }
+    if (session) {
+      const terminalIds = terminals.map((term) => term.id);
+      await removeConversationLeftovers(session, terminalIds, keepBranch).catch(() => {});
     }
     sessionRepo.remove(id);
     void removingEnvironment.catch(() => {});
@@ -521,7 +555,6 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(IPC.ACCOUNT_REAUTH, (_, accountId: string) => reauthAccount(accountId));
   ipcMain.handle(IPC.ACCOUNT_SIGN_IN_FINISH, (_, input) => finishSignIn(input));
   ipcMain.handle(IPC.ACCOUNT_SIGN_IN_DISCARD, (_, configDir: string) => discardSignIn(configDir));
-  ipcMain.handle(IPC.WORK_START, (_, input) => startWork(input));
   ipcMain.handle(IPC.GIT_DETECT, () => detectGit());
   ipcMain.handle(IPC.GIT_CLONE, (event, url: string, parentDir: string) =>
     cloneRepository(url, parentDir, (progress) => {
@@ -651,11 +684,12 @@ export function registerIPCHandlers(): void {
       existing.count += 1;
       return;
     }
-    const stop = watchTranscript(terminalId, () => {
-      if (event.sender.isDestroyed()) return;
-      event.sender.send(IPC.TRANSCRIPT_CHANGED, { terminalId });
+    transcriptWatchers.set(key, {
+      stop: watchTranscriptFor(event.sender, terminalId),
+      count: 1,
+      sender: event.sender,
+      terminalId,
     });
-    transcriptWatchers.set(key, { stop, count: 1 });
     event.sender.once("destroyed", () => stopTranscriptWatchersFor(event.sender.id));
   });
   ipcMain.handle(IPC.TRANSCRIPT_WATCH_STOP, (event, terminalId: string) => {
@@ -884,11 +918,12 @@ function registerChatIPC(): void {
     publishSession(id);
     return session;
   });
-  ipcMain.handle(
-    IPC.SESSION_REFINE_TITLE,
-    (_, sessionId: string, message: string, options: { branch: boolean }) =>
-      refineSessionTitle(sessionId, message, options),
+  ipcMain.handle(IPC.SESSION_REFINE_TITLE, (_, sessionId: string, message: string) =>
+    refineSessionTitle(sessionId, message),
   );
+  ipcMain.handle(IPC.SESSION_START_BRANCH, (_, sessionId: string) => forceBranch(sessionId));
+  ipcMain.handle(IPC.SESSION_MOVES, () => sessionMoves());
+  onSessionMoved((sessionId) => rearmTranscriptWatchers(sessionId));
   ipcMain.handle(IPC.SESSION_FILES, (_, sessionId: string) => listSessionFiles(sessionId));
   ipcMain.handle(IPC.SESSION_FILE_READ, (_, sessionId: string, path: string) =>
     readSessionFile(sessionId, path),

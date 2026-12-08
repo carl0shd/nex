@@ -1,4 +1,12 @@
-import { Archive, Database, FolderOpen, GitBranch, Globe, Trash2 } from "lucide-react";
+import {
+  Archive,
+  Database,
+  FolderOpen,
+  GitBranch,
+  Globe,
+  MessageSquare,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ModalCard, ModalConsequence, StatusIcon } from "@/components/primitives/modal-card";
 
@@ -9,6 +17,7 @@ export type CloseTaskSummary =
       branch: string;
       uncommitted: number;
       environment?: { size?: string; address?: string };
+      conversation?: boolean;
     }
   | { kind: "chat"; title: string };
 
@@ -77,7 +86,7 @@ export function CloseTaskDialog({
           <span className="ml-auto" />
           <Button onClick={onCancel}>Cancel</Button>
           <Button variant="danger" onClick={onClose}>
-            Close task
+            {task.conversation ? "Close conversation" : "Close task"}
           </Button>
         </>
       }
@@ -94,6 +103,14 @@ export function CloseTaskDialog({
           outcome={task.uncommitted > 0 ? "Will be lost" : "Removed"}
           warn={task.uncommitted > 0}
         />
+        {task.conversation && (
+          <ModalConsequence
+            icon={MessageSquare}
+            title="Conversation"
+            detail="Its messages, notes and the files Claude made"
+            outcome="Deleted"
+          />
+        )}
         {task.environment && (
           <>
             <ModalConsequence

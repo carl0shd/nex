@@ -4,8 +4,8 @@ import { activeLimit, comparedToAverage, formatUsd, sessionForecast } from "@/li
 type StatusCounts = { working: number; waiting: number; idle: number };
 
 export interface HomeStatsData {
-  tasks: StatusCounts;
-  chats?: StatusCounts;
+  conversations: StatusCounts;
+  branches?: StatusCounts;
   agents?: { count: number; next: string | null };
   spend?: { today: string; compared: string };
   limit?: { label: string; percent: number; resetsIn: string };

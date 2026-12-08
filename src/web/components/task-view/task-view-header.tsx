@@ -6,6 +6,7 @@ import {
   Copy,
   Ellipsis,
   FolderOpen,
+  GitBranch,
   Minus,
   PanelRight,
   PenLine,
@@ -17,7 +18,9 @@ import { IconButton } from "@/components/atoms/icon-button";
 import { StatusPill } from "@/components/atoms/status-pill";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { Menu, MenuItem, MenuSeparator } from "@/components/primitives/menu";
+import { StartBranchButton } from "@/components/task/start-branch-button";
 import type { OpenWithAction, TaskStatus } from "@/components/task/task-header";
+import type { StartBranchAction } from "@/hooks/use-start-branch";
 
 const PILL = {
   working: { tone: "green", label: "Working" },
@@ -35,6 +38,7 @@ export interface TaskViewActions {
   openInTerminal?: OpenWithAction;
   onCopyBranch?: () => void;
   onSaveAsAgent?: () => void;
+  startBranch?: StartBranchAction;
 }
 
 export function TaskViewHeader({
@@ -100,6 +104,7 @@ export function TaskViewHeader({
           </div>
         )}
         <div className="flex shrink-0 items-center justify-end gap-1 [grid-area:actions] @min-[1080px]:ml-3">
+          {actions.startBranch && <StartBranchButton action={actions.startBranch} />}
           {tools && <div className="mr-1 flex items-center gap-2">{tools}</div>}
           <IconButton
             aria-label={dockOpen ? "Hide panel" : "Show panel"}
@@ -151,6 +156,11 @@ export function TaskViewHeader({
               {actions.onCopyBranch && (
                 <MenuItem icon={Copy} onSelect={run(actions.onCopyBranch)}>
                   Copy branch name
+                </MenuItem>
+              )}
+              {actions.startBranch && !actions.startBranch.disabled && (
+                <MenuItem icon={GitBranch} onSelect={run(actions.startBranch.run)}>
+                  Start a branch
                 </MenuItem>
               )}
               {actions.onSaveAsAgent && (

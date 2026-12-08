@@ -15,6 +15,8 @@ export function placeMeta(task: Pick<ToastTask, "project" | "branch" | "chat">):
   return task.branch ? `${task.project} · ${task.branch}` : task.project;
 }
 
+export const MOVE_FAILED_BODY = "Couldn’t move it to the branch. It stays where it was.";
+
 export function exitedBody(code: number | null | undefined, chat = false): string {
   const how = typeof code === "number" ? ` with code ${code}` : "";
   const kept = chat
@@ -67,7 +69,7 @@ export function needsYouCopy(request: PermissionRequest, task: ToastTask): Needs
   const prompt = permissionPrompt(request.tool, request.input, task.worktreePath);
   return {
     ...base,
-    body: prompt.title.replace(/^\S+ wants/, "Wants"),
+    body: [prompt.title.replace(/^\S+ wants/, "Wants"), ...(prompt.body ?? [])].join(" · "),
     code: prompt.subject ? oneLine(prompt.subject) : undefined,
     answerable: true,
   };

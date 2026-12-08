@@ -41,11 +41,14 @@ export function useTextSearch(root: RefObject<HTMLElement | null>) {
 
   useEffect(() => clear, []);
 
+  const reveal = (range: Range | undefined) =>
+    range?.startContainer.parentElement?.scrollIntoView({ block: "center" });
+
   const show = (found: Range[], current: number) => {
     ranges.current = found;
     paint(found, current);
     setResult({ current, total: found.length });
-    found[current]?.startContainer.parentElement?.scrollIntoView({ block: "center" });
+    reveal(found[current]);
   };
 
   return {
@@ -56,6 +59,7 @@ export function useTextSearch(root: RefObject<HTMLElement | null>) {
       if (!found.length) return show(found, 0);
       show(found, (result.current + delta + found.length) % found.length);
     },
+    reveal: () => reveal(ranges.current[result.current]),
     reset: () => {
       ranges.current = [];
       clear();

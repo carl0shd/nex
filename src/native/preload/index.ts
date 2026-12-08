@@ -120,9 +120,6 @@ const api = {
     ipcRenderer.on(IPC.ACCOUNT_SIGN_IN_URL, handler);
     return () => ipcRenderer.removeListener(IPC.ACCOUNT_SIGN_IN_URL, handler);
   },
-  startWork: (input: unknown) => ipcRenderer.invoke("work:start", input),
-  onStartWorkStep: (callback: (step: unknown) => void) =>
-    subscribe(IPC.WORK_START_PROGRESS, callback),
   detectGit: () => ipcRenderer.invoke("git:detect"),
   cloneRepository: (url: string, parentDir: string) =>
     ipcRenderer.invoke("git:clone", url, parentDir),
@@ -431,8 +428,13 @@ const api = {
   seeRun: (id: string) => ipcRenderer.invoke(IPC.SESSION_SEE_RUN, id),
   onSessionChanged: (callback: (change: unknown) => void) =>
     subscribe(IPC.SESSION_CHANGED, callback),
-  refineSessionTitle: (sessionId: string, message: string, options: { branch: boolean }) =>
-    ipcRenderer.invoke(IPC.SESSION_REFINE_TITLE, sessionId, message, options),
+  refineSessionTitle: (sessionId: string, message: string) =>
+    ipcRenderer.invoke(IPC.SESSION_REFINE_TITLE, sessionId, message),
+  startBranch: (sessionId: string) => ipcRenderer.invoke(IPC.SESSION_START_BRANCH, sessionId),
+  onBranchProgress: (callback: (progress: unknown) => void) =>
+    subscribe(IPC.SESSION_BRANCH_PROGRESS, callback),
+  onSessionMoved: (callback: (move: unknown) => void) => subscribe(IPC.SESSION_MOVED, callback),
+  sessionMoves: () => ipcRenderer.invoke(IPC.SESSION_MOVES),
   listSessionFiles: (sessionId: string) => ipcRenderer.invoke(IPC.SESSION_FILES, sessionId),
   readSessionFile: (sessionId: string, path: string) =>
     ipcRenderer.invoke(IPC.SESSION_FILE_READ, sessionId, path),

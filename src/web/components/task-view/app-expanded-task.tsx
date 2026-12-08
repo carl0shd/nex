@@ -32,11 +32,12 @@ import { TaskViewHeader } from "@/components/task-view/task-view-header";
 import { OPEN_OVERLAY } from "@/components/task-view/use-focus-hotkey";
 import { useOpenWithApps } from "@/hooks/use-open-with-apps";
 import { useSessionFiles } from "@/hooks/use-session-files";
+import { useStartBranch } from "@/hooks/use-start-branch";
 import { useWorktreeChanges, useWorktreeTooLarge } from "@/hooks/use-worktree-changes";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { dockFor, dockTab, dockTabsFor, type DockTab } from "@/lib/dock";
 import { notifyCompact } from "@/lib/notify";
-import { isAutomatic, sessionPlace } from "@/lib/session-place";
+import { isAutomatic, sessionPlace, wasConversation } from "@/lib/session-place";
 import { growFromCard, shrinkToCard } from "@/lib/view-morph";
 import { prefillTerminal } from "@/lib/terminal-prefill";
 import { isTypingText } from "@/lib/typing";
@@ -56,7 +57,6 @@ const STATUS: Record<"idle" | "running" | "waiting", TaskStatus> = {
 };
 
 const NO_DIFF = { added: 0, removed: 0 };
-const NO_CHANGES: readonly ChangedFile[] = [];
 
 const openPath = (path: string, app?: string) =>
   void (app ? window.api.openWith(app, path) : window.api.openInFinder(path)).then((opened) => {
@@ -136,6 +136,7 @@ function ExpandedSession({
 }) {
   const sessionId = session.id;
   const chat = session.kind === "chat";
+  const hasChanges = session.kind === "worktree";
   const place = useWorkspaceStore(
     useShallow((s) => {
       const found = sessionPlace(session, s);
@@ -150,9 +151,11 @@ function ExpandedSession({
     session.savedAgentId ? s.agents.find((item) => item.id === session.savedAgentId) : undefined,
   );
   const parent = useParentLink(session.parentId);
+  const hasFiles = (files?.length ?? 0) > 0;
   const dock = dockFor(
     session.kind,
     useWorkspaceStore((s) => s.dock[sessionId]),
+    hasFiles,
   );
   const setDock = useWorkspaceStore((s) => s.setDock);
   const fileRequest = useWorkspaceStore((s) =>
@@ -200,13 +203,13 @@ function ExpandedSession({
     handledAgentOpen.current = agentOpen.request;
     setBrowserRequest((current) => ({ url: agentOpen.url, request: (current?.request ?? 0) + 1 }));
   }, [agentOpen]);
-  const tabs = dockTabsFor(session.kind).filter((tab) => agent || tab !== "shell");
+  const tabs = dockTabsFor(session.kind, hasFiles).filter((tab) => agent || tab !== "shell");
   const activeTab = tabs.includes(dock.tab) ? dock.tab : (tabs[0] ?? dock.tab);
   const [browserMounted, setBrowserMounted] = useState(activeTab === "browser");
   if (dock.open && activeTab === "browser" && !browserMounted) setBrowserMounted(true);
   const full = dock.open && dock.expanded;
   const showTab = (tab: DockTab) =>
-    setDock(sessionId, { open: true, tab: dockTab(session.kind, tab) });
+    setDock(sessionId, { open: true, tab: dockTab(session.kind, tab, hasFiles) });
   const showChat = () => {
     if (dock.expanded) setDock(sessionId, { expanded: false });
   };
@@ -236,8 +239,8 @@ function ExpandedSession({
       requestAnimationFrame(() => agentRef.current?.focusReply());
       return;
     }
-    setDock(sessionId, { open: true, tab: dockTab(session.kind, viewRequest.view) });
-  }, [viewRequest, sessionId, session.kind, setDock]);
+    setDock(sessionId, { open: true, tab: dockTab(session.kind, viewRequest.view, hasFiles) });
+  }, [viewRequest, sessionId, session.kind, hasFiles, setDock]);
 
   useHotkeys(
     rangeHotkeys("views").map((hotkey, index) => ({
@@ -250,6 +253,7 @@ function ExpandedSession({
   );
 
   const status: TaskStatus = asking ? "waiting" : STATUS[agent?.status ?? "idle"];
+  const startBranch = useStartBranch(session, status !== "idle");
   const rootRef = useRef<HTMLElement>(null);
   useFocusEscape(rootRef, status === "idle", closeFocus);
   useLayoutEffect(() => growFromCard(sessionId, rootRef.current), [sessionId]);
@@ -268,17 +272,17 @@ function ExpandedSession({
   };
 
   const costLabel = cost === null ? undefined : formatUsd(cost);
+  const agentMark = savedAgent
+    ? { name: savedAgent.name, icon: savedAgent.icon, color: savedAgent.color }
+    : null;
+  const automatic = isAutomatic(session) ? (session.runLate ? "late" : "on-time") : undefined;
   const meta: ReactNode = chat ? (
     <ChatMeta
       workspace={place.workspace}
       project={place.project?.name ?? null}
-      agent={
-        savedAgent
-          ? { name: savedAgent.name, icon: savedAgent.icon, color: savedAgent.color }
-          : null
-      }
+      agent={agentMark}
       parent={parent}
-      automatic={isAutomatic(session) ? (session.runLate ? "late" : "on-time") : undefined}
+      automatic={automatic}
       cost={costLabel}
     />
   ) : (
@@ -286,6 +290,9 @@ function ExpandedSession({
       project={place.project?.name ?? place.workspace.name}
       branch={session.branch}
       base={session.baseBranch}
+      agent={agentMark}
+      parent={parent}
+      automatic={automatic}
       cost={costLabel}
     />
   );
@@ -356,9 +363,11 @@ function ExpandedSession({
                   notifyCompact({ tone: "green", title: "Branch name copied" });
                 }
               : undefined,
-            onSaveAsAgent: chat
-              ? () => useAgentDialogStore.getState().fromChat(sessionId)
-              : undefined,
+            onSaveAsAgent:
+              chat || wasConversation(session)
+                ? () => useAgentDialogStore.getState().fromChat(sessionId)
+                : undefined,
+            startBranch,
           }}
         />
       }
@@ -380,7 +389,7 @@ function ExpandedSession({
               working={status === "working"}
               focused={!full}
               changedFiles={changes}
-              onViewChanges={chat ? undefined : () => showTab("changes")}
+              onViewChanges={hasChanges ? () => showTab("changes") : undefined}
               onOpenInTerminal={(command) =>
                 void addShell(sessionId).then((id) => {
                   prefillTerminal(id, command);
@@ -399,7 +408,7 @@ function ExpandedSession({
           tabs={tabs}
           tab={activeTab}
           onTabChange={(tab) => setDock(sessionId, { tab })}
-          diff={chat ? NO_DIFF : { ...diffTotals(changes), tooLarge }}
+          diff={hasChanges ? { ...diffTotals(changes), tooLarge } : NO_DIFF}
           fileCount={files?.length ?? null}
           expanded={dock.expanded}
           onExpandedChange={(expanded) => setDock(sessionId, { expanded })}
@@ -465,15 +474,12 @@ function ExpandedSession({
   );
 }
 
-function ExpandedTask({ session }: { session: Session }) {
-  const changes = useWorktreeChanges(session.worktreePath, session.baseBranch);
-  const tooLarge = useWorktreeTooLarge(session.worktreePath, session.baseBranch);
-  return <ExpandedSession session={session} changes={changes} tooLarge={tooLarge} files={null} />;
-}
-
-function ExpandedChat({ session }: { session: Session }) {
-  const files = useSessionFiles(session.id);
-  return <ExpandedSession session={session} changes={NO_CHANGES} tooLarge={false} files={files} />;
+function ExpandedConversation({ session }: { session: Session }) {
+  const changesPath = session.kind === "worktree" ? session.worktreePath : "";
+  const changes = useWorktreeChanges(changesPath, session.baseBranch);
+  const tooLarge = useWorktreeTooLarge(changesPath, session.baseBranch);
+  const files = useSessionFiles(session.id, session.kind === "chat" || wasConversation(session));
+  return <ExpandedSession session={session} changes={changes} tooLarge={tooLarge} files={files} />;
 }
 
 export function AppExpandedTask({
@@ -487,11 +493,7 @@ export function AppExpandedTask({
   if (!session) return null;
   return (
     <div className={overlay ? "absolute inset-0 z-10 flex" : "relative flex min-w-0 flex-1"}>
-      {session.kind === "chat" ? (
-        <ExpandedChat key={sessionId} session={session} />
-      ) : (
-        <ExpandedTask key={sessionId} session={session} />
-      )}
+      <ExpandedConversation key={sessionId} session={session} />
     </div>
   );
 }

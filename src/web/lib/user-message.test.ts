@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   imageMarker,
+  parseMoveBlock,
   parseUserMessage,
   pastedBlock,
   withoutImageMarkers,
@@ -61,5 +62,34 @@ describe("imageMarker", () => {
   it("skips the generic name of a pasted screenshot", () => {
     expect(imageMarker(1, "image.png")).toBeNull();
     expect(imageMarker(1, "login.png")).toBe("[Image 1: login.png]");
+  });
+});
+
+const MOVE = [
+  "[Nex: moved to carlos/fix-tax-rounding from main]",
+  "You now work in /code/acme/.worktrees/fix-tax-rounding, a git worktree of acme on the branch carlos/fix-tax-rounding. Continue with what you were about to do.",
+  "[/Nex]",
+].join("\n");
+
+describe("parseMoveBlock", () => {
+  it("reads the branch and base of a move with nothing after it", () => {
+    expect(parseMoveBlock(MOVE)).toEqual({
+      branch: "carlos/fix-tax-rounding",
+      base: "main",
+      rest: "",
+    });
+  });
+
+  it("keeps the user's message that rides after the block", () => {
+    expect(parseMoveBlock(`${MOVE}\n\nNow add a test for it`)).toEqual({
+      branch: "carlos/fix-tax-rounding",
+      base: "main",
+      rest: "Now add a test for it",
+    });
+  });
+
+  it("ignores messages that only mention a move", () => {
+    expect(parseMoveBlock(`Please read this:\n${MOVE}`)).toBeNull();
+    expect(parseMoveBlock("Fix the tax rounding")).toBeNull();
   });
 });

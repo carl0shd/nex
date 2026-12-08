@@ -10,7 +10,7 @@ export function AppFirstRunCard() {
     <FirstRunCard
       className="absolute right-5 bottom-5 z-30"
       tips={[
-        { keys: shortcutLabel("new-task"), label: "Start another task" },
+        { keys: shortcutLabel("new-task"), label: "Start another conversation" },
         { keys: shortcutLabel("workspace"), label: "Add another workspace" },
         { keys: shortcutLabel("sidebar"), label: "Show or hide the sidebar" },
       ]}

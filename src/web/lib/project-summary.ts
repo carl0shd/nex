@@ -34,6 +34,12 @@ export function setupPhrase(setup: WorktreeSetup, copiesEnvFiles = false): Phras
   return [{ text: "Each worktree " }, ...joined];
 }
 
+export const folderPhrase = (projectName: string): Phrase => [
+  { text: "Not a git repo: Claude works in " },
+  { text: projectName, name: true },
+  { text: " directly" },
+];
+
 export function commandsPhrase(names: readonly string[]): Phrase {
   if (names.length === 0) return [{ text: "No quick commands on the cards" }];
   return [

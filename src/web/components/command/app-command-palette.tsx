@@ -165,14 +165,14 @@ export function AppCommandPalette() {
     {
       kind: "action",
       id: "new-task",
-      label: "New task",
+      label: "New conversation",
       icon: Plus,
       kbd: shortcutLabel("new-task"),
     },
     {
       kind: "action",
       id: "new-chat",
-      label: "New chat",
+      label: "New conversation without a project",
       icon: MessageSquarePlus,
       kbd: shortcutLabel("new-chat"),
     },
@@ -341,7 +341,7 @@ export function AppCommandPalette() {
               {
                 kind: "action" as const,
                 id: "new-chat",
-                label: "New chat",
+                label: "New conversation without a project",
                 icon: MessageSquarePlus,
                 kbd: shortcutLabel("new-chat"),
               },
@@ -356,7 +356,7 @@ export function AppCommandPalette() {
 
   const runAction = (id: ActionId) => {
     if (id === "new-task") showNewTask(activeTask?.projectId);
-    if (id === "new-chat") showNewTask(undefined, { mode: "chat" });
+    if (id === "new-chat") showNewTask(undefined, { place: "none" });
     if (id === "new-agent") useAgentDialogStore.getState().show();
     if (id === "memory-in-chat" && query.trim()) lookUp();
     if (id === "new-project" && workspaceForProject) showAddProject(workspaceForProject);

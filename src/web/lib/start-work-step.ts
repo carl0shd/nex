@@ -1,14 +1,18 @@
-import type { StartWorkStep } from "@native/db/types";
+import type { BranchStep } from "@native/db/types";
 
-export function startWorkStepLabel(step: StartWorkStep): string {
+export function branchStepLabel(step: BranchStep): string {
   switch (step.step) {
+    case "naming":
+      return "Naming the branch…";
     case "fetch":
-      return `Getting the latest ${step.base}`;
+      return `Fetching ${step.base}…`;
     case "worktree":
-      return `Creating ${step.branch}`;
+      return `Creating ${step.branch}…`;
     case "submodules":
-      return "Checking out submodules";
+      return "Checking out submodules…";
     case "files":
-      return "Copying setup and env files";
+      return "Copying files…";
+    case "moving":
+      return "Moving the conversation…";
   }
 }

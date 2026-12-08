@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { shortcutLabel } from "@/lib/app-shortcuts";
 
 const hasPersonal = (sections: Sections) =>
-  [...sections.needsYou, ...sections.chats, ...(sections.archived ?? [])].some(
+  [...sections.needsYou, ...sections.conversations, ...(sections.archived ?? [])].some(
     (entry) => entry.workspace.personal,
   );
 

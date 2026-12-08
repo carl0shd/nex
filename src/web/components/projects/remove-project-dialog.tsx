@@ -1,4 +1,4 @@
-import { FolderGit2, GitBranch, ListChecks } from "lucide-react";
+import { Folder, FolderGit2, GitBranch, ListChecks } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ModalCard, ModalConsequence, StatusIcon } from "@/components/primitives/modal-card";
 
@@ -6,6 +6,7 @@ export interface RemoveProjectSummary {
   name: string;
   workspace: string;
   tasks: number;
+  git: boolean;
 }
 
 export function RemoveProjectDialog({
@@ -22,8 +23,12 @@ export function RemoveProjectDialog({
   return (
     <ModalCard
       title={`Remove ${project.name} from ${project.workspace}?`}
-      description="Nex forgets the project. The folder and its git history stay on your Mac."
-      icon={<StatusIcon tone="red" icon={FolderGit2} />}
+      description={
+        project.git
+          ? "Nex forgets the project. The folder and its git history stay on your Mac."
+          : "Nex forgets the project. The folder stays on your Mac."
+      }
+      icon={<StatusIcon tone="red" icon={project.git ? FolderGit2 : Folder} />}
       onClose={onCancel}
       footer={
         <>
@@ -47,12 +52,14 @@ export function RemoveProjectDialog({
           outcome={project.tasks > 0 ? "Closed" : "Nothing to close"}
           warn={project.tasks > 0}
         />
-        <ModalConsequence
-          icon={GitBranch}
-          title="Branches and worktrees"
-          detail="Task branches and the .worktrees folder stay in the repo"
-          outcome="Kept"
-        />
+        {project.git && (
+          <ModalConsequence
+            icon={GitBranch}
+            title="Branches and worktrees"
+            detail="Task branches and the .worktrees folder stay in the repo"
+            outcome="Kept"
+          />
+        )}
       </div>
     </ModalCard>
   );

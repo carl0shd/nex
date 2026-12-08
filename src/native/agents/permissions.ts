@@ -54,9 +54,10 @@ export function answerPermission(id: string, answer: PermissionAnswer): void {
   broadcast(IPC.PERMISSION_RESOLVED, id);
 }
 
-export function dropPermissionsFor(sessionId: string): void {
+export function dropPermissionsFor(sessionId: string, tool?: string): void {
   for (const [id, entry] of pending) {
     if (entry.request.sessionId !== sessionId) continue;
+    if (tool && entry.request.tool !== tool) continue;
     pending.delete(id);
     entry.resolve({ behavior: "deny" });
     broadcast(IPC.PERMISSION_RESOLVED, id);

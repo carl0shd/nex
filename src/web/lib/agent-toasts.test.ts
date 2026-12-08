@@ -31,6 +31,14 @@ describe("needsYouCopy", () => {
     });
   });
 
+  it("keeps the reason and the environment line of a branch card", () => {
+    const input = { branch: "fix-tax", base: "main", reason: "Rounding", environment: true };
+    expect(needsYouCopy(request("mcp__nex__start_branch", input), task)).toMatchObject({
+      body: "Start fix-tax from main · Rounding · Its environment starts too.",
+      code: undefined,
+    });
+  });
+
   it("only opens the task for a question", () => {
     const copy = needsYouCopy(
       request("AskUserQuestion", { questions: [{ question: "Which database?" }] }),

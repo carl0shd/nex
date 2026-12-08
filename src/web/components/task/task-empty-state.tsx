@@ -16,9 +16,11 @@ export function TaskEmptyState({
       <span className="rise-in text-lg font-semibold tracking-[-0.015em] text-ink [animation-delay:50ms]">
         What should Claude do?
       </span>
-      <span className="rise-in text-xs text-ink-3 [animation-delay:100ms]">
-        Working in <span className="text-ink-2">{branch}</span> · branched from {base}
-      </span>
+      {branch && (
+        <span className="rise-in text-xs text-ink-3 [animation-delay:100ms]">
+          Working in <span className="text-ink-2">{branch}</span> · branched from {base}
+        </span>
+      )}
       {children}
     </div>
   );

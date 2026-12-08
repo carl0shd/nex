@@ -11,7 +11,6 @@ import { OnboardingStep } from "@/components/onboarding/onboarding-step";
 import { AnchoredPopover } from "@/components/primitives/anchored-popover";
 import { Menu, MenuItem } from "@/components/primitives/menu";
 import { PERMISSION_LABEL } from "@/lib/permission-modes";
-import { taskBranchName } from "@/lib/task-branch";
 import { cn } from "@/lib/utils";
 
 export interface FirstTaskDraft {
@@ -25,7 +24,6 @@ export interface FirstTaskContext {
   account: string;
   model?: string;
   mode: string;
-  branchPrefix: string;
 }
 
 export interface FirstTaskSettings {
@@ -225,41 +223,31 @@ function SetupRow({ label, meta, state }: { label: string; meta: string; state: 
 
 function SetupPreview({
   draft,
-  branch,
   context,
   progress,
 }: {
   draft: FirstTaskDraft;
-  branch: string;
   context: FirstTaskContext;
   progress: FirstTaskProgress;
 }) {
-  const [worktree, agent] = SETUP_STATES[progress];
-  const worktreeName = branch.split("/").pop() ?? branch;
+  const [conversation, agent] = SETUP_STATES[progress];
   return (
     <section
-      aria-label="Task being created"
+      aria-label="Conversation being started"
       className="w-[600px] overflow-hidden rounded-panel bg-surface shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent),0_2px_4px_rgb(0_0_0/22%),0_24px_48px_-20px_rgb(0_0_0/60%)]"
     >
       <header className="flex h-[58px] items-center gap-2.5 border-b border-line-soft px-[18px]">
         <StatusDot tone={progress === "idle" ? "idle" : "green"} className="size-2" />
         <span className="flex min-w-0 flex-col gap-px">
           <span className="truncate text-base font-medium text-ink">
-            {draft.title.trim() || "Untitled task"}
+            {draft.title.trim() || "Untitled conversation"}
           </span>
-          <span className="truncate text-2xs text-ink-4">
-            {branch} · {context.project}
-          </span>
+          <span className="truncate text-2xs text-ink-4">{context.project}</span>
         </span>
         {progress === "starting" && <Shimmer className="ml-auto text-xs">Setting up…</Shimmer>}
       </header>
       <ol className="m-0 flex list-none flex-col gap-1 p-[18px]">
-        <SetupRow label="Create branch" meta={branch} state={worktree} />
-        <SetupRow
-          label="Create worktree"
-          meta={`${context.project}/.worktrees/${worktreeName}`}
-          state={worktree}
-        />
+        <SetupRow label="Open the conversation" meta={context.project} state={conversation} />
         <SetupRow
           label="Start Claude Code"
           meta={[context.account, context.model].filter(Boolean).join(" · ")}
@@ -273,7 +261,7 @@ function SetupPreview({
         </span>
       </div>
       <div className="m-[18px] flex h-[42px] items-center rounded-menu bg-field px-3.5 text-sm text-ink-4 shadow-[0_0_0_1px_var(--line)]">
-        {progress === "started" ? "Claude is on it" : "Claude starts as soon as setup finishes"}
+        {progress === "started" ? "Claude is on it" : "Claude starts with your message"}
       </div>
     </section>
   );
@@ -298,28 +286,26 @@ export function FirstTaskStep({
   onSkip?: () => void;
   onStart?: () => void;
 }) {
-  const prefix = context.branchPrefix.replace(/\/+$/, "");
-  const branch = taskBranchName(draft.title, prefix);
   return (
     <OnboardingStep
       step={6}
-      title="Start your first task"
-      description="Say what you want done. Nex creates the worktree and hands it to Claude with your message."
+      title="Start your first conversation"
+      description="Say what you want done. Claude reads the project and moves to a branch of its own when it needs to change code."
       onBack={onBack}
       secondary={{ label: "Skip for now", onClick: onSkip }}
       primary={{
-        label: progress === "idle" ? "Start task" : "Starting…",
+        label: progress === "idle" ? "Start" : "Starting…",
         onClick: onStart,
         disabled: !draft.title.trim() || progress !== "idle",
       }}
-      aside={<SetupPreview draft={draft} branch={branch} context={context} progress={progress} />}
+      aside={<SetupPreview draft={draft} context={context} progress={progress} />}
     >
       <div className="flex flex-col rounded-panel bg-field shadow-[0_0_0_1px_color-mix(in_srgb,var(--accent)_55%,transparent),0_0_0_4px_color-mix(in_srgb,var(--accent)_12%,transparent)]">
         <input
-          aria-label="Task name"
+          aria-label="Name"
           value={draft.title}
           autoFocus
-          placeholder="Task name"
+          placeholder="Name"
           onChange={(event) => onChange({ ...draft, title: event.target.value })}
           className="h-11 bg-transparent px-3.5 text-md font-medium text-ink outline-none select-text placeholder:text-ink-4"
         />

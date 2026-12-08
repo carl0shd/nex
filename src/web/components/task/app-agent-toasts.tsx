@@ -5,6 +5,7 @@ import {
   changesSummary,
   doneMeta,
   exitedBody,
+  MOVE_FAILED_BODY,
   needsYouCopy,
   placeMeta,
   replySummary,
@@ -266,6 +267,8 @@ export function AppAgentToasts() {
         showStopped(sessionId, replySummary(event.result) || "The turn ended with an error.");
       } else if (event.type === "result") {
         void showDone(sessionId, event);
+      } else if (event.type === "nex_exit" && event.reason === "move-failed") {
+        showStopped(sessionId, MOVE_FAILED_BODY);
       } else if (event.type === "nex_exit" && event.reason !== "missing-worktree") {
         const code = typeof event.code === "number" ? event.code : null;
         showStopped(sessionId, exitedBody(code, taskOf(sessionId)?.chat));

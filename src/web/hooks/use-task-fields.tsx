@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { GitBranch, House, MessageSquare, ShieldCheck } from "lucide-react";
+import { House, MessageSquare, ShieldCheck } from "lucide-react";
 import type { ClaudeSessionInfo } from "@native/agents/claude-sessions";
 import type { SavedAgent } from "@native/db/types";
 import { AgentLogo } from "@/components/atoms/agent-logo";
@@ -20,9 +20,7 @@ import { WorkspaceMonogram } from "@/components/atoms/entity-chip";
 import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import type { WorktreeFile } from "@/lib/composer-pickers";
 import { PERMISSION_LABEL, PERMISSION_MODES } from "@/lib/permission-modes";
-import { taskBranchName } from "@/lib/task-branch";
 import { useClaudeSessions } from "@/hooks/use-claude-sessions";
-import type { NewTaskMode } from "@/stores/new-task.store";
 
 const NO_SESSIONS: readonly ClaudeSessionInfo[] = [];
 const NO_FILES: readonly WorktreeFile[] = [];
@@ -33,24 +31,18 @@ export interface NewTaskDraft {
   message: string;
   project: string | null;
   workspace: string;
-  worktree: boolean;
-  base: string;
-  branch: string;
   agent: AgentChoice;
   savedAgent: string | null;
   model: string;
   effort: Effort;
   mode: PermissionMode;
-  environment: boolean;
   attachments: readonly Attachment[];
   resume: ClaudeSessionInfo | null;
 }
 
-export type NewKind = "task" | "chat";
+export type TaskPicker = "project" | "agent" | "model" | "mode" | "session";
 
-export type TaskPicker = "project" | "base" | "agent" | "model" | "mode" | "session";
-
-export const TASK_PICKERS: readonly TaskPicker[] = ["project", "base", "agent", "model", "mode"];
+export const TASK_PICKERS: readonly TaskPicker[] = ["project", "agent", "model", "mode"];
 
 type FieldDefaults = { model: string; effort: Effort; mode: PermissionMode };
 
@@ -60,7 +52,6 @@ export interface TaskFieldOptions {
   agents: readonly AgentOption[];
   savedAgents?: readonly SavedAgent[];
   models?: readonly ModelOption[];
-  mode?: NewTaskMode;
   defaultProject?: string | null;
   defaultWorkspace?: string;
   defaultSavedAgent?: string | null;
@@ -118,14 +109,10 @@ function initialPlace(
   options: TaskFieldOptions,
   saved: SavedAgent | undefined,
 ): { project: NewTaskProject | null; workspace: string } {
-  const { projects, workspaces = NO_WORKSPACES, mode = "task", defaultProject } = options;
+  const { projects, workspaces = NO_WORKSPACES, defaultProject } = options;
   const byId = (id: string | null | undefined) =>
     id ? (projects.find((project) => project.id === id) ?? null) : null;
-  const project = saved
-    ? byId(saved.projectId)
-    : defaultProject === null
-      ? null
-      : (byId(defaultProject) ?? (mode === "chat" ? null : (projects[0] ?? null)));
+  const project = byId(saved ? saved.projectId : defaultProject);
   const workspace =
     saved?.workspaceId ??
     project?.workspace.id ??
@@ -143,7 +130,6 @@ export function useTaskFields(options: TaskFieldOptions) {
     agents,
     savedAgents = NO_SAVED_AGENTS,
     models = MODELS,
-    mode: dialogMode = "task",
     defaultSavedAgent,
     defaults,
   } = options;
@@ -153,8 +139,6 @@ export function useTaskFields(options: TaskFieldOptions) {
   });
   const [project, setProjectId] = useState<string | null>(initial.project?.id ?? null);
   const [workspace, setWorkspace] = useState(initial.workspace);
-  const [worktree, setWorktree] = useState(dialogMode === "task");
-  const [base, setBase] = useState(initial.project?.branches[0] ?? "main");
   const [savedAgent, setSavedAgent] = useState<string | null>(initial.saved?.id ?? null);
   const claude = agents.find((option) => option.id === "claude") ?? agents[0];
   const [agent, setAgentChoice] = useState<AgentChoice>({
@@ -164,7 +148,6 @@ export function useTaskFields(options: TaskFieldOptions) {
   const [model, setModel] = useState(initial.model);
   const [effort, setEffort] = useState<Effort>(initial.effort);
   const [mode, setMode] = useState<PermissionMode>(initial.mode);
-  const [environment, setEnvironment] = useState(true);
   const [open, setOpen] = useState<TaskPicker | null>(null);
   const [resume, setResume] = useState<ClaudeSessionInfo | null>(null);
 
@@ -172,17 +155,10 @@ export function useTaskFields(options: TaskFieldOptions) {
   const chosenAgent = savedAgents.find((item) => item.id === savedAgent);
   const place = workspaces.find((item) => item.id === workspace) ?? current?.workspace ?? null;
   const personal = !current && workspace === PERSONAL_PLACE;
-  const isRepo = (current?.branches.length ?? 0) > 0;
-  const startsTask = Boolean(current) && !chosenAgent && (!isRepo || worktree);
   const sessions = useClaudeSessions(chosenAgent ? undefined : current?.id) ?? NO_SESSIONS;
   const projectFiles = useProjectFiles(current?.path);
-  const shownAgents = startsTask ? agents : agents.filter((option) => option.id !== "shell");
-  const runAgent: AgentChoice =
-    startsTask || agent.agent !== "shell"
-      ? agent
-      : { agent: claude?.id ?? "claude", account: claude?.accounts?.[0]?.id };
-  const currentAgent = agents.find((option) => option.id === runAgent.agent);
-  const account = currentAgent?.accounts?.find((item) => item.id === runAgent.account);
+  const currentAgent = agents.find((option) => option.id === agent.agent);
+  const account = currentAgent?.accounts?.find((item) => item.id === agent.account);
   const agentName = currentAgent?.shortName ?? currentAgent?.name ?? "";
   const modes =
     models.find((option) => option.id === model)?.autoMode === false
@@ -204,18 +180,13 @@ export function useTaskFields(options: TaskFieldOptions) {
               </>
             ),
           },
-    base: {
-      shrink: true,
-      icon: <GitBranch width={12} height={12} strokeWidth={2} />,
-      label: base,
-    },
     agent: chosenAgent
       ? {
           icon: <SavedAgentTile icon={chosenAgent.icon} color={chosenAgent.color} size={16} />,
           label: chosenAgent.name,
         }
       : {
-          icon: <AgentLogo agent={runAgent.agent} size={16} />,
+          icon: <AgentLogo agent={agent.agent} size={16} />,
           label: account && (currentAgent?.accounts?.length ?? 0) > 1 ? account.name : agentName,
         },
     model: { label: models.find((option) => option.id === model)?.name ?? "" },
@@ -226,7 +197,7 @@ export function useTaskFields(options: TaskFieldOptions) {
     session: {
       shrink: Boolean(resume),
       icon: <MessageSquare width={11} height={11} strokeWidth={2.25} className="ml-px" />,
-      label: resume ? resume.title : "New chat",
+      label: resume ? resume.title : "New conversation",
     },
   };
 
@@ -238,7 +209,6 @@ export function useTaskFields(options: TaskFieldOptions) {
     setSavedAgent(saved.id);
     setProjectId(home?.id ?? null);
     setWorkspace(saved.workspaceId);
-    setBase(home?.branches[0] ?? "main");
     setResume(null);
     setAgentChoice({ agent: claude?.id ?? "claude", account: saved.accountId ?? agent.account });
     setModel(settings.model);
@@ -249,7 +219,7 @@ export function useTaskFields(options: TaskFieldOptions) {
   return {
     projects,
     workspaces,
-    agents: shownAgents,
+    agents,
     savedAgents: savedAgents.filter((item) =>
       workspaces.length ? workspaces.some((space) => space.id === item.workspaceId) : true,
     ),
@@ -261,16 +231,13 @@ export function useTaskFields(options: TaskFieldOptions) {
       const next = projects.find((item) => item.id === choice.project) ?? null;
       setProjectId(next?.id ?? null);
       setWorkspace(choice.workspace);
-      setBase(next?.branches[0] ?? "main");
       setResume(null);
       if (chosenAgent && chosenAgent.workspaceId !== choice.workspace) setSavedAgent(null);
     },
     sessions,
     resume,
     setResume,
-    base,
-    setBase,
-    agent: runAgent,
+    agent,
     setAgent: (choice: AgentChoice) => {
       setSavedAgent(null);
       setAgentChoice(choice);
@@ -284,53 +251,21 @@ export function useTaskFields(options: TaskFieldOptions) {
     mode,
     setMode,
     modes,
-    worktree,
-    setWorktree,
-    showsWorktree: isRepo && !chosenAgent,
-    kind: (startsTask ? "task" : "chat") as NewKind,
-    canStartTask: projects.length > 0,
-    setKind: (next: NewKind) => {
-      if (next === "task") {
-        setSavedAgent(null);
-        setWorktree(true);
-        if (current) return;
-        const first =
-          projects.find((item) => item.workspace.id === (place?.id ?? workspace)) ?? projects[0];
-        if (!first) return;
-        setProjectId(first.id);
-        setWorkspace(first.workspace.id);
-        setBase(first.branches[0] ?? "main");
-        setResume(null);
-        return;
-      }
-      setWorktree(false);
-      if (current && !isRepo) setProjectId(null);
-    },
-    showsBase: startsTask && isRepo,
-    startsTask,
-    environment,
-    setEnvironment,
-    hasEnvironment: startsTask && Boolean(current?.environment),
     files: projectFiles,
     current,
     ready: Boolean(current || place || personal),
     pills,
     open,
     setOpen,
-    branchFor: (message: string) => taskBranchName(message, current?.branchPrefix),
     draft: (message: string, attachments: readonly Attachment[] = []): NewTaskDraft => ({
       message,
       project: current?.id ?? null,
       workspace: current?.workspace.id ?? place?.id ?? workspace,
-      worktree: startsTask,
-      base,
-      branch: taskBranchName(message, current?.branchPrefix),
-      agent: runAgent,
+      agent,
       savedAgent: chosenAgent?.id ?? null,
       model,
       effort,
       mode,
-      environment: !startsTask || !current?.environment || environment,
       attachments,
       resume,
     }),

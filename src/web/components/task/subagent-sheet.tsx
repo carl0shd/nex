@@ -82,6 +82,7 @@ export function SubagentSheetView({
             thinkingSince={null}
             thinkingTokens={0}
             liveBlocks={[]}
+            foldTurns={false}
             className="min-h-0 flex-1"
           />
         )}

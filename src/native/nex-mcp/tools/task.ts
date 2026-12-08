@@ -9,7 +9,7 @@ import { cleanTitle, taskInfoText } from "@native/nex-mcp/tool-text";
 const taskInfo: NexTool = {
   name: "task_info",
   description:
-    "Read this conversation's details in Nex: title, kind (task or chat), workspace, project, branch and base, working folder, and who started it.",
+    "Read this conversation's details in Nex: title, whether it works on a branch, workspace, project, branch and base, working folder, and who started it.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
   handler: (_input, { session, codeProject, workspaceId }) => {
     const parent = session.parentId ? sessionRepo.getById(session.parentId) : null;
@@ -45,12 +45,12 @@ const setTitle: NexTool = {
     required: ["title"],
     additionalProperties: false,
   },
-  handler: (input, { session, sessionId }) => {
+  handler: (input, { sessionId }) => {
     const title = cleanTitle(stringArg(input, "title"));
     if (!title) return { text: "The title can't be empty.", isError: true };
     sessionRepo.update(sessionId, { title });
     publishSession(sessionId);
-    return { text: `Renamed this ${session.kind === "chat" ? "chat" : "task"} to "${title}".` };
+    return { text: `Renamed this conversation to "${title}".` };
   },
 };
 

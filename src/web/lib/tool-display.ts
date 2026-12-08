@@ -89,8 +89,6 @@ const GREP_LINE = /^(.+?)[:-](\d+)[:-](.*)$/;
 const COMMIT_HOOK = /\b(pre-commit|commit-msg|prepare-commit-msg|husky|lint-staged)\b|\bhooks?\b/i;
 const HOOK_NAME = /\b(pre-commit|commit-msg|prepare-commit-msg)\b/i;
 const HOOK_RUNNER = /\b(lint-staged|husky)\b/i;
-const HOOK_SUMMARY = /^husky\s+-\s|^hint:|^error: failed to push/i;
-const HOOK_ERROR = /error|✖|✗|failed|fatal|not allowed|must|invalid/i;
 const CELL_INDEX = /^cell-(\d+)$/;
 const NOTEBOOK_VERBS: Record<string, [string, string]> = {
   insert: ["Add cell to", "Adding cell to"],
@@ -377,19 +375,6 @@ function notebookEdit(
   };
 }
 
-function hookMessage(output: string): string {
-  const lines = output
-    .replace(ANSI, "")
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-  const useful = lines.filter((line) => !HOOK_SUMMARY.test(line));
-  return firstLine(
-    useful.find((line) => HOOK_ERROR.test(line)) ?? useful[0] ?? lines[0] ?? "",
-    200,
-  );
-}
-
 function hookName(output: string): string {
   return (output.match(HOOK_NAME)?.[1] ?? output.match(HOOK_RUNNER)?.[1] ?? "").toLowerCase();
 }
@@ -609,7 +594,6 @@ function describeCall(call: ToolCall, cwd: string): ToolDisplay {
       const exitFailed = failed || Boolean(exit && exit[1] !== "0");
       const failure = (output || result?.text || "").replace(EXIT_LINE, "");
       if (/\bgit\s+commit\b/.test(command) && exitFailed && COMMIT_HOOK.test(failure)) {
-        const message = hookMessage(failure);
         display = {
           ...display,
           icon: "commit",
@@ -617,7 +601,7 @@ function describeCall(call: ToolCall, cwd: string): ToolDisplay {
           verb: "Hook blocked commit",
           target: hookName(failure),
           prose: true,
-          note: message ? { text: message } : undefined,
+          note: undefined,
           openByDefault: false,
         };
         return display;
@@ -896,6 +880,7 @@ export function planTitle(plan: string): string {
 export interface PermissionPrompt {
   title: string;
   subject: string;
+  body?: readonly string[];
   alwaysLabel: string;
 }
 

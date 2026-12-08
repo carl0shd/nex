@@ -8,6 +8,7 @@ import {
   turnTokens,
   type LiveState,
 } from "@/lib/agent-live";
+import { buildConversation } from "@/lib/transcript";
 
 const stream = (event: object) => ({ type: "stream_event", event });
 const startTool = (name: string) =>
@@ -184,5 +185,32 @@ describe("partialField", () => {
   it("reads a field from JSON that is still arriving", () => {
     expect(partialField('{"command": "yarn te', "command")).toBe("yarn te");
     expect(partialField('{"file_path": "/a/b.ts", "old', "file_path")).toBe("/a/b.ts");
+  });
+});
+
+describe("moving to a branch", () => {
+  it("shows the announcement that arrives live as a moved row", () => {
+    const state = applyLiveEvent(EMPTY_LIVE, {
+      type: "user",
+      uuid: "live-1",
+      message: {
+        content:
+          "[Nex: moved to feat/fix-tax from main]\nYou now work in /w. Then answer the message below.\n[/Nex]\n\nShip it",
+      },
+    });
+    expect(buildConversation(mergeEntries([], state.entries))).toEqual([
+      { kind: "moved", id: "live-1-moved", branch: "feat/fix-tax", base: "main" },
+      { kind: "user", id: "live-1", text: "Ship it" },
+    ]);
+  });
+
+  it("tells a failed move apart from a crash", () => {
+    const state = applyLiveEvent(EMPTY_LIVE, {
+      type: "nex_exit",
+      code: null,
+      log: "ENOENT",
+      reason: "move-failed",
+    });
+    expect(state.exit).toMatchObject({ moveFailed: true, missingWorktree: false, log: "ENOENT" });
   });
 });

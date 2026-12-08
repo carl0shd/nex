@@ -45,6 +45,7 @@ export type NexToolGroup =
   | "notes"
   | "notify"
   | "handoff"
+  | "branch"
   | "env"
   | "commands"
   | "shells"

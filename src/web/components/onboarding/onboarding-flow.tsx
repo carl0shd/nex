@@ -183,7 +183,6 @@ export function OnboardingFlow({
             account: defaultAccount?.name ?? "Claude",
             model: data.model,
             mode: data.mode,
-            branchPrefix: project.branchPrefix,
           }}
           onBack={back}
           onSkip={() => finish(null)}

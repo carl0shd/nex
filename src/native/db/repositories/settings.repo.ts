@@ -18,3 +18,10 @@ export function set(key: string, value: unknown): void {
 export function remove(key: string): void {
   getDb().prepare("DELETE FROM settings WHERE key = ?").run(key);
 }
+
+export function getByPrefix<T>(prefix: string): { key: string; value: T }[] {
+  const rows = getDb()
+    .prepare("SELECT key, value FROM settings WHERE substr(key, 1, ?) = ?")
+    .all(prefix.length, prefix) as { key: string; value: string }[];
+  return rows.map((row) => ({ key: row.key, value: JSON.parse(row.value) as T }));
+}

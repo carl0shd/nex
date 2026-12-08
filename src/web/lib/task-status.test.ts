@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { SidebarEntry } from "@/components/sidebar/types";
-import { statusCounts, taskStatusItems } from "@/lib/task-status";
+import { conversationCounts, statusCounts, taskStatusItems } from "@/lib/task-status";
 
 const MONOKU = { id: "w", name: "Monoku", color: "#33843F" };
 
@@ -61,6 +61,25 @@ describe("statusCounts", () => {
       working: 1,
       waiting: 1,
       idle: 1,
+    });
+  });
+});
+
+describe("conversationCounts", () => {
+  it("counts what is on a branch apart from the rest", () => {
+    const counts = conversationCounts(
+      [
+        entry("t", "Fix tax", "running", "nex"),
+        entry("f", "Plain folder task", "idle", "docs"),
+        entry("c", "Question", "idle", "nex", { kind: "chat" }),
+        entry("q", "Inbox check", "idle", null, { kind: "chat", quiet: true }),
+      ],
+      0,
+      new Set(["c"]),
+    );
+    expect(counts).toEqual({
+      conversations: { working: 0, waiting: 1, idle: 0 },
+      branches: { working: 1, waiting: 0, idle: 1 },
     });
   });
 });

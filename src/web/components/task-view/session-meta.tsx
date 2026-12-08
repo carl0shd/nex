@@ -63,19 +63,55 @@ function ParentMeta({ parent }: { parent: ParentLink }) {
   );
 }
 
+interface SavedAgentMark {
+  name: string;
+  icon: string;
+  color: string;
+}
+
+function AgentMeta({ agent }: { agent: SavedAgentMark }) {
+  return (
+    <>
+      <SavedAgentTile icon={agent.icon} color={agent.color} />
+      <Name>{agent.name}</Name>
+      <Separator>/</Separator>
+    </>
+  );
+}
+
+function AutomaticMeta({ automatic }: { automatic: AutomaticRun }) {
+  return (
+    <span
+      title={automatic === "late" ? "Automatic run, late" : "Automatic run"}
+      className="flex shrink-0 items-center gap-1"
+    >
+      <Separator>·</Separator>
+      <Clock width={11} height={11} strokeWidth={2.25} />
+      {automatic === "late" && <span>late</span>}
+    </span>
+  );
+}
+
 export function TaskMeta({
   project,
   branch,
   base,
+  agent = null,
+  parent = null,
+  automatic,
   cost,
 }: {
   project: string;
   branch: string;
   base: string;
+  agent?: SavedAgentMark | null;
+  parent?: ParentLink | null;
+  automatic?: AutomaticRun;
   cost?: string;
 }) {
   return (
     <>
+      {agent && <AgentMeta agent={agent} />}
       <Name>{project}</Name>
       {branch && (
         <>
@@ -85,7 +121,9 @@ export function TaskMeta({
           {base && <span className="shrink-0">← {base}</span>}
         </>
       )}
+      {automatic && <AutomaticMeta automatic={automatic} />}
       <CostMeta cost={cost} noun="task" />
+      {parent && <ParentMeta parent={parent} />}
     </>
   );
 }
@@ -100,20 +138,14 @@ export function ChatMeta({
 }: {
   workspace: Workspace;
   project: string | null;
-  agent: { name: string; icon: string; color: string } | null;
+  agent: SavedAgentMark | null;
   parent: ParentLink | null;
   automatic?: AutomaticRun;
   cost?: string;
 }) {
   return (
     <>
-      {agent && (
-        <>
-          <SavedAgentTile icon={agent.icon} color={agent.color} />
-          <Name>{agent.name}</Name>
-          <Separator>/</Separator>
-        </>
-      )}
+      {agent && <AgentMeta agent={agent} />}
       {project ? (
         <Name>{project}</Name>
       ) : (
@@ -124,16 +156,7 @@ export function ChatMeta({
       )}
       <Separator>·</Separator>
       <span className="shrink-0">Chat</span>
-      {automatic && (
-        <span
-          title={automatic === "late" ? "Automatic run, late" : "Automatic run"}
-          className="flex shrink-0 items-center gap-1"
-        >
-          <Separator>·</Separator>
-          <Clock width={11} height={11} strokeWidth={2.25} />
-          {automatic === "late" && <span>late</span>}
-        </span>
-      )}
+      {automatic && <AutomaticMeta automatic={automatic} />}
       <CostMeta cost={cost} noun="chat" />
       {parent && <ParentMeta parent={parent} />}
     </>

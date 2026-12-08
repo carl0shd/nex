@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Overlay } from "@/components/primitives/overlay";
 import { RemoveProjectDialog } from "@/components/projects/remove-project-dialog";
+import { useIsGitProject } from "@/hooks/use-is-git-project";
 import { notifyCompact } from "@/lib/notify";
 import { useRemoveProjectStore } from "@/stores/remove-project.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
@@ -13,6 +14,7 @@ export function AppRemoveProject() {
   const sessions = useWorkspaceStore((s) => s.sessions);
   const removeProject = useWorkspaceStore((s) => s.removeProject);
   const [removing, setRemoving] = useState(false);
+  const git = useIsGitProject(project?.id, true);
   if (!project) return null;
 
   const remove = async () => {
@@ -38,6 +40,7 @@ export function AppRemoveProject() {
           tasks: sessions.filter(
             (session) => session.projectId === project.id && session.status !== "done",
           ).length,
+          git,
         }}
         removing={removing}
         onCancel={hide}

@@ -26,8 +26,21 @@ const ATTACHED_PATH = /^@([/~].*)$/;
 const TRAILING_PUNCTUATION = /[.,;:!?)\]'"]+$/;
 const LOOKS_LIKE_PATH = /[/.]/;
 const LONGEST_FENCE = /^`{3,}/gm;
+const MOVE_BLOCK = /^\s*\[Nex: moved to (\S+) from (\S+)\]\n[\s\S]*?\[\/Nex\]\s*/;
 
 const lineCount = (text: string) => text.split("\n").length;
+
+export interface MoveBlock {
+  branch: string;
+  base: string;
+  rest: string;
+}
+
+export function parseMoveBlock(text: string): MoveBlock | null {
+  const match = text.match(MOVE_BLOCK);
+  if (!match) return null;
+  return { branch: match[1], base: match[2], rest: text.slice(match[0].length).trim() };
+}
 
 export function pastedBlock(content: string): string {
   const longest = Math.max(2, ...(content.match(LONGEST_FENCE) ?? []).map((run) => run.length));

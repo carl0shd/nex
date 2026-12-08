@@ -24,22 +24,22 @@ export function HomeStats({
   onEnvironments?: () => void;
   className?: string;
 }) {
-  const { tasks, chats, agents, spend, limit, environments } = stats;
+  const { conversations, branches, agents, spend, limit, environments } = stats;
   const tiles: Tile[] = [
     {
-      id: "tasks",
-      label: "Tasks",
-      value: String(tasks.working + tasks.waiting + tasks.idle),
-      detail: <StripSummary {...tasks} />,
+      id: "conversations",
+      label: "Conversations",
+      value: String(conversations.working + conversations.waiting + conversations.idle),
+      detail: <StripSummary {...conversations} />,
       onClick: onTasks,
     },
   ];
-  if (chats) {
+  if (branches) {
     tiles.push({
-      id: "chats",
-      label: "Chats",
-      value: String(chats.working + chats.waiting + chats.idle),
-      detail: <StripSummary {...chats} />,
+      id: "branches",
+      label: "On a branch",
+      value: String(branches.working + branches.waiting + branches.idle),
+      detail: <StripSummary {...branches} />,
       onClick: onTasks,
     });
   }

@@ -24,7 +24,7 @@ import { memoryBudget } from "@/lib/environments";
 import { nextRunText } from "@/lib/agent-form";
 import { usageStats, type HomeStatsData } from "@/lib/home-stats";
 import { sidebarEntries, stripSessions } from "@/lib/sidebar-model";
-import { statusCounts, taskStatusItems } from "@/lib/task-status";
+import { conversationCounts, statusCounts, taskStatusItems } from "@/lib/task-status";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 import { useFocusMorphStore } from "@/stores/focus-morph.store";
 import { useNewTaskStore } from "@/stores/new-task.store";
@@ -153,22 +153,14 @@ function Home(): React.JSX.Element {
   );
 
   if (homeView === "overview") {
-    const kindCounts = (kind: "task" | "chat") =>
-      statusCounts(
-        taskStatusItems(
-          entries.filter((entry) => entry.kind === kind),
-          nowMs,
-          asking,
-        ),
-      );
-    const chatCounts = kindCounts("chat");
+    const { conversations, branches } = conversationCounts(entries, nowMs, asking);
     const nextRun = schedules
       .filter((schedule) => schedule.enabled && schedule.nextRunAt)
       .map((schedule) => schedule.nextRunAt as string)
       .toSorted()[0];
     const stats: HomeStatsData = {
-      tasks: kindCounts("task"),
-      ...(chatCounts.working + chatCounts.waiting + chatCounts.idle > 0 && { chats: chatCounts }),
+      conversations,
+      ...(branches.working + branches.waiting + branches.idle > 0 && { branches }),
       ...(savedAgents.length > 0 && {
         agents: { count: savedAgents.length, next: nextRunText(nextRun ?? null, now) },
       }),

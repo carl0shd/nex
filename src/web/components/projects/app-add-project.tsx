@@ -73,6 +73,7 @@ function useInspected(path: string | undefined): boolean {
 }
 
 function projectSettings(config: ProjectConfig) {
+  if (!config.git) return {};
   return {
     branchPrefix: config.branch.prefix,
     baseBranch: config.branch.base,
@@ -81,6 +82,9 @@ function projectSettings(config: ProjectConfig) {
     ...(config.environment ? { environment: config.environment } : {}),
   };
 }
+
+const enabledCommands = (config: ProjectConfig) =>
+  config.commands.filter((command) => command.on).map(({ name, command }) => ({ name, command }));
 
 function useLocalRepos(enabled: boolean): { repos: FoundRepo[]; cloneParent: string } {
   const projects = useWorkspaceStore((s) => s.projects);
@@ -160,7 +164,7 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
   );
   const shown = (config: ProjectConfig): ProjectConfig => ({
     ...config,
-    environment: environments.supported ? config.environment : undefined,
+    environment: environments.supported && config.git ? config.environment : undefined,
     memory: remembers ? (editing ? editingMemory : true) : undefined,
   });
 
@@ -170,9 +174,7 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
     try {
       await updateProject(editing.id, {
         ...projectSettings(config),
-        quickCommands: config.commands
-          .filter((command) => command.on)
-          .map(({ name, command }) => ({ name, command })),
+        quickCommands: enabledCommands(config),
       });
       if (config.memory !== undefined && config.memory !== editingMemory) {
         await applyProjectMemory(editing.id, config.memory, editing.name);
@@ -191,9 +193,7 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
         name: repo.name,
         path: repo.path,
         ...projectSettings(config),
-        quickCommands: config.commands
-          .filter((command) => command.on)
-          .map(({ name, command }) => ({ name, command })),
+        quickCommands: config.git ? enabledCommands(config) : [],
       });
       if (config.memory) await applyProjectMemory(project.id, true, repo.name);
       notifyCompact({ tone: "green", title: `${repo.name} added to ${workspace.name}` });

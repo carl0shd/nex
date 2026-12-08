@@ -1,3 +1,5 @@
+import { parseMoveBlock } from "@/lib/user-message";
+
 export interface ToolResult {
   text: string;
   isError: boolean;
@@ -30,6 +32,7 @@ export type ConversationItem =
   | { kind: "todos"; id: string; todos: Todo[] }
   | { kind: "command"; id: string; name: string; output?: string }
   | { kind: "divider"; id: string; label: string }
+  | { kind: "moved"; id: string; branch: string; base: string }
   | { kind: "compacted"; id: string; before?: number; after?: number; summary?: string }
   | { kind: "thought"; id: string; text: string; seconds: number }
   | { kind: "agents"; id: string; calls: ToolCall[] }
@@ -113,6 +116,19 @@ function userItem(id: string, text: string, entry: RawEntry): ConversationItem |
   }
   if (HIDDEN_USER_TEXT.test(trimmed)) return null;
   return { kind: "user", id, text: trimmed, ...(entry.timestamp && { at: entry.timestamp }) };
+}
+
+function withoutMove(
+  id: string,
+  text: string,
+  entry: RawEntry,
+): { moved: ConversationItem | null; text: string } {
+  const move = entry.isMeta ? null : parseMoveBlock(text);
+  if (!move) return { moved: null, text };
+  return {
+    moved: { kind: "moved", id: `${id}-moved`, branch: move.branch, base: move.base },
+    text: move.rest,
+  };
 }
 
 function todosFrom(input: Record<string, unknown>): Todo[] {
@@ -227,7 +243,9 @@ export function buildConversation(entries: readonly unknown[]): ConversationItem
         return;
       }
       if (typeof content === "string") {
-        const item = userItem(id, content, entry);
+        const { moved, text } = withoutMove(id, content, entry);
+        if (moved) items.push(moved);
+        const item = userItem(id, text, entry);
         const last = items.at(-1);
         if (item?.kind === "compacted" && last?.kind === "compacted" && !last.summary) {
           last.summary = item.summary;
@@ -259,7 +277,9 @@ export function buildConversation(entries: readonly unknown[]): ConversationItem
             (block) =>
               `data:${block.source?.media_type ?? "image/png"};base64,${block.source?.data}`,
           );
-        const item = userItem(id, blockText(blocks), entry);
+        const { moved, text } = withoutMove(id, blockText(blocks), entry);
+        if (moved) items.push(moved);
+        const item = userItem(id, text, entry);
         if (item?.kind === "user" && images.length) item.images = images;
         else if (!item && images.length && !entry.isMeta) {
           items.push({

@@ -5,7 +5,11 @@ describe("dockTabsFor", () => {
   it("gives chats files instead of changes", () => {
     expect(dockTabsFor("chat")).toEqual(["files", "browser", "shell", "notes"]);
     expect(dockTabsFor("worktree")).toEqual(["changes", "browser", "shell", "notes"]);
-    expect(dockTabsFor("folder")).toEqual(["changes", "browser", "shell", "notes"]);
+  });
+
+  it("leaves changes out of a task in a plain folder", () => {
+    expect(dockTabsFor("folder")).toEqual(["browser", "shell", "notes"]);
+    expect(dockTab("folder", "changes")).toBe("browser");
   });
 });
 
@@ -32,5 +36,24 @@ describe("dockFor", () => {
       tab: "browser",
       expanded: true,
     });
+  });
+});
+
+describe("a conversation that moved to a branch", () => {
+  it("keeps files after changes while its folder has files", () => {
+    expect(dockTabsFor("worktree", true)).toEqual([
+      "changes",
+      "files",
+      "browser",
+      "shell",
+      "notes",
+    ]);
+    expect(dockTabsFor("chat", true)).toEqual(["files", "browser", "shell", "notes"]);
+  });
+
+  it("keeps a stored files tab once the conversation branches", () => {
+    const stored = { open: true, tab: "files" as const, expanded: false };
+    expect(dockFor("worktree", stored, true).tab).toBe("files");
+    expect(dockFor("worktree", stored, false).tab).toBe("changes");
   });
 });

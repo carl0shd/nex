@@ -2,21 +2,31 @@ import { spawn } from "child_process";
 import { mkdirSync } from "fs";
 import * as agentAccountRepo from "@native/db/repositories/agent-account.repo";
 import * as agentRepo from "@native/db/repositories/agent.repo";
-import * as projectRepo from "@native/db/repositories/project.repo";
 import * as sessionRepo from "@native/db/repositories/session.repo";
-import type { Session, UpdateSessionInput } from "@native/db/types";
-import { parseRefineOutput, refinedBranch } from "@native/chats/refine-title-parse";
+import * as terminalRepo from "@native/db/repositories/terminal.repo";
+import type { Session } from "@native/db/types";
+import { readTranscript } from "@native/agents/transcript";
+import {
+  FALLBACK_SLUG,
+  conversationDigest,
+  parseBranchOutput,
+  parseRefineOutput,
+  ruleSlug,
+} from "@native/chats/refine-title-parse";
 import { publishSession } from "@native/chats/session-events";
-import { isBranchPushed, refExists, renameBranch } from "@native/git/git";
 import { getNexDir } from "@native/paths";
 
 const TIMEOUT_MS = 30_000;
 const MAX_OUTPUT = 1024 * 1024;
+const FALLBACK_BRANCH = "new-branch";
 
-const SYSTEM_PROMPT =
-  'You name coding tasks. Given the user message, return JSON {"title": short sentence-case title in the language of the message, max 6 words, "branch": git branch slug in English, lowercase kebab-case, 2-5 words, no prefix}. Output only the JSON.';
+const TITLE_PROMPT =
+  'You name conversations. Given the user message, return JSON {"title": short sentence-case title in the language of the message, max 6 words}. Output only the JSON.';
 
-const HAIKU_ARGS = [
+const BRANCH_PROMPT =
+  'You name git branches. Given a conversation between a user and Claude, return JSON {"branch": git branch slug in English for the code change it is about, lowercase kebab-case, 2-5 words, no prefix}. Output only the JSON.';
+
+const haikuArgs = (systemPrompt: string) => [
   "-p",
   "--model",
   "haiku",
@@ -30,7 +40,7 @@ const HAIKU_ARGS = [
   "--strict-mcp-config",
   "--disable-slash-commands",
   "--system-prompt",
-  SYSTEM_PROMPT,
+  systemPrompt,
 ];
 
 function claudeFor(session: Session) {
@@ -45,11 +55,16 @@ function claudeFor(session: Session) {
   return { command: agent.command, env };
 }
 
-function askHaiku(command: string, env: NodeJS.ProcessEnv, message: string): Promise<string> {
+export function askHaiku(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  message: string,
+  systemPrompt: string,
+): Promise<string> {
   const cwd = getNexDir();
   mkdirSync(cwd, { recursive: true });
   return new Promise((resolve, reject) => {
-    const child = spawn(command, HAIKU_ARGS, { cwd, env });
+    const child = spawn(command, haikuArgs(systemPrompt), { cwd, env });
     let stdout = "";
     const timer = setTimeout(() => child.kill(), TIMEOUT_MS);
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -70,45 +85,42 @@ function askHaiku(command: string, env: NodeJS.ProcessEnv, message: string): Pro
   });
 }
 
-async function branchRename(session: Session, proposed: string): Promise<string | null> {
-  const project = projectRepo.getById(session.projectId);
-  if (!project || session.kind !== "worktree" || !session.branch) return null;
-  const next = refinedBranch(proposed, project.branchPrefix);
-  if (!next || next === session.branch) return null;
-  const [pushed, taken, takenOnOrigin] = await Promise.all([
-    isBranchPushed(project.path, session.branch),
-    refExists(project.path, `refs/heads/${next}`),
-    refExists(project.path, `refs/remotes/origin/${next}`),
-  ]);
-  if (pushed || taken || takenOnOrigin) return null;
-  await renameBranch(project.path, session.branch, next);
-  return next;
-}
-
-export async function refineSessionTitle(
-  sessionId: string,
-  message: string,
-  options: { branch: boolean },
-): Promise<void> {
+export async function refineSessionTitle(sessionId: string, message: string): Promise<void> {
   const started = sessionRepo.getById(sessionId);
   if (!started || !message.trim()) return;
   try {
     const claude = claudeFor(started);
     if (!claude) return;
-    const proposal = parseRefineOutput(await askHaiku(claude.command, claude.env, message));
+    const proposal = parseRefineOutput(
+      await askHaiku(claude.command, claude.env, message, TITLE_PROMPT),
+    );
     const current = sessionRepo.getById(sessionId);
-    if (!proposal || !current || current.archived) return;
-    const patch: UpdateSessionInput = {};
-    if (proposal.title && current.title === started.title) patch.title = proposal.title;
-    if (options.branch && proposal.branch && current.branch === started.branch) {
-      const branch = await branchRename(current, proposal.branch).catch(() => null);
-      if (branch) patch.branch = branch;
-    }
-    if (patch.title !== undefined || patch.branch !== undefined)
-      sessionRepo.update(sessionId, patch);
+    if (!proposal?.title || !current || current.archived) return;
+    if (current.title === started.title) sessionRepo.update(sessionId, { title: proposal.title });
   } catch {
     return;
   } finally {
     publishSession(sessionId);
+  }
+}
+
+function fallbackBranch(session: Session): string {
+  const slug = session.title ? ruleSlug(session.title) : FALLBACK_SLUG;
+  return slug === FALLBACK_SLUG ? FALLBACK_BRANCH : slug;
+}
+
+export async function nameBranchFromConversation(session: Session): Promise<string> {
+  const claude = claudeFor(session);
+  const terminal = terminalRepo.getBySession(session.id).find((item) => item.type === "agent");
+  const entries = terminal ? readTranscript(terminal.id, null).entries : [];
+  const digest = conversationDigest(session.title, entries);
+  if (!claude || !digest) return fallbackBranch(session);
+  try {
+    const answer = parseBranchOutput(
+      await askHaiku(claude.command, claude.env, digest, BRANCH_PROMPT),
+    );
+    return answer ?? fallbackBranch(session);
+  } catch {
+    return fallbackBranch(session);
   }
 }
