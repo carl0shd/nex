@@ -806,6 +806,7 @@ export function AppTaskAgent({
           files={files}
           commands={commands}
           onSubmit={submit}
+          onSendNow={working && !request ? sendNow : undefined}
           onStop={stop}
         />
       )}

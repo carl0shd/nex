@@ -3,7 +3,7 @@ import { useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { useShallow } from "zustand/react/shallow";
 import { ChangesView } from "@/components/changes/changes-view";
-import { relativeTo } from "@/components/files/file-kind";
+import { relativeTo } from "@/lib/file-paths";
 import { AppEnvBanner, AppEnvButton } from "@/components/environment/app-task-environment";
 import { ResizeHandle } from "@/components/primitives/resize-handle";
 import { AppTaskAgent, type AgentHandle } from "@/components/task/app-task-agent";
@@ -89,7 +89,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
   const openFocus = useWorkspaceStore((s) => s.openFocus);
   const fromChat = useAgentDialogStore((s) => s.fromChat);
   const fileRequest = useWorkspaceStore((s) =>
-    s.fileRequest?.sessionId === sessionId && s.fileRequest.diff ? s.fileRequest : null,
+    s.fileRequest?.sessionId === sessionId ? s.fileRequest : null,
   );
   const chosenView = useWorkspaceStore((s) => s.taskViews[sessionId] ?? "agent");
   const setTaskView = useWorkspaceStore((s) => s.setTaskView);
@@ -109,7 +109,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
         if (next === "agent") requestAnimationFrame(() => agentRef.current?.focusReply());
       },
     })),
-    { enabled: focused },
+    { enabled: focused, ignoreInputs: false },
   );
   const [shellFocus, setShellFocus] = useState<string>();
   const agentRef = useRef<AgentHandle>(null);

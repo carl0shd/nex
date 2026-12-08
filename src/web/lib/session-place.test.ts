@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { Project, Session, Workspace } from "@native/db/types";
-import {
-  filesFolder,
-  isAutomatic,
-  isChat,
-  sessionPlace,
-  wasConversation,
-} from "@/lib/session-place";
+import { isAutomatic, isChat, sessionPlace, wasConversation } from "@/lib/session-place";
 
 const workspace = { id: "w1", name: "Acme" } as Workspace;
 const code = { id: "p1", workspaceId: "w1", name: "storefront", kind: "code" } as Project;
@@ -54,31 +48,5 @@ describe("wasConversation", () => {
       }),
     ).toBe(false);
     expect(wasConversation({ id: "s3", kind: "chat", notesPath: "/nex/notes/s3.md" })).toBe(false);
-  });
-});
-
-describe("filesFolder", () => {
-  it("keeps a branched conversation's files in its chat folder", () => {
-    expect(
-      filesFolder({
-        id: "s1",
-        kind: "worktree",
-        notesPath: "/nex/notes/s1.md",
-        projectId: "p1",
-        worktreePath: "/repo/.worktrees/fix-tax",
-      }),
-    ).toBe("/nex/chats/p1/s1");
-  });
-
-  it("uses the working folder of a conversation that hasn't branched", () => {
-    expect(
-      filesFolder({
-        id: "s3",
-        kind: "chat",
-        notesPath: "/nex/notes/s3.md",
-        projectId: "p1",
-        worktreePath: "/nex/chats/p1/s3",
-      }),
-    ).toBe("/nex/chats/p1/s3");
   });
 });

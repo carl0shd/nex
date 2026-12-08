@@ -24,15 +24,15 @@ function show(sessionId: string, view: NexView) {
   else placeQuietly(sessionId, view);
 }
 
-function openFile({ sessionId, path, line, diff }: OpenFile) {
+function openFile({ sessionId, path, line }: OpenFile) {
   if (isViewing(sessionId, store())) {
-    store().revealFile(sessionId, { path, line, diff });
+    store().revealFile(sessionId, { path, line });
     return;
   }
   useWorkspaceStore.setState((state) => ({
-    fileRequest: { sessionId, path, line, diff, request: (state.fileRequest?.request ?? 0) + 1 },
+    fileRequest: { sessionId, path, line, request: (state.fileRequest?.request ?? 0) + 1 },
   }));
-  placeQuietly(sessionId, diff ? "changes" : "files");
+  placeQuietly(sessionId, "changes");
 }
 
 function alert(sessionId: string, message: string) {

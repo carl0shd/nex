@@ -69,7 +69,7 @@ describe("nexNote", () => {
     expect(note).toContain("That is the user's main checkout");
     expect(note).toContain("never change it");
     expect(note).toContain("call start_branch yourself");
-    expect(note).toContain("Files you create in your working folder, /nex/chats/p1/s1");
+    expect(note).toContain("create files in your working folder, /nex/chats/p1/s1");
     expect(note).not.toContain("branches here start with");
     expect(note).not.toContain("work in it directly");
   });

@@ -212,6 +212,7 @@ export const RichEditor = memo(function RichEditor({
   files = NO_FILES,
   commands = NO_COMMANDS,
   onSubmit,
+  onSubmitNow,
   onAttachFiles,
   onPasteText,
   onHistory,
@@ -227,6 +228,7 @@ export const RichEditor = memo(function RichEditor({
   files?: readonly WorktreeFile[];
   commands?: readonly SlashCommand[];
   onSubmit?: (text: string) => void;
+  onSubmitNow?: (text: string) => void;
   onAttachFiles?: (files: File[]) => void;
   onPasteText?: (text: string) => void;
   onHistory?: (direction: "older" | "newer", text: string) => string | null;
@@ -240,6 +242,7 @@ export const RichEditor = memo(function RichEditor({
   const [bridge] = useState(createPickerBridge);
   const callbacks = useRef({
     onSubmit,
+    onSubmitNow,
     onAttachFiles,
     onPasteText,
     onHistory,
@@ -249,6 +252,7 @@ export const RichEditor = memo(function RichEditor({
   useEffect(() => {
     callbacks.current = {
       onSubmit,
+      onSubmitNow,
       onAttachFiles,
       onPasteText,
       onHistory,
@@ -326,6 +330,14 @@ export const RichEditor = memo(function RichEditor({
               editor.commands.clearContent(true);
               return true;
             },
+            "Mod-Enter": ({ editor }) => {
+              const { onSubmitNow } = callbacks.current;
+              if (!onSubmitNow) return true;
+              const text = serialize(editor);
+              onSubmitNow(text);
+              if (text) editor.commands.clearContent(true);
+              return true;
+            },
             "Shift-Enter": ({ editor }) => editor.commands.setHardBreak(),
             ArrowUp: ({ editor }) => browseHistory(editor, "older"),
             ArrowDown: ({ editor }) => browseHistory(editor, "newer"),
@@ -338,6 +350,12 @@ export const RichEditor = memo(function RichEditor({
 
   const [content] = useState(defaultContent);
   const [editorProps] = useState(() => ({
+    handleKeyDown(_view: EditorView, event: KeyboardEvent) {
+      const sendKey = event.key === "Enter" && event.metaKey && !event.shiftKey && !event.altKey;
+      // ⌘↵ also toggles focus app-wide; while it means "send now" here, the event stops here.
+      if (sendKey && callbacks.current.onSubmitNow) event.stopPropagation();
+      return false;
+    },
     handlePaste(view: EditorView, event: ClipboardEvent) {
       const data = event.clipboardData;
       if (!data) return false;
@@ -487,7 +505,11 @@ export const RichEditor = memo(function RichEditor({
   });
 
   return (
-    <div ref={rootRef} className="relative px-3.5 pt-3 pb-1 text-sm leading-6 text-ink">
+    <div
+      ref={rootRef}
+      data-composer-editor
+      className="relative px-3.5 pt-3 pb-1 text-sm leading-6 text-ink"
+    >
       <EditorContent
         editor={editor}
         className="composer-editor max-h-60 overflow-y-auto [--editor-min-height:48px]"

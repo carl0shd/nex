@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { registerCustomCSSVariableTheme, type CodeViewItem } from "@pierre/diffs";
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react";
 import { DiffFileHeader, type ChangedFile, type DiffLayout } from "@/components/changes/diff-file";
+import { useCollapseMotion } from "@/components/changes/use-collapse-motion";
 import type { LineRange } from "@/lib/diff-range";
 import { readDiffTextSelection } from "@/lib/diff-text-selection";
 import { getTheme } from "@/lib/theme";
@@ -13,11 +14,13 @@ const THEME = "nex";
 const RENDER_EVERYTHING_PX = 1_000_000;
 
 const DIFF_UNSAFE_CSS = `
-  [data-code] { scrollbar-gutter: auto; padding-bottom: 4px; }
+  [data-code] { scrollbar-gutter: auto; padding-top: 8px; padding-bottom: 2px; }
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { border-radius: 99px; background: var(--line-strong); }
   [data-code], [data-content], [data-line] { user-select: text; cursor: text; }
+  /* A square fill behind the header's own rounded edge, so pinned it still reads as the card's top. */
+  [data-diffs-header][data-sticky] { z-index: 2; background-color: var(--surface); }
   [data-gutter], [data-column-number], [data-line-number-content], [data-separator] {
     user-select: none;
     cursor: default;
@@ -49,10 +52,11 @@ const LAYOUT = {
   panel: { gap: 10, paddingTop: 12, paddingBottom: 96 },
 };
 
-// CodeView estimates unmeasured files from these; they must match DiffFileHeader and the line CSS.
+// CodeView never measures these; they must match DiffFileHeader and the line CSS. Its model has no top
+// padding under a header, so paddingBottom carries the code's 8px top, 2px bottom and 6px scrollbar.
 const ITEM_METRICS = {
-  card: { diffHeaderHeight: 36, lineHeight: 20 },
-  panel: { diffHeaderHeight: 44, lineHeight: 21 },
+  card: { diffHeaderHeight: 36, lineHeight: 20, paddingBottom: 16 },
+  panel: { diffHeaderHeight: 44, lineHeight: 21, paddingBottom: 16 },
 };
 
 export function DiffList({
@@ -95,10 +99,11 @@ export function DiffList({
     return () => container.removeEventListener("mouseup", pickText);
   }, []);
 
+  const shown = useCollapseMotion(containerRef, expanded, ITEM_METRICS[variant].diffHeaderHeight);
   const items = useMemo<CodeViewItem[]>(
     () =>
       files.map((file) => {
-        const collapsed = !expanded.includes(file.path);
+        const collapsed = !shown.includes(file.path);
         return {
           id: file.path,
           type: "diff",
@@ -107,7 +112,7 @@ export function DiffList({
           version: (file.version ?? 0) * 2 + (collapsed ? 1 : 0),
         };
       }),
-    [files, expanded],
+    [files, shown],
   );
 
   const options = useMemo(
@@ -119,7 +124,7 @@ export function DiffList({
       preferredHighlighter: "shiki-js" as const,
       lineDiffType: "word" as const,
       hunkSeparators: "line-info" as const,
-      stickyHeaders: variant === "panel",
+      stickyHeaders: true,
       enableLineSelection: true,
       unsafeCSS: DIFF_UNSAFE_CSS,
       layout: LAYOUT[variant],
@@ -139,6 +144,14 @@ export function DiffList({
     const config = view.config as { overscrollSize: number; intersectionObserverMargin: number };
     config.overscrollSize = RENDER_EVERYTHING_PX;
     config.intersectionObserverMargin = RENDER_EVERYTHING_PX;
+    // With everything rendered the sticky scaffold has nothing to page, and its random offset (or any
+    // height still sliding) moves the whole list; a static list never drops what is above the viewport.
+    const scaffold = view as unknown as {
+      getFitPerfectlyOverscroll: () => number;
+      stickyContainer: HTMLElement;
+    };
+    scaffold.getFitPerfectlyOverscroll = () => RENDER_EVERYTHING_PX;
+    scaffold.stickyContainer.style.position = "static";
   }, []);
 
   const byPath = useMemo(() => new Map(files.map((file) => [file.path, file])), [files]);
@@ -162,7 +175,7 @@ export function DiffList({
           <DiffFileHeader
             file={file}
             variant={variant}
-            expanded={!item.collapsed}
+            expanded={expanded.includes(file.path)}
             onToggle={onToggle ? () => onToggle(file.path) : undefined}
           />
         );

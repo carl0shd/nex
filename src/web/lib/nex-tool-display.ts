@@ -24,7 +24,6 @@ interface NexRow {
 const VIEW_LABELS: Record<NexView, string> = {
   agent: "the conversation",
   changes: "Changes",
-  files: "Files",
   browser: "Browser",
   shell: "Shell",
   notes: "Notes",

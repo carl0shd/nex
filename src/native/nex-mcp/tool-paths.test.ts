@@ -47,11 +47,9 @@ describe("patchTouches", () => {
 });
 
 describe("viewsFor", () => {
-  it("gives chats files and tasks changes", () => {
-    expect(viewsFor("chat")).toContain("files");
-    expect(viewsFor("chat")).not.toContain("changes");
-    expect(viewsFor("worktree")).toContain("changes");
-    expect(viewsFor("folder")).not.toContain("files");
-    expect(viewsFor("worktree", true)).toEqual(expect.arrayContaining(["changes", "files"]));
+  it("gives only tasks on a branch changes", () => {
+    expect(viewsFor("worktree")).toEqual(["agent", "changes", "browser", "shell", "notes"]);
+    expect(viewsFor("chat")).toEqual(["agent", "browser", "shell", "notes"]);
+    expect(viewsFor("folder")).not.toContain("changes");
   });
 });
