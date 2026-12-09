@@ -1,6 +1,6 @@
 {
   "name": "nex",
-  "version": "2.5.2",
+  "version": "2.5.3",
   "private": true,
   "description": "Run Claude Code on many tasks at once, each in its own worktree and environment.",
   "author": "Carlos Villalobos",
