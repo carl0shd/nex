@@ -18,12 +18,10 @@ export interface StripItem {
   card: ReactNode;
 }
 
-export interface StripRowGroup {
-  id: string;
-  name: string;
-  waiting: boolean;
+export interface StripTabs {
   header: ReactNode;
-  items: StripItem[];
+  activeId: string;
+  bar: ReactNode;
 }
 
 export function StripSummary({
@@ -67,24 +65,16 @@ type MapEntry = Pick<StripItem, "id" | "name" | "waiting">;
 function ScrollMap({
   items,
   visible,
-  orientation,
   onJump,
 }: {
   items: readonly MapEntry[];
   visible: ReadonlySet<string>;
-  orientation: "horizontal" | "vertical";
   onJump: (id: string) => void;
 }) {
-  const vertical = orientation === "vertical";
   return (
     <nav
       aria-label="Scroll position"
-      className={cn(
-        "absolute flex gap-[3px]",
-        vertical
-          ? "top-1/2 right-1 h-[min(240px,50%)] w-5 -translate-y-1/2 flex-col"
-          : "bottom-1 left-1/2 h-5 w-[360px] -translate-x-1/2",
-      )}
+      className="absolute bottom-1 left-1/2 flex h-5 w-[360px] -translate-x-1/2 gap-[3px]"
     >
       {items.map((item) => {
         const shown = visible.has(item.id);
@@ -95,15 +85,11 @@ function ScrollMap({
             title={item.name}
             aria-label={`Show ${item.name}`}
             onClick={() => onJump(item.id)}
-            className={cn(
-              "group/segment flex flex-1 cursor-pointer items-center",
-              vertical && "justify-center",
-            )}
+            className="group/segment flex flex-1 cursor-pointer items-center"
           >
             <span
               className={cn(
-                "interactive rounded-full",
-                vertical ? "h-full w-1" : "h-1 w-full",
+                "interactive h-1 w-full rounded-full",
                 item.waiting
                   ? shown
                     ? "bg-orange/75"
@@ -275,7 +261,6 @@ function StripRow({
       <ScrollMap
         items={items}
         visible={visible}
-        orientation="horizontal"
         onJump={(id) => {
           jump(id);
           onSelect?.(id);
@@ -285,63 +270,31 @@ function StripRow({
   );
 }
 
-function WorkspaceRows({
-  groups,
-  initialId,
-  onSelect,
-  onReorder,
-}: {
-  groups: readonly StripRowGroup[];
-  initialId?: string;
-  onSelect?: (id: string) => void;
-  onReorder?: (ids: string[]) => void;
-}) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
-  const visible = useVisible(scrollerRef, "data-row-id", idsOf(groups));
-  useScrollMemory(scrollerRef, "rows", "scrollTop");
-
-  const jumpToRow = (rowId: string, behavior: ScrollBehavior = "smooth") => {
-    const scroller = scrollerRef.current;
-    const row = scroller?.querySelector<HTMLElement>(`[data-row-id="${rowId}"]`);
-    if (scroller && row) scroller.scrollTo({ top: row.offsetTop - scroller.offsetTop, behavior });
-  };
-  useInitialJump(initialId, (id, behavior) => {
-    const group = groups.find((candidate) => candidate.items.some((item) => item.id === id));
-    if (group) jumpToRow(group.id, behavior);
-  });
-
+function TabbedTasks({ items, tabs }: { items: readonly StripItem[]; tabs: StripTabs }) {
   return (
-    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-      <div
-        ref={scrollerRef}
-        className="flex min-h-0 flex-1 snap-y snap-mandatory flex-col overflow-x-hidden overflow-y-auto no-scrollbar"
-      >
-        {groups.map((group) => (
-          <section
-            key={group.id}
-            data-row-id={group.id}
-            aria-label={group.name}
-            className="flex h-full shrink-0 snap-start flex-col"
-          >
-            <div className="flex h-9 shrink-0 items-center px-3">{group.header}</div>
-            <StripRow
-              scrollKey={`row:${group.id}`}
-              items={group.items}
-              initialId={initialId}
-              onSelect={onSelect}
-              onReorder={onReorder}
-            />
-          </section>
-        ))}
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col px-3 pt-1 pb-3">
+      <div className="relative min-h-0 flex-1">
+        {items.map((item) => {
+          const active = item.id === tabs.activeId;
+          return (
+            <div
+              key={item.id}
+              data-strip-id={active ? item.id : undefined}
+              inert={!active}
+              className={cn("absolute inset-0 flex", !active && "invisible")}
+            >
+              {item.card}
+            </div>
+          );
+        })}
       </div>
-      <ScrollMap items={groups} visible={visible} orientation="vertical" onJump={jumpToRow} />
     </div>
   );
 }
 
 export function AgentStrip({
   items,
-  groups,
+  tabs,
   summary,
   initialId,
   trailing,
@@ -349,7 +302,7 @@ export function AgentStrip({
   onReorder,
 }: {
   items: readonly StripItem[];
-  groups?: readonly StripRowGroup[];
+  tabs?: StripTabs;
   summary: ReactNode;
   initialId?: string;
   trailing?: ReactNode;
@@ -357,22 +310,16 @@ export function AgentStrip({
   onReorder?: (ids: string[]) => void;
 }) {
   const stripRef = useRef<HTMLDivElement>(null);
-  usePublishOnScreen(
-    stripRef,
-    groups ? groups.map((group) => `${group.id}:${idsOf(group.items)}`).join("\n\n") : idsOf(items),
-  );
+  usePublishOnScreen(stripRef, tabs ? `${tabs.activeId}\n\n${idsOf(items)}` : idsOf(items));
   return (
     <div ref={stripRef} className="relative flex min-w-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center px-3">
+      <div className="flex h-11 shrink-0 items-center gap-2 px-3">
         <GlassPill>{summary}</GlassPill>
+        {tabs?.header}
+        {tabs && <div className="flex min-w-0 flex-1 items-center gap-1.5">{tabs.bar}</div>}
       </div>
-      {groups ? (
-        <WorkspaceRows
-          groups={groups}
-          initialId={initialId}
-          onSelect={onSelect}
-          onReorder={onReorder}
-        />
+      {tabs ? (
+        <TabbedTasks items={items} tabs={tabs} />
       ) : (
         <StripRow
           scrollKey="strip"

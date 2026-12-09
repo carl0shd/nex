@@ -15,6 +15,7 @@ import { TaskCard } from "@/components/task/task-card";
 import { TaskHeader, type TaskStatus } from "@/components/task/task-header";
 import { TaskTabBar, type TaskView } from "@/components/task/task-tab-bar";
 import { stripCardMaxWidth } from "@/lib/agent-strip";
+import { cn } from "@/lib/utils";
 import { prefillTerminal } from "@/lib/terminal-prefill";
 import { rememberCard } from "@/lib/view-morph";
 import {
@@ -61,7 +62,7 @@ const STATUS: Record<"idle" | "running" | "waiting", TaskStatus> = {
   waiting: "waiting",
 };
 
-export function AppTaskCard({ sessionId }: { sessionId: string }) {
+export function AppTaskCard({ sessionId, fill = false }: { sessionId: string; fill?: boolean }) {
   const session = useWorkspaceStore((s) => s.sessions.find((item) => item.id === sessionId));
   const place = useWorkspaceStore(
     useShallow((s) => {
@@ -155,7 +156,7 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
 
   return (
     <div
-      className="relative flex h-full"
+      className={cn("relative flex h-full", fill && "w-full")}
       onPointerDownCapture={(event) => {
         // Selecting re-centers the strip, which would slide a button away before its click lands.
         if (event.target instanceof Element && event.target.closest("header button")) return;
@@ -167,10 +168,14 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
         state={status === "waiting" ? "waiting" : focused ? "focused" : "rest"}
         className="h-full"
         ref={taskRef}
-        style={{
-          width: Math.max(MIN_CARD_WIDTH, session.width),
-          maxWidth: stripCardMaxWidth(MIN_CARD_WIDTH),
-        }}
+        style={
+          fill
+            ? { width: "100%" }
+            : {
+                width: Math.max(MIN_CARD_WIDTH, session.width),
+                maxWidth: stripCardMaxWidth(MIN_CARD_WIDTH),
+              }
+        }
       >
         <TaskHeader
           title={session.title || session.name}
@@ -309,21 +314,23 @@ export function AppTaskCard({ sessionId }: { sessionId: string }) {
         )}
         {view === "shell" && <AppTaskShell sessionId={sessionId} focusId={shellFocus} />}
       </TaskCard>
-      <ResizeHandle
-        width={Math.max(MIN_CARD_WIDTH, session.width)}
-        min={MIN_CARD_WIDTH}
-        measure={() => {
-          const task = taskRef.current;
-          if (!task) return { width: session.width, max: MIN_CARD_WIDTH };
-          const max = parseFloat(getComputedStyle(task).maxWidth);
-          return { width: task.offsetWidth, max: Number.isFinite(max) ? max : Infinity };
-        }}
-        onResize={(width) => {
-          if (taskRef.current) taskRef.current.style.width = `${width}px`;
-        }}
-        onCommit={(width) => setTaskWidth(sessionId, width)}
-        className="absolute inset-y-6 -right-2.5 w-2.5"
-      />
+      {!fill && (
+        <ResizeHandle
+          width={Math.max(MIN_CARD_WIDTH, session.width)}
+          min={MIN_CARD_WIDTH}
+          measure={() => {
+            const task = taskRef.current;
+            if (!task) return { width: session.width, max: MIN_CARD_WIDTH };
+            const max = parseFloat(getComputedStyle(task).maxWidth);
+            return { width: task.offsetWidth, max: Number.isFinite(max) ? max : Infinity };
+          }}
+          onResize={(width) => {
+            if (taskRef.current) taskRef.current.style.width = `${width}px`;
+          }}
+          onCommit={(width) => setTaskWidth(sessionId, width)}
+          className="absolute inset-y-6 -right-2.5 w-2.5"
+        />
+      )}
     </div>
   );
 }
