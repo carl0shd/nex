@@ -34,10 +34,6 @@ export function TaskRow({
   const waiting = task.status === "waiting";
   const minimized = Boolean(task.minimized) || dim;
   const hasMenu = Boolean(onMinimize || onClose || onFocus);
-  const run = (action?: () => void) => () => {
-    setMenuOpen(false);
-    action?.();
-  };
   const row = (
     <button
       type="button"
@@ -84,22 +80,61 @@ export function TaskRow({
   );
   if (!hasMenu) return row;
   return (
-    <AnchoredPopover
+    <TaskMenu
       open={menuOpen}
       onOpenChange={setMenuOpen}
-      align="end"
-      side="bottom"
-      strategy="fixed"
+      minimized={Boolean(task.minimized)}
+      closeLabel={closeLabel}
+      onFocus={onFocus}
+      onMinimize={onMinimize}
+      onClose={onClose}
       trigger={row}
+    />
+  );
+}
+
+export function TaskMenu({
+  open,
+  onOpenChange,
+  minimized,
+  closeLabel,
+  side = "bottom",
+  onFocus,
+  onMinimize,
+  onClose,
+  trigger,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  minimized: boolean;
+  closeLabel: string;
+  side?: "bottom" | "right";
+  onFocus?: () => void;
+  onMinimize?: (minimized: boolean) => void;
+  onClose?: () => void;
+  trigger: ReactNode;
+}) {
+  const run = (action?: () => void) => () => {
+    onOpenChange(false);
+    action?.();
+  };
+  return (
+    <AnchoredPopover
+      open={open}
+      onOpenChange={onOpenChange}
+      align="end"
+      side={side}
+      strategy="fixed"
+      trigger={trigger}
     >
-      <Menu width={200}>
+      <Menu width={200} origin={side === "right" ? "bottom left" : "top"}>
         {onFocus && (
           <MenuItem icon={Maximize2} onSelect={run(onFocus)}>
             Open in focus
           </MenuItem>
         )}
         {onMinimize &&
-          (task.minimized ? (
+          (minimized ? (
             <MenuItem icon={GalleryHorizontalEnd} onSelect={run(() => onMinimize(false))}>
               Show in Tasks
             </MenuItem>

@@ -18,7 +18,7 @@ export function TaskGroupingToggle({
       value={value}
       onChange={onChange}
       icons={{ none: GalleryHorizontalEnd, workspace: Rows3 }}
-      labels={{ none: "All tasks in one row", workspace: "One row per workspace" }}
+      labels={{ none: "All tasks in one row", workspace: "One task at a time, as tabs" }}
       className="-mr-2.5"
     />
   );

@@ -1,4 +1,4 @@
-import { Fragment, type ComponentType, type ReactNode } from "react";
+import { Fragment, useState, type ComponentType, type ReactNode } from "react";
 import {
   GalleryHorizontalEnd,
   GitBranch,
@@ -8,6 +8,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import GlideMenu from "@/components/primitives/glide-menu";
+import { TaskMenu } from "@/components/sidebar/task-row";
 import { SavedAgentTile } from "@/components/agents/saved-agent-tile";
 import { cn } from "@/lib/utils";
 import type { SidebarEntry, SidebarSections } from "@/components/sidebar/types";
@@ -19,12 +20,14 @@ function RailButton({
   label,
   active = false,
   onClick,
+  onContextMenu,
   className,
   children,
 }: {
   label: string;
   active?: boolean;
   onClick?: () => void;
+  onContextMenu?: () => void;
   className?: string;
   children: ReactNode;
 }) {
@@ -34,6 +37,13 @@ function RailButton({
       aria-label={label}
       title={label}
       onClick={onClick}
+      onContextMenu={
+        onContextMenu &&
+        ((event) => {
+          event.preventDefault();
+          onContextMenu();
+        })
+      }
       data-menu-row
       className={cn(
         "interactive press relative flex size-9 cursor-pointer items-center justify-center rounded-[9px] select-none",
@@ -48,6 +58,13 @@ function RailButton({
 
 function RailGlyph({ icon: Icon, size = 16 }: { icon: RailIcon; size?: number }) {
   return <Icon width={size} height={size} strokeWidth={2} />;
+}
+
+export interface RailTaskActions {
+  onSelectTask?: (taskId: string) => void;
+  onFocusTask?: (taskId: string) => void;
+  onMinimizeTask?: (taskId: string, minimized: boolean) => void;
+  onCloseTask?: (taskId: string) => void;
 }
 
 const BADGE = { running: "bg-green", waiting: "bg-orange", idle: null } as const;
@@ -82,6 +99,44 @@ function EntryMark({ entry, active }: { entry: SidebarEntry; active: boolean }) 
   );
 }
 
+function RailEntry({
+  entry,
+  active,
+  actions,
+}: {
+  entry: SidebarEntry;
+  active: boolean;
+  actions: RailTaskActions;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { onSelectTask, onFocusTask, onMinimizeTask, onCloseTask } = actions;
+  const button = (
+    <RailButton
+      label={railLabel(entry)}
+      active={active}
+      onClick={() => onSelectTask?.(entry.id)}
+      onContextMenu={() => setMenuOpen(true)}
+      className="h-8"
+    >
+      <EntryMark entry={entry} active={active} />
+    </RailButton>
+  );
+  if (!onFocusTask && !onMinimizeTask && !onCloseTask) return button;
+  return (
+    <TaskMenu
+      open={menuOpen}
+      onOpenChange={setMenuOpen}
+      minimized={Boolean(entry.minimized)}
+      closeLabel="Close conversation"
+      side="right"
+      onFocus={onFocusTask && (() => onFocusTask(entry.id))}
+      onMinimize={onMinimizeTask && ((minimized) => onMinimizeTask(entry.id, minimized))}
+      onClose={onCloseTask && (() => onCloseTask(entry.id))}
+      trigger={button}
+    />
+  );
+}
+
 function railLabel(entry: SidebarEntry): string {
   const state = entry.status === "waiting" ? "needs you" : entry.status;
   return `${entry.title} · ${state} · ${entry.project ?? entry.workspace.name}`;
@@ -92,7 +147,7 @@ export function SidebarRail({
   activeTaskId,
   overviewActive = true,
   tasksActive = false,
-  onSelectTask,
+  taskActions = {},
   onOpenAgent,
   onOverview,
   onTasks,
@@ -105,7 +160,7 @@ export function SidebarRail({
   activeTaskId?: string;
   overviewActive?: boolean;
   tasksActive?: boolean;
-  onSelectTask?: (taskId: string) => void;
+  taskActions?: RailTaskActions;
   onOpenAgent?: (agentId: string) => void;
   onOverview?: () => void;
   onTasks?: () => void;
@@ -165,15 +220,12 @@ export function SidebarRail({
               <span className="my-1.5 h-px w-3 shrink-0 bg-line-tree" />
             )}
             {entries.map((task) => (
-              <RailButton
+              <RailEntry
                 key={task.id}
-                label={railLabel(task)}
+                entry={task}
                 active={task.id === activeTaskId}
-                onClick={() => onSelectTask?.(task.id)}
-                className="h-8"
-              >
-                <EntryMark entry={task} active={task.id === activeTaskId} />
-              </RailButton>
+                actions={taskActions}
+              />
             ))}
           </Fragment>
         ))}

@@ -72,6 +72,7 @@ export function MenuSeparator() {
 
 export function MenuItem({
   icon: Icon,
+  leading,
   children,
   meta,
   description,
@@ -81,6 +82,7 @@ export function MenuItem({
   onSelect,
 }: {
   icon?: MenuIcon;
+  leading?: ReactNode;
   children: ReactNode;
   meta?: ReactNode;
   description?: ReactNode;
@@ -107,6 +109,7 @@ export function MenuItem({
           <Icon width={14} height={14} strokeWidth={2} />
         </span>
       )}
+      {leading}
       {description ? (
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate">{children}</span>

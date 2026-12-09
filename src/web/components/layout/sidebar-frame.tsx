@@ -73,7 +73,7 @@ export function SidebarFrame({
           onNewTask={actions.onNewTask}
           onOpenAgent={actions.onOpenAgent}
           onAddWorkspace={addWorkspace}
-          onSelectTask={actions.onSelectTask}
+          taskActions={actions}
           footer={
             <>
               {environments?.(true)}

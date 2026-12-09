@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, type ComponentProps } from "react";
 import { useHotkeys, type Hotkey } from "@tanstack/react-hotkeys";
 import { useNavigate } from "react-router";
 import { AddAgentSlot } from "@/components/home/add-agent-slot";
@@ -8,8 +8,10 @@ import { HomeBackdrop } from "@/components/home/home-backdrop";
 import { HomeHero } from "@/components/home/home-hero";
 import { HomeStats } from "@/components/home/home-stats";
 import { TaskGroupingToggle } from "@/components/home/task-grouping-toggle";
+import { TabPicker } from "@/components/home/tab-picker";
+import { TaskTabs } from "@/components/home/task-tabs";
 import { TasksEmpty } from "@/components/home/tasks-empty";
-import { WorkspaceRowHeader } from "@/components/home/workspace-row-header";
+import { WorkspaceSwitcher } from "@/components/home/workspace-switcher";
 import { AppTaskCard } from "@/components/task/app-task-card";
 import { AppExpandedTask } from "@/components/task-view/app-expanded-task";
 import { useFocusHotkey } from "@/components/task-view/use-focus-hotkey";
@@ -52,6 +54,8 @@ function Home(): React.JSX.Element {
   const focusedTaskId = useWorkspaceStore((s) => s.focusedTaskId);
   const focusClosing = useFocusMorphStore((s) => s.closing);
   const openTask = useWorkspaceStore((s) => s.openTask);
+  const selectTask = useWorkspaceStore((s) => s.selectTask);
+  const setTaskMinimized = useWorkspaceStore((s) => s.setTaskMinimized);
   const reorderTasks = useWorkspaceStore((s) => s.reorderTasks);
   const showTasks = useWorkspaceStore((s) => s.showTasks);
   const showOverview = useWorkspaceStore((s) => s.showOverview);
@@ -112,8 +116,24 @@ function Home(): React.JSX.Element {
     [entries, nowMs, asking],
   );
   const groups = groupByWorkspace(stripped, entries);
-  const grouped = taskGrouping === "workspace" && groups.length > 1;
-  const open = grouped ? groups.flatMap((group) => group.items) : stripped;
+  const tabbed = taskGrouping === "workspace";
+  const open = tabbed ? groups.flatMap((group) => group.items) : stripped;
+  const statusOf = new Map(statusItems.map((item) => [item.id, item.status]));
+  const tabGroup =
+    groups.find((group) => group.items.some((item) => item.id === activeTaskId)) ?? groups[0];
+  const activeTabId = tabGroup?.items.some((item) => item.id === activeTaskId)
+    ? activeTaskId
+    : tabGroup?.items[0]?.id;
+  const lastTabOf = useRef(new Map<string, string>());
+  const showStrip = !focusedTaskId || focusClosing;
+  const tabWorkspaceId = tabGroup?.workspace.id;
+  useEffect(() => {
+    if (tabWorkspaceId && activeTabId) lastTabOf.current.set(tabWorkspaceId, activeTabId);
+  }, [tabWorkspaceId, activeTabId]);
+  useEffect(() => {
+    if (tabbed && homeView === "tasks" && activeTabId && activeTabId !== activeTaskId)
+      selectTask(activeTabId);
+  }, [tabbed, homeView, activeTabId, activeTaskId, selectTask]);
   const waitingIds = new Set(
     statusItems.filter((item) => item.status === "waiting").map((item) => item.id),
   );
@@ -121,7 +141,7 @@ function Home(): React.JSX.Element {
     id: session.id,
     name: session.title || session.name,
     waiting: waitingIds.has(session.id),
-    card: <AppTaskCard sessionId={session.id} />,
+    card: <AppTaskCard sessionId={session.id} fill={tabbed} />,
   });
   const step = (offset: 1 | -1) => {
     if (open.length === 0) return;
@@ -194,7 +214,26 @@ function Home(): React.JSX.Element {
     );
   }
 
-  const showStrip = !focusedTaskId || focusClosing;
+  const tabs = (tabGroup?.items ?? []).map((item) => ({
+    id: item.id,
+    name: item.title || item.name,
+    status: statusOf.get(item.id) ?? "idle",
+  }));
+  const minimizeTab = (id: string) => {
+    const items = tabGroup?.items ?? [];
+    const index = items.findIndex((item) => item.id === id);
+    const neighbor = items[index + 1] ?? items[index - 1];
+    setTaskMinimized(id, true);
+    if (id === activeTabId && neighbor) openTask(neighbor.id);
+  };
+  const pickWorkspace = (workspaceId: string) => {
+    const group = groups.find((candidate) => candidate.workspace.id === workspaceId);
+    if (!group) return;
+    const last = lastTabOf.current.get(workspaceId);
+    const target = group.items.find((item) => item.id === last) ?? group.items[0];
+    if (target) openTask(target.id);
+  };
+
   return (
     <main className="relative flex min-w-0 flex-1">
       {backdrop}
@@ -203,27 +242,57 @@ function Home(): React.JSX.Element {
       ) : (
         <AgentStrip
           items={open.map(stripItem)}
-          groups={
-            grouped
-              ? groups.map(({ workspace, items }) => {
-                  const ids = new Set(items.map((item) => item.id));
-                  return {
-                    id: workspace.id,
-                    name: workspace.name,
-                    waiting: items.some((item) => waitingIds.has(item.id)),
-                    header: (
-                      <WorkspaceRowHeader
-                        workspace={workspace}
-                        summary={
-                          <StripSummary
-                            {...statusCounts(statusItems.filter((item) => ids.has(item.id)))}
-                          />
-                        }
+          tabs={
+            tabbed && tabGroup && activeTabId
+              ? {
+                  activeId: activeTabId,
+                  header: (
+                    <WorkspaceSwitcher
+                      currentId={tabGroup.workspace.id}
+                      onPick={pickWorkspace}
+                      workspaces={groups.map(({ workspace, items }) => {
+                        const ids = new Set(items.map((item) => item.id));
+                        return {
+                          workspace,
+                          tasks: items.length,
+                          summary: (
+                            <StripSummary
+                              {...statusCounts(statusItems.filter((item) => ids.has(item.id)))}
+                            />
+                          ),
+                        };
+                      })}
+                    />
+                  ),
+                  bar: (
+                    <>
+                      <TaskTabs
+                        activeId={activeTabId}
+                        onSelect={openTask}
+                        onClose={minimizeTab}
+                        tabs={tabs}
                       />
-                    ),
-                    items: items.map(stripItem),
-                  };
-                })
+                      <TabPicker
+                        open={tabs}
+                        activeId={activeTabId}
+                        onNew={() => showNewTask()}
+                        onOpen={openTask}
+                        closed={entries
+                          .filter(
+                            (entry) =>
+                              entry.minimized &&
+                              !entry.quiet &&
+                              entry.workspace.id === tabGroup.workspace.id,
+                          )
+                          .map((entry) => ({
+                            id: entry.id,
+                            name: entry.title,
+                            status: entry.status,
+                          }))}
+                      />
+                    </>
+                  ),
+                }
               : undefined
           }
           initialId={activeTaskId ?? undefined}
@@ -232,12 +301,10 @@ function Home(): React.JSX.Element {
           summary={
             <>
               <StripSummary {...statusCounts(statusItems)} />
-              {groups.length > 1 && (
-                <TaskGroupingToggle
-                  value={taskGrouping}
-                  onChange={(grouping) => setPref("taskGrouping", grouping)}
-                />
-              )}
+              <TaskGroupingToggle
+                value={taskGrouping}
+                onChange={(grouping) => setPref("taskGrouping", grouping)}
+              />
             </>
           }
           trailing={
