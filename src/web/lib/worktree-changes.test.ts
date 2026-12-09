@@ -64,6 +64,17 @@ describe("parseWorktreePatch", () => {
     ]);
   });
 
+  it("marks a file left out for its size and keeps its counts", () => {
+    const patch =
+      "diff --git a/big.json b/big.json\nindex 1..2 100644\n--- a/big.json\n+++ b/big.json\n";
+    const [file] = parseWorktreePatch(
+      patch,
+      [],
+      [{ path: "big.json", added: 9000, removed: 12, reason: "size" }],
+    );
+    expect(file).toMatchObject({ path: "big.json", added: 9000, removed: 12, omitted: "size" });
+  });
+
   it("returns nothing for an empty patch", () => {
     expect(parseWorktreePatch("")).toEqual([]);
   });
