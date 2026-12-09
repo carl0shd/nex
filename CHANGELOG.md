@@ -1,5 +1,11 @@
 # nex
 
+## 2.5.3
+
+### Patch Changes
+
+- 71509a8: Task tabs now show every workspace at once by default, with a badge on each tab, and you can still switch to a single workspace.
+
 ## 2.5.2
 
 ### Patch Changes
