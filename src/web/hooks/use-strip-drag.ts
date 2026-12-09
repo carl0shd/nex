@@ -16,6 +16,18 @@ const NOT_A_HANDLE = "button, input, textarea, a, [contenteditable], [role='swit
 
 type Drag = { from: number; to: number; dx: number; width: number };
 
+export interface DragTargets {
+  item: string;
+  handle: string;
+  ignore: string;
+}
+
+const CARDS: DragTargets = {
+  item: "data-strip-id",
+  handle: "[data-drag-handle]",
+  ignore: NOT_A_HANDLE,
+};
+
 function swallowNextClick() {
   const swallow = (event: MouseEvent) => {
     event.stopPropagation();
@@ -29,12 +41,14 @@ export function useStripDrag(
   scrollerRef: RefObject<HTMLDivElement | null>,
   ids: readonly string[],
   onReorder?: (ids: string[]) => void,
+  targets: DragTargets = CARDS,
 ) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const before = useRef<Map<string, number> | null>(null);
   const cardsOf = (scroller: HTMLElement) => [
-    ...scroller.querySelectorAll<HTMLElement>("[data-strip-id]"),
+    ...scroller.querySelectorAll<HTMLElement>(`[${targets.item}]`),
   ];
+  const idOf = (card: HTMLElement) => card.getAttribute(targets.item) ?? "";
 
   useLayoutEffect(() => {
     const scroller = scrollerRef.current;
@@ -42,8 +56,7 @@ export function useStripDrag(
     if (!scroller || !lefts || drag) return;
     before.current = null;
     for (const card of cardsOf(scroller)) {
-      const offset =
-        (lefts.get(card.dataset.stripId ?? "") ?? 0) - card.getBoundingClientRect().left;
+      const offset = (lefts.get(idOf(card)) ?? 0) - card.getBoundingClientRect().left;
       if (!offset) continue;
       card.style.transition = "none";
       card.style.translate = `${offset}px 0`;
@@ -58,14 +71,16 @@ export function useStripDrag(
     const target = event.target as HTMLElement;
     const scroller = scrollerRef.current;
     if (!onReorder || event.button !== 0 || !scroller || ids.length < 2) return;
-    if (!target.closest("[data-drag-handle]") || target.closest(NOT_A_HANDLE)) return;
-    const id = target.closest<HTMLElement>("[data-strip-id]")?.dataset.stripId;
+    if (!target.closest(targets.handle) || target.closest(targets.ignore)) return;
+    const grabbed = target.closest<HTMLElement>(`[${targets.item}]`);
+    const id = grabbed ? idOf(grabbed) : undefined;
     const cards = ids.map((item) =>
-      scroller.querySelector<HTMLElement>(`[data-strip-id="${item}"]`),
+      scroller.querySelector<HTMLElement>(`[${targets.item}="${CSS.escape(item)}"]`),
     );
     const from = id ? ids.indexOf(id) : -1;
     if (from < 0 || cards.some((card) => !card)) return;
-    const gap = Number.parseFloat(getComputedStyle(scroller).columnGap) || 0;
+    const row = cards[0]!.parentElement ?? scroller;
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
     const state = {
       from,
       to: from,
@@ -112,10 +127,7 @@ export function useStripDrag(
       delete document.body.dataset.dragging;
       swallowNextClick();
       before.current = new Map(
-        cardsOf(scroller).map((card) => [
-          card.dataset.stripId ?? "",
-          card.getBoundingClientRect().left,
-        ]),
+        cardsOf(scroller).map((card) => [idOf(card), card.getBoundingClientRect().left]),
       );
       setDrag(null);
       if (commit && state.to !== from) onReorder(moveItem(ids, from, state.to));

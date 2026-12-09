@@ -5,6 +5,7 @@ import {
   useState,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { cn } from "@/lib/utils";
 
@@ -43,12 +44,14 @@ export function SideScroll({
   focusKey,
   startInset = 0,
   endInset = 0,
+  scrollerRef,
   className,
 }: {
   children: ReactNode;
   focusKey?: string;
   startInset?: number;
   endInset?: number;
+  scrollerRef?: RefObject<HTMLDivElement | null>;
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -96,7 +99,10 @@ export function SideScroll({
   return (
     <div className={cn("relative flex min-w-0 items-center self-stretch", className)}>
       <div
-        ref={ref}
+        ref={(node) => {
+          ref.current = node;
+          if (scrollerRef) scrollerRef.current = node;
+        }}
         className="no-scrollbar relative flex min-w-0 flex-1 items-center self-stretch overflow-x-auto overflow-y-hidden overscroll-x-contain"
       >
         <span
