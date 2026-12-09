@@ -3,6 +3,7 @@ import { ChevronDown } from "lucide-react";
 import { DiffStat } from "@/components/task/task-tab-bar";
 import { StatusMark } from "@/components/changes/status-mark";
 import { cn } from "@/lib/utils";
+import type { OmittedFile } from "@native/git/patch-trim";
 
 export type ChangeStatus = "M" | "A" | "D";
 
@@ -13,7 +14,13 @@ export interface ChangedFile {
   removed: number;
   diff: FileDiffMetadata;
   version?: number;
+  omitted?: OmittedFile["reason"];
 }
+
+const OMITTED = {
+  size: "Too large to show",
+  budget: "Too many changes to show",
+};
 
 export type DiffLayout = "unified" | "split";
 
@@ -65,14 +72,17 @@ export function DiffFileHeader({
   variant?: "card" | "panel";
 }) {
   const panel = variant === "panel";
+  const omitted = file.omitted !== undefined;
   return (
     <button
       data-diff-path={file.path}
       type="button"
       aria-expanded={expanded}
-      onClick={onToggle}
+      aria-disabled={omitted || undefined}
+      onClick={omitted ? undefined : onToggle}
       className={cn(
-        "interactive flex w-full cursor-pointer items-center gap-2 bg-surface px-2.5 text-left select-none hover:bg-surface-raised",
+        "flex w-full items-center gap-2 bg-surface px-2.5 text-left select-none",
+        !omitted && "interactive cursor-pointer hover:bg-surface-raised",
         panel ? "h-11 px-3.5" : "h-9",
         "border-b",
         expanded
@@ -87,15 +97,19 @@ export function DiffFileHeader({
         className={cn(
           "shrink-0 text-ink-4 transition-[rotate] duration-200 ease-out-strong",
           !expanded && "-rotate-90",
+          omitted && "invisible",
         )}
       />
       {panel ? <StatusBadge status={file.status} /> : <StatusLetter status={file.status} />}
       <FilePath path={file.path} dimFolder={!panel} className={panel ? "text-sm" : undefined} />
+      {file.omitted && (
+        <span className="ml-auto shrink-0 text-2xs text-ink-4">{OMITTED[file.omitted]}</span>
+      )}
       <DiffStat
         added={file.added}
         removed={file.removed}
         zeros={false}
-        className="ml-auto text-2xs"
+        className={cn("shrink-0 text-2xs", !omitted && "ml-auto")}
       />
     </button>
   );

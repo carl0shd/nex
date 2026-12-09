@@ -498,7 +498,11 @@ const overrides: Partial<NexAPI> = {
   listWorktreeFiles: async () => [],
   listClaudeSessions: async () => [],
   readSessionNotes: async () => "",
-  getWorktreeDiff: async (worktreePath) => ({ patch: demoDiff(worktreePath), tooLarge: false }),
+  getWorktreeDiff: async (worktreePath) => ({
+    patch: demoDiff(worktreePath),
+    tooLarge: false,
+    omitted: [],
+  }),
   getWorktreeTotals: async (worktreePath) => {
     const files = parseWorktreePatch(demoDiff(worktreePath)).map(
       ({ path, status, added, removed }) => ({ path, status, added, removed }),

@@ -86,13 +86,13 @@ function setTotals(changes: WorktreeChanges, next: WorktreeTotals): boolean {
 }
 
 async function loadPatch(worktreePath: string, baseBranch: string, changes: WorktreeChanges) {
-  const { patch, tooLarge } = await window.api.getWorktreeDiff(worktreePath, {
+  const { patch, tooLarge, omitted } = await window.api.getWorktreeDiff(worktreePath, {
     baseBranch: baseBranch || undefined,
   });
   if (patch === changes.patch && tooLarge === changes.totals.tooLarge) return false;
   changes.patch = changes.patchWatchers > 0 ? patch : null;
   const previous = changes.files;
-  const next = parseWorktreePatch(patch, previous);
+  const next = parseWorktreePatch(patch, previous, omitted);
   const sameFiles =
     next.length === previous.length && next.every((file, index) => file === previous[index]);
   if (!sameFiles) changes.files = next;

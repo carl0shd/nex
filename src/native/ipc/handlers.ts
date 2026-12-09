@@ -150,6 +150,7 @@ import {
   type WorktreeFileVersionsInput,
   countUncommitted,
 } from "@native/git/git";
+import { trimLargeFiles, type ShownWorktreePatch } from "@native/git/patch-trim";
 import { watchWorktree } from "@native/git/watcher";
 import { viewedWorktreeTier } from "@native/jobs/tiers";
 import { scanAllTranscripts, watchTranscripts } from "@native/usage/ingest";
@@ -579,7 +580,9 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(
     IPC.GIT_WORKTREE_DIFF,
     (_, worktreePath: string, options: WorktreeDiffOptions = {}) =>
-      getWorktreePatch(worktreePath, options, () => viewedWorktreeTier(worktreePath)),
+      getWorktreePatch(worktreePath, options, () => viewedWorktreeTier(worktreePath)).then(
+        (result): ShownWorktreePatch => ({ ...result, ...trimLargeFiles(result.patch) }),
+      ),
   );
   ipcMain.handle(
     IPC.GIT_WORKTREE_TOTALS,

@@ -1049,6 +1049,11 @@ patch is parsed into files by `lib/worktree-changes.ts`:
   repo that owns it (`owningRepo`; pure parts in `git/submodule-paths.ts`). A path staged as deleted and then
   recreated would otherwise appear twice, so untracked files already present in the tracked diff
   are filtered out — the renderer keys files by path and needs them unique.
+- **Big diffs:** the patch the renderer gets (`GIT_WORKTREE_DIFF`) leaves out the hunks of any file past
+  3000 changed lines or 300 KB, and of every file after 100k lines or 10 MB in all (`git/patch-trim.ts`,
+  `omitted` with its counts and reason); those show as a header with "Too large to show" or "Too many
+  changes to show" and never expand. Claude's `changes_diff` still gets the whole patch.
+  `ChangesView` renders 100 files at a time, with "Show 100 more files" at the end of the list.
 - **Refresh:** `native/git/watcher.ts` watches the worktree (recursive, skipping `node_modules` and
   build dirs) plus its git dir for commits and the shared `refs/remotes` for pushes, debounced 250 ms
   and at most 1 s after the first event, and pushes `GIT_WORKTREE_CHANGED`; `worktreeVersion` lets

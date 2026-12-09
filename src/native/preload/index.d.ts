@@ -35,9 +35,9 @@ import type {
   TerminalType,
 } from "@native/db/types";
 import type { AvailableAgent, InstallAgentResult } from "@native/agents/detect";
+import type { ShownWorktreePatch } from "@native/git/patch-trim";
 import type {
   WorktreeDiffOptions,
-  WorktreePatch,
   WorktreeFileVersionsInput,
   WorktreeTotals,
 } from "@native/git/git";
@@ -163,7 +163,10 @@ interface NexAPI {
   listWorktreeFiles: (
     worktreePath: string,
   ) => Promise<Array<{ path: string; type: "file" | "folder" }>>;
-  getWorktreeDiff: (worktreePath: string, options?: WorktreeDiffOptions) => Promise<WorktreePatch>;
+  getWorktreeDiff: (
+    worktreePath: string,
+    options?: WorktreeDiffOptions,
+  ) => Promise<ShownWorktreePatch>;
   getWorktreeTotals: (
     worktreePath: string,
     options?: Pick<WorktreeDiffOptions, "baseBranch">,

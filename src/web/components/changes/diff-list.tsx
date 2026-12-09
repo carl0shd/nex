@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { registerCustomCSSVariableTheme, type CodeViewItem } from "@pierre/diffs";
 import { CodeView, type CodeViewHandle } from "@pierre/diffs/react";
 import { DiffFileHeader, type ChangedFile, type DiffLayout } from "@/components/changes/diff-file";
@@ -68,6 +68,7 @@ export function DiffList({
   selection,
   onSelectionChange,
   scrollTo,
+  footer,
   className,
 }: {
   files: readonly ChangedFile[];
@@ -78,6 +79,7 @@ export function DiffList({
   selection: DiffSelection | null;
   onSelectionChange: (selection: DiffSelection | null) => void;
   scrollTo?: string | null;
+  footer?: ReactNode;
   className?: string;
 }) {
   registerTheme();
@@ -103,7 +105,7 @@ export function DiffList({
   const items = useMemo<CodeViewItem[]>(
     () =>
       files.map((file) => {
-        const collapsed = !shown.includes(file.path);
+        const collapsed = file.omitted !== undefined || !shown.includes(file.path);
         return {
           id: file.path,
           type: "diff",
@@ -168,6 +170,7 @@ export function DiffList({
       onSelectedLinesChange={(next) =>
         onSelectionChange(next && { path: next.id, range: next.range })
       }
+      renderCodeViewFooter={footer ? () => footer : undefined}
       renderCustomHeader={(item) => {
         const file = byPath.get(item.id);
         if (!file) return null;
@@ -175,7 +178,7 @@ export function DiffList({
           <DiffFileHeader
             file={file}
             variant={variant}
-            expanded={expanded.includes(file.path)}
+            expanded={!file.omitted && expanded.includes(file.path)}
             onToggle={onToggle ? () => onToggle(file.path) : undefined}
           />
         );
