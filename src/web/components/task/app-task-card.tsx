@@ -156,7 +156,7 @@ export function AppTaskCard({ sessionId, fill = false }: { sessionId: string; fi
 
   return (
     <div
-      className={cn("relative flex h-full", fill && "w-full")}
+      className={cn("relative flex h-full", fill && "w-full min-w-0")}
       onPointerDownCapture={(event) => {
         // Selecting re-centers the strip, which would slide a button away before its click lands.
         if (event.target instanceof Element && event.target.closest("header button")) return;
@@ -166,7 +166,7 @@ export function AppTaskCard({ sessionId, fill = false }: { sessionId: string; fi
     >
       <TaskCard
         state={status === "waiting" ? "waiting" : focused ? "focused" : "rest"}
-        className="h-full"
+        className={cn("h-full", fill && "min-w-0")}
         ref={taskRef}
         style={
           fill

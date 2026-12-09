@@ -137,8 +137,8 @@ function useEnvironmentChip(
   const startTask = useEnvironmentsStore((s) => s.startTask);
   const pauseTask = useEnvironmentsStore((s) => s.pauseTask);
   const restartTask = useEnvironmentsStore((s) => s.restartTask);
-  const envOff = useWorkspaceStore(
-    (s) => s.sessions.find((item) => item.id === sessionId)?.envOff ?? false,
+  const onBranch = useWorkspaceStore(
+    (s) => s.sessions.find((item) => item.id === sessionId)?.kind === "worktree",
   );
   const hasServices = useWorkspaceStore((s) => {
     const projectId = s.sessions.find((item) => item.id === sessionId)?.projectId;
@@ -147,7 +147,7 @@ function useEnvironmentChip(
   });
   const turnEnvironmentOn = useWorkspaceStore((s) => s.turnEnvironmentOn);
 
-  if (enabled && envOff && hasServices && (!env || env.status === "none")) {
+  if (enabled && onBranch && hasServices && (!env || env.status === "none")) {
     return (
       <EnvironmentOffChip
         onStart={() => {

@@ -97,7 +97,6 @@ import {
   serviceUrl,
   slugSource,
   startsByItself,
-  startsOnView,
   TASK_ENVS_KEY,
   taskSlug,
   type AddressOptions,
@@ -144,7 +143,6 @@ const envs = new Map<string, Live>();
 const queue: string[] = [];
 const listeners = new Set<(state: TaskEnvState) => void>();
 const agentRunning = new Set<string>();
-const skipNextView = new Set<string>();
 let viewing: string | null = null;
 let usage = { at: 0, usedGb: 0 };
 let advancing: Promise<void> = Promise.resolve();
@@ -790,7 +788,6 @@ export async function deleteTaskEnvironment(sessionId: string): Promise<void> {
     publish({ ...live.state, status: "none", services: [], usedGb: 0 });
   }
   store(sessionId, null);
-  skipNextView.delete(sessionId);
   if (!slug) return;
   forgetAddresses(slug);
   log(`Deleting the environment of ${slug}`);
@@ -835,18 +832,11 @@ export function viewTaskEnvironment(sessionId: string | null): void {
   routeAddresses();
   if (!sessionId || !environmentsEnabled()) return;
   touch(sessionId);
-  if (skipNextView.delete(sessionId)) return;
-  const live = liveFor(sessionId);
-  if (live && startsOnView(live.state, turnedOff(sessionId))) startTaskEnvironment(sessionId);
 }
 
 export function startTaskEnvironmentOnCreate(sessionId: string): void {
   if (!environmentsEnabled() || !context(sessionId) || turnedOff(sessionId)) return;
-  if (readPreferences().envStartOnCreate === false) {
-    skipNextView.add(sessionId);
-    return;
-  }
-  startTaskEnvironment(sessionId);
+  if (readPreferences().envStartOnCreate !== false) startTaskEnvironment(sessionId);
 }
 
 export function openTaskEnvironmentLogs(sessionId: string, service?: string): Terminal | null {

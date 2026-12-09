@@ -53,7 +53,7 @@ function useTurnOnEnvironment(
   const turnEnvironmentOn = useWorkspaceStore((s) => s.turnEnvironmentOn);
   const off =
     enabled &&
-    Boolean(session?.envOff) &&
+    session?.kind === "worktree" &&
     (project?.environment?.services.length ?? 0) > 0 &&
     (!env || env.status === "none");
   if (!off) return null;
