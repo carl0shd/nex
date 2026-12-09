@@ -959,8 +959,9 @@ filled from the image and traefik all behave as in compose.
   framework ports, `--host 0.0.0.0` for vite-like servers, database URLs in `.env.example`, Procfile,
   seeds). Anything Nex can't use becomes a warning in the editor; the editor drops a
   warning about a service that already has a validation error, so a problem never shows twice.
-- **When:** when a conversation branches (or a handoff makes a task) if `envStartOnCreate`, otherwise the
-  next time the task is opened or its first message; never blocking either. A task with `sessions.env_off`
+- **When:** when a conversation branches (or a handoff makes a task) if `envStartOnCreate`, otherwise when
+  Claude starts working in it or you press Start (the globe or the empty state, also for a task whose
+  environment never ran); opening a task never starts it; never blocking either. A task with `sessions.env_off`
   (older tasks made with the dialog's former Environment switch; a chat starts with it and a branch
   move clears it) has nothing
   start it by itself and Claude gets no note; the tab bar globe (`EnvButton` `off`) or the empty state's "Start it" starts it, clears the flag and restarts
