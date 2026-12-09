@@ -143,10 +143,11 @@ function Home(): React.JSX.Element {
     waiting: waitingIds.has(session.id),
     card: <AppTaskCard sessionId={session.id} fill={tabbed} />,
   });
+  const reachable = tabbed ? (tabGroup?.items ?? []) : open;
   const step = (offset: 1 | -1) => {
-    if (open.length === 0) return;
-    const index = open.findIndex((session) => session.id === activeTaskId);
-    const next = open[(index + offset + open.length) % open.length];
+    if (reachable.length === 0) return;
+    const index = reachable.findIndex((session) => session.id === activeTaskId);
+    const next = reachable[(index + offset + reachable.length) % reachable.length];
     if (next) openTask(next.id);
   };
   useAppHotkey("next", () => step(1));
@@ -155,7 +156,7 @@ function Home(): React.JSX.Element {
     rangeHotkeys("tasks").map((hotkey, index) => ({
       hotkey: hotkey as Hotkey,
       callback: () => {
-        const task = open[index];
+        const task = reachable[index];
         if (task) openTask(task.id);
       },
     })),
@@ -270,6 +271,7 @@ function Home(): React.JSX.Element {
                         activeId={activeTabId}
                         onSelect={openTask}
                         onClose={minimizeTab}
+                        onReorder={reorderTasks}
                         tabs={tabs}
                       />
                       <TabPicker
