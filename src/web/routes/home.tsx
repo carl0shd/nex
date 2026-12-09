@@ -76,6 +76,7 @@ function Home(): React.JSX.Element {
   const showUsage = usePreferencesStore((s) => s.prefs.showUsage);
   const homeScene = usePreferencesStore((s) => s.prefs.homeScene);
   const taskGrouping = usePreferencesStore((s) => s.prefs.taskGrouping);
+  const tabScope = usePreferencesStore((s) => s.prefs.tabScope);
   const setPref = usePreferencesStore((s) => s.setPref);
   const { summary } = useUsageSummary({ watch: false });
   const openUsage = useUsagePanelStore((s) => s.setOpen);
@@ -121,9 +122,11 @@ function Home(): React.JSX.Element {
   const statusOf = new Map(statusItems.map((item) => [item.id, item.status]));
   const tabGroup =
     groups.find((group) => group.items.some((item) => item.id === activeTaskId)) ?? groups[0];
-  const activeTabId = tabGroup?.items.some((item) => item.id === activeTaskId)
+  const allTabs = tabScope === "all" && groups.length > 1;
+  const tabItems = allTabs ? stripped : (tabGroup?.items ?? []);
+  const activeTabId = tabItems.some((item) => item.id === activeTaskId)
     ? activeTaskId
-    : tabGroup?.items[0]?.id;
+    : tabItems[0]?.id;
   const lastTabOf = useRef(new Map<string, string>());
   const showStrip = !focusedTaskId || focusClosing;
   const tabWorkspaceId = tabGroup?.workspace.id;
@@ -143,7 +146,7 @@ function Home(): React.JSX.Element {
     waiting: waitingIds.has(session.id),
     card: <AppTaskCard sessionId={session.id} fill={tabbed} />,
   });
-  const reachable = tabbed ? (tabGroup?.items ?? []) : open;
+  const reachable = tabbed ? tabItems : open;
   const step = (offset: 1 | -1) => {
     if (reachable.length === 0) return;
     const index = reachable.findIndex((session) => session.id === activeTaskId);
@@ -215,19 +218,22 @@ function Home(): React.JSX.Element {
     );
   }
 
-  const tabs = (tabGroup?.items ?? []).map((item) => ({
+  const workspaceOf = new Map(entries.map((entry) => [entry.id, entry.workspace]));
+  const tabs = tabItems.map((item) => ({
     id: item.id,
     name: item.title || item.name,
     status: statusOf.get(item.id) ?? "idle",
+    ...(allTabs && { workspace: workspaceOf.get(item.id) }),
   }));
   const minimizeTab = (id: string) => {
-    const items = tabGroup?.items ?? [];
-    const index = items.findIndex((item) => item.id === id);
-    const neighbor = items[index + 1] ?? items[index - 1];
+    const index = tabItems.findIndex((item) => item.id === id);
+    const neighbor = tabItems[index + 1] ?? tabItems[index - 1];
     setTaskMinimized(id, true);
     if (id === activeTabId && neighbor) openTask(neighbor.id);
   };
-  const pickWorkspace = (workspaceId: string) => {
+  const pickWorkspace = (workspaceId: string | null) => {
+    setPref("tabScope", workspaceId ? "workspace" : "all");
+    if (!workspaceId) return;
     const group = groups.find((candidate) => candidate.workspace.id === workspaceId);
     if (!group) return;
     const last = lastTabOf.current.get(workspaceId);
@@ -249,7 +255,7 @@ function Home(): React.JSX.Element {
                   activeId: activeTabId,
                   header: (
                     <WorkspaceSwitcher
-                      currentId={tabGroup.workspace.id}
+                      currentId={allTabs ? null : tabGroup.workspace.id}
                       onPick={pickWorkspace}
                       workspaces={groups.map(({ workspace, items }) => {
                         const ids = new Set(items.map((item) => item.id));
@@ -284,7 +290,7 @@ function Home(): React.JSX.Element {
                             (entry) =>
                               entry.minimized &&
                               !entry.quiet &&
-                              entry.workspace.id === tabGroup.workspace.id,
+                              (allTabs || entry.workspace.id === tabGroup.workspace.id),
                           )
                           .map((entry) => ({
                             id: entry.id,
