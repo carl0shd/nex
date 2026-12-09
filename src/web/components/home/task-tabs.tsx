@@ -1,8 +1,9 @@
 import { X } from "lucide-react";
 import { useRef, type CSSProperties } from "react";
+import { Monogram } from "@/components/atoms/entity-chip";
 import { SideScroll } from "@/components/atoms/side-scroll";
 import { StatusDot, type DotTone } from "@/components/atoms/status-dot";
-import type { SidebarTaskStatus } from "@/components/sidebar/types";
+import type { SidebarTaskStatus, WorkspaceMark } from "@/components/sidebar/types";
 import { useSlidingThumb } from "@/hooks/use-sliding-thumb";
 import { useStripDrag, type DragTargets } from "@/hooks/use-strip-drag";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,7 @@ export interface TaskTab {
   id: string;
   name: string;
   status: SidebarTaskStatus;
+  workspace?: WorkspaceMark;
 }
 
 const TONE: Record<SidebarTaskStatus, DotTone> = {
@@ -73,6 +75,16 @@ function TaskTabItem({
         )}
       >
         <TaskStatusDot status={tab.status} />
+        {tab.workspace && (
+          <Monogram
+            size="xs"
+            color={tab.workspace.color}
+            image={tab.workspace.image}
+            icon={tab.workspace.icon}
+          >
+            {tab.workspace.name[0]}
+          </Monogram>
+        )}
         <span className="truncate">{tab.name}</span>
       </button>
       <button

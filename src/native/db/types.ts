@@ -378,6 +378,7 @@ export type InterfaceSize = "compact" | "default" | "large";
 export type MotionPreference = "system" | "reduce" | "full";
 export type HomeScene = "time" | "dawn" | "day" | "dusk" | "night" | "off";
 export type TaskGrouping = "none" | "workspace";
+export type TabScope = "all" | "workspace";
 export type TerminalCursor = "block" | "bar" | "underline";
 
 export interface Preferences {
@@ -392,6 +393,7 @@ export interface Preferences {
   motion: MotionPreference;
   homeScene: HomeScene;
   taskGrouping: TaskGrouping;
+  tabScope: TabScope;
   notifyNeedsYou: boolean;
   notifyFinished: boolean;
   notifyErrors: boolean;
