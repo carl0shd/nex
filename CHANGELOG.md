@@ -1,5 +1,15 @@
 # nex
 
+## 2.5.0
+
+### Minor Changes
+
+- 01c48c2: New tabs layout in Tasks: pick a workspace, switch between its tasks like browser tabs with one task using the whole width, and reopen minimized tasks from the + menu.
+
+### Patch Changes
+
+- 01c48c2: Right-click a conversation in the collapsed sidebar to open it in focus, minimize it or close it.
+
 ## 2.4.1
 
 ### Patch Changes
