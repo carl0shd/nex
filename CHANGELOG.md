@@ -1,5 +1,13 @@
 # nex
 
+## 2.5.1
+
+### Patch Changes
+
+- 61cf35a: Opening a task no longer starts its environment by itself; it starts when Claude gets to work or when you press Start.
+- 61cf35a: We fixed an issue where long code in a conversation pushed the task past the edge in the tabs layout of Tasks.
+- 154da96: In the tabs layout of Tasks, drag tabs to reorder them, and ⌘1–9 and ⌘←/→ now move between the tabs you see.
+
 ## 2.5.0
 
 ### Minor Changes
