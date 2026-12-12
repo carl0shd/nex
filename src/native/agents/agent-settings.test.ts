@@ -16,6 +16,11 @@ describe("cliFlags", () => {
     ]);
   });
 
+  it("leaves effort to Claude Code when none was chosen", () => {
+    const flags = cliFlags({ model: "opus-5-5", effort: "", mode: "auto" });
+    expect(flags).not.toContain("--effort");
+  });
+
   it("never lets Claude credit itself in commits or pull requests", () => {
     const settings = flagSettings(cliFlags({ model: "opus-5-5", effort: "high", mode: "edits" }));
     expect(settings.attribution).toEqual({ commit: "", pr: "" });

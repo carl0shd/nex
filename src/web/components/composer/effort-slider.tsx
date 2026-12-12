@@ -1,5 +1,11 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { EFFORTS, EFFORT_LABEL, EFFORT_TONE, type Effort } from "@/components/composer/effort";
+import {
+  EFFORTS,
+  EFFORT_LABEL,
+  EFFORT_TONE,
+  type Effort,
+  type EffortLevel,
+} from "@/components/composer/effort";
 import { DitherField, type DitherFamily } from "@/components/atoms/dither-field";
 import { cn } from "@/lib/utils";
 
@@ -28,16 +34,16 @@ export function EffortSlider({
   onChange,
 }: {
   value: Effort;
-  onChange: (effort: Effort) => void;
+  onChange: (effort: EffortLevel) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const ultra = value === "ultracode";
-  const step = EFFORTS.indexOf(value);
-  const thumbPercent = (step / LAST_STEP) * 100;
+  const step = value ? EFFORTS.indexOf(value) : -1;
+  const thumbPercent = (Math.max(step, 0) / LAST_STEP) * 100;
 
-  const effortAt = (clientX: number): Effort => {
+  const effortAt = (clientX: number): EffortLevel => {
     const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect) return value;
+    if (!rect) return value || "medium";
     const fraction = Math.min(Math.max((clientX - rect.left) / rect.width, 0), 1);
     return EFFORTS[Math.round(fraction * LAST_STEP)];
   };
@@ -54,7 +60,7 @@ export function EffortSlider({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const index = EFFORTS.indexOf(value);
+    const index = step < 0 ? EFFORTS.indexOf("medium") : step;
     const moves: Record<string, number> = {
       ArrowRight: index + 1,
       ArrowUp: index + 1,
@@ -90,7 +96,7 @@ export function EffortSlider({
         aria-label="Effort"
         aria-valuemin={1}
         aria-valuemax={EFFORTS.length}
-        aria-valuenow={EFFORTS.indexOf(value) + 1}
+        aria-valuenow={step + 1}
         aria-valuetext={EFFORT_LABEL[value]}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -121,7 +127,8 @@ export function EffortSlider({
         ))}
         <span
           className={cn(
-            "absolute top-0.5 -ml-[7px] size-3.5 rounded-full transition-[left,background-color] duration-150 ease-out-strong",
+            "absolute top-0.5 -ml-[7px] size-3.5 rounded-full transition-[left,background-color,opacity] duration-150 ease-out-strong",
+            step < 0 && "opacity-0",
             ultra
               ? "effort-gate bg-violet-deep shadow-[0_0_0_2px_var(--surface-raised)]"
               : "bg-accent shadow-[0_1px_3px_rgb(0_0_0/50%)]",

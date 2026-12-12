@@ -16,7 +16,7 @@ export function useLimitWarnings(summary: UsageSummary | null, onSwitched: () =>
   useEffect(() => {
     if (!summary || !enabled) return;
     const now = new Date();
-    const spent = summary.today.total.costUsd;
+    const spent = summary.today.inNex.costUsd;
     const today = summary.trend.at(-1)?.day ?? now.toDateString();
     if (dailyAlert !== null && spent >= dailyAlert && !warned.has(`spend:${today}`)) {
       warned.add(`spend:${today}`);

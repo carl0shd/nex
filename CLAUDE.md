@@ -604,7 +604,16 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   `uuid`, so `lib/agent-live.ts` merges both without duplicates.
 - **Composer chips:** model and permission mode change live (`set_model`, `set_permission_mode`);
   effort only exists as a flag, so the process restarts between turns. Saved per task in
-  `agents/agent-settings.ts`, which also maps the composer's ids to the CLI's.
+  `agents/agent-settings.ts`, which also maps the composer's ids to the CLI's. An empty effort
+  ("Default", the default preference) sends no `--effort`, so Claude Code's own setting or its
+  model default applies; the slider shows "Default" with no thumb until a level is picked.
+- **Idle compaction** (`agents/idle-compact.ts`): Claude Code only compacts an idle session before the
+  1 h prompt cache expires when it is interactive, never under `--print`, so Nex does it: 54 minutes
+  after a turn ends, a live idle process with at least 200k tokens of context (from the last main
+  assistant message's usage) gets `/compact`, unless the account's `settings.json` sets
+  `idleCompaction` or `autoCompactEnabled` to false, a message is held, or the timer fired after the
+  cache expired (the Mac slept). Any send, stop or exit cancels it; its `result` fires no turn-end
+  listeners and is forwarded marked `nex_idle_compact`, so no toast says the task is done.
 - **Questions and plans** arrive as `can_use_tool` for `AskUserQuestion` and `ExitPlanMode`; they render as
   `QuestionCard` / `PlanApproval` and answer with `updatedInput` (`answers`, or `response` when typed).
 - **Messages sent while Claude works** wait in the renderer as `QueuedMessage`s and go out together when
@@ -831,7 +840,13 @@ permissions, toasts, Needs you, the tray) but cost close to nothing until they a
   trimmed past 1.5 MB). It detaches (`ptyDetach`) when the window hides or it unmounts, keeping its
   screen and mark in `lib/terminal-snapshots.ts`; off-screen shells unmount through `useNearViewport`.
   Shell scrollback reaches disk every 3 s, written async and renamed into place.
-- **Usage** (`usage/ingest.ts`, plan in `scan-plan.ts`): a transcript change rescans only the files
+- **Usage** (`usage/ingest.ts`, plan in `scan-plan.ts`): session transcripts, their subagents' and
+  workflow agents' (`<session>/subagents/agent-*.jsonl` and `subagents/workflows/<run>/agent-*.jsonl`,
+  under the parent's session id) and advisor calls (each `advisor_message` in `usage.iterations` is
+  its own record under its model) all count. Spend is in Nex when its Claude session id is in
+  `nex_agent_sessions`, which `setAgentSessionId` fills and never empties, so closing a task keeps it.
+  The titlebar pill, Home's spend tile and the daily alert show only what was spent in Nex
+  (`today.inNex`, `trend[].inNexCostUsd`); the panel keeps the in Nex · outside split. A transcript change rescans only the files
   that changed; a full scan runs hourly, when a new account folder is watched or when the watcher
   can't name the file, and stale scan state is pruned in chunks of 500. Scans are a `refresh` job
   (the launch scan too), so they wait while the window is hidden; Refresh in the panel runs at once.

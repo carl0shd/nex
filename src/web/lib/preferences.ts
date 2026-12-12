@@ -22,7 +22,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   dockBadge: true,
   shortcuts: {},
   model: "opus-5-5",
-  effort: "high",
+  effort: "",
   permissions: "auto",
   extraArgs: "",
   shell: "",

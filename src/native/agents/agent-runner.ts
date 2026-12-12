@@ -49,6 +49,13 @@ import { rememberPastClaudeSession } from "@native/agents/agent-history";
 import { carryTranscript, slim, transcriptPath } from "@native/agents/transcript";
 import { STREAM_FLUSH_MS, StreamGate, type StreamLine } from "@native/agents/stream-gate";
 import { heldTurnIsClean, prefixMessage } from "@native/agents/turn-hold";
+import {
+  contextTokensOf,
+  IDLE_COMPACT_MS,
+  IDLE_COMPACT_WATCHDOG_MS,
+  idleCompactionOn,
+  shouldCompactIdle,
+} from "@native/agents/idle-compact";
 import { isSessionLive, onAttentionChange } from "@native/agents/attention";
 import { getMainWindow } from "@native/main/app-window";
 import { requestPermission, dropPermissionsFor } from "@native/agents/permissions";
@@ -84,6 +91,10 @@ interface RunningAgent {
   swapping: boolean;
   closed: boolean;
   onSwapExit: ((closed: boolean) => void) | null;
+  configDir: string;
+  contextTokens: number;
+  idleCompactTimer: ReturnType<typeof setTimeout> | null;
+  idleCompacting: ReturnType<typeof setTimeout> | null;
 }
 
 export type AgentMessage = string | Record<string, unknown>[];
@@ -439,7 +450,15 @@ function handleLine(sessionId: string, line: string) {
   if (message.type === "system" && typeof message.permissionMode === "string") {
     rememberMode(sessionId, message.permissionMode);
   }
-  if (message.type === "result") {
+  const contextTokens = contextTokensOf(message);
+  const tracked = agents.get(sessionId);
+  if (tracked && contextTokens !== null) tracked.contextTokens = contextTokens;
+  const idleCompactEnd = message.type === "result" && Boolean(tracked?.idleCompacting);
+  if (idleCompactEnd && tracked) {
+    endIdleCompact(tracked);
+    tracked.contextTokens = 0;
+    message = { ...message, nex_idle_compact: true };
+  } else if (message.type === "result") {
     const agent = agents.get(sessionId);
     const held = agent?.heldTurnEnd;
     if (agent && held) agent.heldTurnEnd = null;
@@ -455,11 +474,43 @@ function handleLine(sessionId: string, line: string) {
     held?.(false);
     const current = agents.get(sessionId);
     if (current?.restartWhenIdle && !current.swapping) stopAgent(sessionId);
+    else if (current) armIdleCompact(sessionId, current);
   }
   trackBackground(sessionId, message);
   trackAgentTasks(sessionId, message);
   if (message.type === "user") forwardEvent(sessionId, slimLive(message));
   else if (FORWARDED.has(message.type as string)) forwardEvent(sessionId, message);
+}
+
+function cancelIdleCompact(agent: RunningAgent | undefined) {
+  if (!agent?.idleCompactTimer) return;
+  clearTimeout(agent.idleCompactTimer);
+  agent.idleCompactTimer = null;
+}
+
+function endIdleCompact(agent: RunningAgent) {
+  if (agent.idleCompacting) clearTimeout(agent.idleCompacting);
+  agent.idleCompacting = null;
+}
+
+function armIdleCompact(sessionId: string, agent: RunningAgent) {
+  cancelIdleCompact(agent);
+  const armedAt = Date.now();
+  agent.idleCompactTimer = setTimeout(() => {
+    agent.idleCompactTimer = null;
+    if (agents.get(sessionId) !== agent) return;
+    const ready = shouldCompactIdle({
+      waitedMs: Date.now() - armedAt,
+      idle: agent.state === "idle",
+      swapping: agent.swapping || swapping.has(sessionId),
+      waitingMessages: heldMessages.has(sessionId),
+      contextTokens: agent.contextTokens,
+      enabled: idleCompactionOn(agent.configDir),
+    });
+    if (!ready) return;
+    agent.idleCompacting = setTimeout(() => endIdleCompact(agent), IDLE_COMPACT_WATCHDOG_MS);
+    write(sessionId, { type: "user", message: { role: "user", content: "/compact" } });
+  }, IDLE_COMPACT_MS);
 }
 
 function rememberMode(sessionId: string, cli: string) {
@@ -537,6 +588,10 @@ function start(sessionId: string): RunningAgent {
     swapping: false,
     closed: false,
     onSwapExit: null,
+    configDir: account && ownConfig ? account.configDir : agent.defaultConfigDir,
+    contextTokens: 0,
+    idleCompactTimer: null,
+    idleCompacting: null,
   };
   agents.set(sessionId, entry);
 
@@ -567,6 +622,8 @@ function start(sessionId: string): RunningAgent {
   const ended = (code: number | null) => {
     if (exited) return;
     exited = true;
+    cancelIdleCompact(entry);
+    endIdleCompact(entry);
     if (entry.swapping) {
       if (agents.get(sessionId) === entry) agents.delete(sessionId);
       cleanUpAfter(sessionId);
@@ -608,6 +665,7 @@ const isSlashCommand = (content: AgentMessage) =>
 
 function deliver(sessionId: string, content: AgentMessage, gated: boolean) {
   const agent = start(sessionId);
+  cancelIdleCompact(agent);
   const prefix = gated && !isSlashCommand(content) ? sendGate?.prefix(sessionId) : null;
   const message = prefix ? prefixMessage(content, prefix) : content;
   agent.interrupted = false;
@@ -869,6 +927,8 @@ export function stopAgent(sessionId: string): void {
   const agent = agents.get(sessionId);
   if (!agent) return;
   agents.delete(sessionId);
+  cancelIdleCompact(agent);
+  endIdleCompact(agent);
   agent.child.kill();
   endStream(sessionId);
   dropMcpConfig(sessionId);

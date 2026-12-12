@@ -56,7 +56,7 @@ const TOKEN_SUMS = `
 
 const LOCAL_DAY = `date(ts, 'localtime')`;
 
-const IN_NEX = `EXISTS (SELECT 1 FROM terminals t WHERE t.agent_session_id = u.agent_session_id)`;
+const IN_NEX = `EXISTS (SELECT 1 FROM nex_agent_sessions n WHERE n.agent_session_id = u.agent_session_id)`;
 
 function toTokens(row: BucketRow): TokenCounts {
   return {

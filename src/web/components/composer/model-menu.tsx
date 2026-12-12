@@ -1,7 +1,12 @@
 import { memo } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { ComposerPill } from "@/components/composer/composer-pill";
-import { EFFORT_LABEL, EFFORT_TONE, type Effort } from "@/components/composer/effort";
+import {
+  EFFORT_LABEL,
+  EFFORT_TONE,
+  type Effort,
+  type EffortLevel,
+} from "@/components/composer/effort";
 import { EffortSlider } from "@/components/composer/effort-slider";
 import { Menu } from "@/components/primitives/menu";
 import { cn } from "@/lib/utils";
@@ -110,7 +115,7 @@ export function ModelMenu({
   model: string;
   onModelChange: (id: string) => void;
   effort: Effort;
-  onEffortChange: (effort: Effort) => void;
+  onEffortChange: (effort: EffortLevel) => void;
 }) {
   const current = models.find((option) => option.id === model);
   const showsEffort = (current?.efforts?.length ?? 1) > 0;

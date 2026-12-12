@@ -19,8 +19,8 @@ export function usageStats(
   if (!summary) return {};
   const account = summary.accounts.find((item) => item.isDefault) ?? summary.accounts[0];
   const spend = {
-    today: formatUsd(summary.today.total.costUsd),
-    compared: comparedToAverage(summary.trend.map((day) => day.costUsd)),
+    today: formatUsd(summary.today.inNex.costUsd),
+    compared: comparedToAverage(summary.trend.map((day) => day.inNexCostUsd)),
   };
   if (!account) return { spend };
   const { window, percent, resetsAt } = activeLimit(account);
