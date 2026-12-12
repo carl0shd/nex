@@ -1,5 +1,13 @@
 # nex
 
+## 2.5.4
+
+### Patch Changes
+
+- 9747f0f: Tasks now use your Claude Code effort setting unless you pick one in Nex, instead of always running at high effort.
+- 9747f0f: We lowered how much long tasks spend when you come back to them after a break, by compacting idle conversations before their cache expires.
+- 9747f0f: The spend shown in the titlebar and on Home now counts only what you spent in Nex, including closed tasks, subagents and advisor calls.
+
 ## 2.5.3
 
 ### Patch Changes
