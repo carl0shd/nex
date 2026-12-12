@@ -17,8 +17,28 @@ describe("transcriptChange", () => {
     });
   });
 
-  it("ignores subagent transcripts, folders and other files", () => {
-    expect(transcriptChange(root, "-Users-me-app/abc/subagents/agent-1.jsonl")).toBeNull();
+  it("maps a subagent transcript to its full path", () => {
+    expect(transcriptChange(root, "-Users-me-app/abc/subagents/agent-1.jsonl")).toEqual({
+      kind: "file",
+      path: "/u/.claude/projects/-Users-me-app/abc/subagents/agent-1.jsonl",
+    });
+  });
+
+  it("maps a workflow agent's transcript but not the workflow journal", () => {
+    expect(
+      transcriptChange(root, "-Users-me-app/abc/subagents/workflows/wf_1/agent-2.jsonl"),
+    ).toEqual({
+      kind: "file",
+      path: "/u/.claude/projects/-Users-me-app/abc/subagents/workflows/wf_1/agent-2.jsonl",
+    });
+    expect(
+      transcriptChange(root, "-Users-me-app/abc/subagents/workflows/wf_1/journal.jsonl"),
+    ).toBeNull();
+  });
+
+  it("ignores folders and other files", () => {
+    expect(transcriptChange(root, "-Users-me-app/abc/subagents/agent-1.meta.json")).toBeNull();
+    expect(transcriptChange(root, "-Users-me-app/abc/tool-results/x.jsonl")).toBeNull();
     expect(transcriptChange(root, "-Users-me-app")).toBeNull();
     expect(transcriptChange(root, "-Users-me-app/abc.meta.json")).toBeNull();
     expect(transcriptChange(root, "stray.jsonl")).toBeNull();

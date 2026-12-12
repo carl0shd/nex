@@ -69,9 +69,11 @@ function AgentDetails({
         leading={<DetailIcon icon={Sparkles} />}
         label={[
           models.find((option) => option.id === model)?.name ?? model,
-          EFFORT_LABEL[effort] ?? effort,
+          effort && (EFFORT_LABEL[effort] ?? effort),
           PERMISSION_LABEL[mode] ?? mode,
-        ].join(" · ")}
+        ]
+          .filter(Boolean)
+          .join(" · ")}
       />
       <PopoverRow leading={<DetailIcon icon={Plug} />} label={connectors} />
       <PopoverRow leading={<DetailIcon icon={Folder} />} label={project?.name ?? "No project"} />

@@ -17,10 +17,10 @@ const account = (limits: Partial<AccountUsage>) =>
 
 const summary = (accounts: AccountUsage[]) =>
   ({
-    today: { total: TOTALS, inNex: TOTALS, outsideNex: TOTALS },
+    today: { total: { ...TOTALS, costUsd: 40 }, inNex: TOTALS, outsideNex: TOTALS },
     trend: [
-      { day: "2026-11-21", costUsd: 10, tokens: 0 },
-      { day: "2026-11-22", costUsd: 12.5, tokens: 0 },
+      { day: "2026-11-21", costUsd: 30, inNexCostUsd: 10, tokens: 0 },
+      { day: "2026-11-22", costUsd: 40, inNexCostUsd: 12.5, tokens: 0 },
     ],
     accounts,
   }) as unknown as UsageSummary;
@@ -30,7 +30,7 @@ describe("usageStats", () => {
     expect(usageStats(null, NOW)).toEqual({});
   });
 
-  it("shows today's spend against the daily average", () => {
+  it("shows today's spend in Nex against its daily average", () => {
     expect(usageStats(summary([]), NOW).spend).toEqual({
       today: "$12.50",
       compared: "+25% vs your daily avg",

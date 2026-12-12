@@ -17,12 +17,21 @@ export function chunked<T>(items: readonly T[], size = PRUNE_CHUNK): T[][] {
 
 export type TranscriptChange = { kind: "file"; path: string } | { kind: "unknown" } | null;
 
-// Only `<project>/<session>.jsonl` counts, like listTranscriptFiles; subagent transcripts sit deeper.
+const isAgentFile = (name = "") => name.startsWith("agent-") && name.endsWith(".jsonl");
+
+const isTranscript = (parts: string[]) =>
+  (parts.length === 2 && parts[1].endsWith(".jsonl")) ||
+  (parts.length === 4 && parts[2] === "subagents" && isAgentFile(parts[3])) ||
+  (parts.length === 6 &&
+    parts[2] === "subagents" &&
+    parts[3] === "workflows" &&
+    isAgentFile(parts[5]));
+
 export function transcriptChange(projectsRoot: string, filename: string | null): TranscriptChange {
   if (filename === null) return { kind: "unknown" };
   const parts = filename.split(sep).filter(Boolean);
-  if (parts.length !== 2 || !parts[1].endsWith(".jsonl")) return null;
-  return { kind: "file", path: join(projectsRoot, parts[0], parts[1]) };
+  if (!isTranscript(parts)) return null;
+  return { kind: "file", path: join(projectsRoot, ...parts) };
 }
 
 export const fullScanDue = (lastFullAt: number, now: number) =>

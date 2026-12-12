@@ -1,8 +1,17 @@
-export type Effort = "low" | "medium" | "high" | "xhigh" | "max" | "ultracode";
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max" | "ultracode";
+export type Effort = EffortLevel | "";
 
-export const EFFORTS: readonly Effort[] = ["low", "medium", "high", "xhigh", "max", "ultracode"];
+export const EFFORTS: readonly EffortLevel[] = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "ultracode",
+];
 
 export const EFFORT_LABEL: Record<Effort, string> = {
+  "": "Default",
   low: "Low",
   medium: "Medium",
   high: "High",
@@ -12,6 +21,7 @@ export const EFFORT_LABEL: Record<Effort, string> = {
 };
 
 export const EFFORT_TONE: Record<Effort, string> = {
+  "": "text-ink",
   low: "text-ink",
   medium: "text-ink",
   high: "text-ink",

@@ -222,7 +222,7 @@ export function AppSessionStrip({
           mode: PERMISSION_LABEL[settings.mode as PermissionMode] ?? settings.mode,
           model: [
             resolveModel(models, settings.model)?.name ?? settings.model,
-            EFFORT_LABEL[settings.effort as Effort],
+            settings.effort && EFFORT_LABEL[settings.effort as Effort],
           ]
             .filter(Boolean)
             .join(" · "),

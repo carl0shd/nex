@@ -425,6 +425,7 @@ const usageSummary: UsageSummary = {
   trend: TREND.map((costUsd, index) => ({
     day: new Date(now - (TREND.length - 1 - index) * 86_400_000).toISOString().slice(0, 10),
     costUsd,
+    inNexCostUsd: costUsd * 0.85,
     tokens: Math.round(costUsd * 70_000),
   })),
   sessions: sessions.map((item, index) => ({

@@ -13,7 +13,7 @@ export interface AgentSettings {
 
 export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   model: "opus-5-5",
-  effort: "high",
+  effort: "",
   mode: "auto",
 };
 
@@ -30,7 +30,7 @@ const LEGACY_MODEL = /^(fable|opus|sonnet|haiku)-\d/;
 
 export const cliModel = (model: string) =>
   LEGACY_MODEL.test(model) ? (model.split("-")[0] ?? model) : model;
-export const cliEffort = (effort: string) => CLI_EFFORT[effort] ?? "high";
+export const cliEffort = (effort: string): string | null => CLI_EFFORT[effort] ?? null;
 
 export const ultracodeOn = (settings: AgentSettings) => settings.effort === "ultracode";
 
@@ -39,10 +39,11 @@ export function cliFlags(
   supportsEffort = true,
   plan?: Pick<SpawnPlan, "allow" | "settings">,
 ): string[] {
+  const effort = cliEffort(settings.effort);
   return [
     "--model",
     cliModel(settings.model),
-    ...(supportsEffort ? ["--effort", cliEffort(settings.effort)] : []),
+    ...(supportsEffort && effort ? ["--effort", effort] : []),
     "--permission-mode",
     cliMode(settings.mode),
     "--settings",

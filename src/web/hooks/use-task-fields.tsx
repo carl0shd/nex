@@ -100,7 +100,7 @@ function agentSettings(
       models[1]?.id ??
       models[0]?.id ??
       "",
-    effort: asEffort(saved?.effort ?? "", defaults?.effort ?? "high"),
+    effort: asEffort(saved?.effort ?? "", defaults?.effort ?? ""),
     mode: asMode(saved?.mode ?? "", defaults?.mode ?? "auto"),
   };
 }

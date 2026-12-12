@@ -237,6 +237,20 @@ const migrations: string[] = [
   `ALTER TABLE sessions ADD COLUMN run_seen INTEGER NOT NULL DEFAULT 0;`,
 
   `ALTER TABLE workspaces ADD COLUMN kind TEXT NOT NULL DEFAULT 'team' CHECK(kind IN ('team','personal'));`,
+
+  // "high" was the only default ever stored, so it now follows Claude Code's own effort.
+  `UPDATE settings SET value = json_set(value, '$.effort', '')
+     WHERE key = 'preferences' AND json_extract(value, '$.effort') = 'high';`,
+
+  `CREATE TABLE nex_agent_sessions (agent_session_id TEXT PRIMARY KEY);
+  INSERT OR IGNORE INTO nex_agent_sessions
+    SELECT agent_session_id FROM terminals WHERE agent_session_id IS NOT NULL;
+  INSERT OR IGNORE INTO nex_agent_sessions
+    SELECT h.value FROM settings s, json_each(s.value) h
+    WHERE s.key LIKE 'agent-history:%' AND json_valid(s.value);
+  INSERT OR IGNORE INTO nex_agent_sessions
+    SELECT DISTINCT agent_session_id FROM usage_events
+    WHERE agent_session_id != '' AND (cwd LIKE '%/.worktrees/%' OR cwd LIKE '%/.nex%/chats/%');`,
 ];
 
 export function runMigrations(db: Database.Database): void {

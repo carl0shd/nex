@@ -13,6 +13,7 @@ export interface UsageTotals {
 export interface DayTotal {
   day: string;
   costUsd: number;
+  inNexCostUsd: number;
   tokens: number;
 }
 

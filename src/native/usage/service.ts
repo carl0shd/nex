@@ -320,9 +320,12 @@ function spendSummary(today: string, accountId?: string): SpendSummary {
   const todayBuckets = usageRepo.sumByDay({ fromDay: today, toDay: today }, accountId);
   const trendRange: DayRange = { fromDay: shiftDay(today, -(TREND_DAYS - 1)), toDay: today };
   const trendByDay = new Map(eachDay(trendRange).map((day) => [day, emptyTotals()]));
+  const inNexByDay = new Map(eachDay(trendRange).map((day) => [day, emptyTotals()]));
   for (const bucket of usageRepo.sumByDay(trendRange, accountId)) {
     const totals = trendByDay.get(bucket.day);
     if (totals) accumulate(totals, bucket);
+    const inNex = bucket.inNex ? inNexByDay.get(bucket.day) : undefined;
+    if (inNex) accumulate(inNex, bucket);
   }
   return {
     today: {
@@ -333,6 +336,7 @@ function spendSummary(today: string, accountId?: string): SpendSummary {
     trend: [...trendByDay].map(([day, totals]) => ({
       day,
       costUsd: totals.costUsd,
+      inNexCostUsd: inNexByDay.get(day)?.costUsd ?? 0,
       tokens: totalTokens(totals.tokens),
     })),
   };

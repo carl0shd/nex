@@ -142,6 +142,11 @@ export function clearRunCommand(id: string): void {
 
 export function setAgentSessionId(id: string, sessionId: string | null): void {
   getDb().prepare("UPDATE terminals SET agent_session_id = ? WHERE id = ?").run(sessionId, id);
+  if (sessionId) {
+    getDb()
+      .prepare("INSERT OR IGNORE INTO nex_agent_sessions (agent_session_id) VALUES (?)")
+      .run(sessionId);
+  }
 }
 
 export function setCwd(id: string, cwd: string): void {

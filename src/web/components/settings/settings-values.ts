@@ -42,10 +42,10 @@ export const HOME_SCENES = options(["time", "dawn", "day", "dusk", "night", "off
   off: "Off",
 });
 export const SOUNDS = options(["None", "Glass", "Pop", "Tink", "Purr", "Ping"]);
-export const EFFORT_OPTIONS = EFFORTS.map((effort) => ({
-  value: effort,
-  label: EFFORT_LABEL[effort],
-}));
+export const EFFORT_OPTIONS = [
+  { value: "", label: "Claude Code default" },
+  ...EFFORTS.map((effort) => ({ value: effort, label: EFFORT_LABEL[effort] })),
+];
 export const PERMISSION_OPTIONS = PERMISSION_MODES.map((mode) => ({
   value: mode,
   label: PERMISSION_LABEL[mode],

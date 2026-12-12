@@ -166,7 +166,7 @@ export const Composer = memo(function Composer({
   placeholder,
   defaultMode = "auto",
   defaultModel = "opus-5-5",
-  defaultEffort = "high",
+  defaultEffort = "",
   models = MODELS,
   connectors = NO_CONNECTORS,
   files,

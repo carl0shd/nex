@@ -1,4 +1,4 @@
-import { closeSync, openSync, readdirSync, readSync, statSync } from "fs";
+import { closeSync, openSync, readdirSync, readSync, statSync, type Dirent } from "fs";
 import { join } from "path";
 import { StringDecoder } from "string_decoder";
 import { emptyTokens, type ModelSpeed, type TokenCounts } from "@native/usage/pricing";
@@ -26,6 +26,8 @@ const CHUNK_BYTES = 1 << 20;
 const SYNTHETIC_MODEL = "<synthetic>";
 
 interface RawUsage {
+  type?: string;
+  model?: string;
   input_tokens?: number;
   output_tokens?: number;
   cache_read_input_tokens?: number;
@@ -36,6 +38,7 @@ interface RawUsage {
   };
   server_tool_use?: { web_search_requests?: number };
   speed?: string;
+  iterations?: RawUsage[];
 }
 
 interface RawLine {
@@ -67,9 +70,43 @@ export function listTranscriptFiles(configDir: string): string[] {
     }
     for (const entry of entries) {
       if (entry.endsWith(".jsonl")) files.push(join(root, dir, entry));
+      else files.push(...subagentFiles(join(root, dir, entry, "subagents")));
     }
   }
 
+  return files;
+}
+
+const isAgentTranscript = (name: string) => name.startsWith("agent-") && name.endsWith(".jsonl");
+
+function subagentFiles(dir: string): string[] {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const files = entries
+    .filter((entry) => entry.isFile() && isAgentTranscript(entry.name))
+    .map((entry) => join(dir, entry.name));
+  const workflows = join(dir, "workflows");
+  if (!entries.some((entry) => entry.isDirectory() && entry.name === "workflows")) return files;
+  let runs: Dirent[];
+  try {
+    runs = readdirSync(workflows, { withFileTypes: true });
+  } catch {
+    return files;
+  }
+  for (const run of runs) {
+    if (!run.isDirectory()) continue;
+    try {
+      for (const name of readdirSync(join(workflows, run.name))) {
+        if (isAgentTranscript(name)) files.push(join(workflows, run.name, name));
+      }
+    } catch {
+      /* a run folder can vanish while it is listed */
+    }
+  }
   return files;
 }
 
@@ -90,33 +127,41 @@ function tokensFrom(usage: RawUsage): TokenCounts {
   return tokens;
 }
 
-function recordFrom(line: string): UsageRecord | null {
+// The top-level usage leaves out advisor calls, which bill under their own model in `iterations`.
+export function recordsFrom(line: string): UsageRecord[] {
   let parsed: RawLine;
   try {
     parsed = JSON.parse(line) as RawLine;
   } catch {
-    return null;
+    return [];
   }
 
-  if (parsed.type !== "assistant") return null;
+  if (parsed.type !== "assistant") return [];
 
   const usage = parsed.message?.usage;
   const model = parsed.message?.model;
-  if (!usage || !model || model === SYNTHETIC_MODEL) return null;
+  if (!usage || !model || model === SYNTHETIC_MODEL) return [];
 
   const messageId = parsed.message?.id ?? "";
   const requestId = parsed.requestId ?? "";
-  if (!messageId && !requestId) return null;
+  if (!messageId && !requestId) return [];
 
-  return {
-    key: `${messageId}:${requestId}`,
+  const record = (key: string, recordModel: string, recordUsage: RawUsage): UsageRecord => ({
+    key,
     agentSessionId: parsed.sessionId ?? "",
     cwd: parsed.cwd ?? "",
-    model,
+    model: recordModel,
     speed: usage.speed === "fast" ? "fast" : "standard",
     timestamp: parsed.timestamp ?? "",
-    tokens: tokensFrom(usage),
-  };
+    tokens: tokensFrom(recordUsage),
+  });
+  const key = `${messageId}:${requestId}`;
+  const advisors = (usage.iterations ?? []).flatMap((iteration, index) =>
+    iteration.type === "advisor_message" && iteration.model
+      ? [record(`${key}:advisor:${index}`, iteration.model, iteration)]
+      : [],
+  );
+  return [record(key, model, usage), ...advisors];
 }
 
 // Transcripts are append-only, so a scan resumes at the byte offset the previous
@@ -158,8 +203,7 @@ export function scanTranscript(filePath: string, fromOffset: number): Transcript
       for (const part of parts) {
         committed += Buffer.byteLength(part) + 1;
         if (!part) continue;
-        const record = recordFrom(part);
-        if (record) records.push(record);
+        records.push(...recordsFrom(part));
       }
     }
   } finally {

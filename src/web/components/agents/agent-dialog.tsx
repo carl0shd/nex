@@ -74,7 +74,10 @@ function ModelEditor({
         label="Effort"
         value={form.effort}
         options={[
-          { value: "", label: `Default · ${effortLabel(defaults.effort)}` },
+          {
+            value: "",
+            label: defaults.effort ? `Default · ${effortLabel(defaults.effort)}` : "Default",
+          },
           ...efforts.map((effort) => ({ value: effort, label: EFFORT_LABEL[effort] })),
         ]}
         onChange={(effort) => onChange({ effort })}

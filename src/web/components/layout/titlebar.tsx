@@ -155,7 +155,7 @@ function Titlebar(): React.JSX.Element {
               percent: Math.round(
                 (defaultAccount ? activeLimit(defaultAccount).percent : summary.worstPercent) ?? 0,
               ),
-              cost: formatUsd(summary.today.total.costUsd),
+              cost: formatUsd(summary.today.inNex.costUsd),
             }
           : undefined
       }
