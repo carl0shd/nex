@@ -1,5 +1,11 @@
 # nex
 
+## 2.6.0
+
+### Minor Changes
+
+- 55ccf4a: Messages you send while Claude works now reach it at its next step, so you can steer a task without waiting for it to finish or stopping it.
+
 ## 2.5.4
 
 ### Patch Changes
