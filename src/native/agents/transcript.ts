@@ -20,6 +20,7 @@ import * as sessionRepo from "@native/db/repositories/session.repo";
 import * as terminalRepo from "@native/db/repositories/terminal.repo";
 import { pastClaudeSessions } from "@native/agents/agent-history";
 import { claudeCopyPlan, encodeCwd } from "@native/agents/session-copy";
+import { queuedCommandAsUser } from "@native/agents/steering";
 
 export { encodeCwd };
 
@@ -168,7 +169,8 @@ function readFrom(
   for (const line of complete.split("\n")) {
     if (!line.trim()) continue;
     try {
-      const entry = JSON.parse(line) as Record<string, unknown>;
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      const entry = queuedCommandAsUser(parsed) ?? parsed;
       if (KEPT_TYPES.has(entry.type as string) && Boolean(entry.isSidechain) === sidechain) {
         entries.push(slim(entry));
       }

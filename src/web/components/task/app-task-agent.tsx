@@ -8,7 +8,6 @@ import {
   useState,
   type Ref,
 } from "react";
-import type { AgentMessage } from "@native/agents/agent-runner";
 import type { AgentSettings } from "@native/agents/agent-settings";
 import { modeFromCli } from "@native/agents/cli-modes";
 import type { McpServer } from "@native/agents/mcp-servers";
@@ -74,12 +73,6 @@ const KEEP_PLANNING = "Keep planning. I want to refine the plan before you start
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
 const knownSettings = new Map<string, AgentSettings>();
 
-interface QueuedMessage {
-  id: string;
-  text: string;
-  content: Promise<AgentMessage>;
-}
-
 interface RawQuestion {
   question?: string;
   multiSelect?: boolean;
@@ -105,12 +98,18 @@ function questionsOf(request: PermissionRequest): Question[] {
   }));
 }
 
-function joinMessages(contents: AgentMessage[]): AgentMessage {
-  if (contents.every((content) => typeof content === "string")) return contents.join("\n\n");
-  return contents.flatMap((content) =>
-    typeof content === "string" ? [{ type: "text", text: content }] : content,
-  );
+interface SentMessage {
+  id: string;
+  text: string;
+  known: ReadonlySet<string>;
+  at: number;
+  steer: boolean;
 }
+
+const hasArrived = (message: SentMessage, userItems: readonly { id: string; text: string }[]) =>
+  userItems.some(
+    (item) => item.id === message.id || (item.text === message.text && !message.known.has(item.id)),
+  );
 
 function lastActivity(entries: readonly unknown[]): number | null {
   for (let index = entries.length - 1; index >= 0; index--) {
@@ -282,10 +281,7 @@ export function AppTaskAgent({
   useEffect(() => {
     if (focused) void window.api.agentWarm(sessionId);
   }, [focused, sessionId]);
-  const [sent, setSent] = useState<
-    { id: string; text: string; known: ReadonlySet<string>; at: number }[]
-  >([]);
-  const [queued, setQueued] = useState<QueuedMessage[]>([]);
+  const [sent, setSent] = useState<SentMessage[]>([]);
   useEffect(() => {
     let cancelled = false;
     void window.api.getAgentSettings(sessionId).then((next) => {
@@ -377,16 +373,13 @@ export function AppTaskAgent({
         .filter((text, index, all) => text !== all[index - 1]),
     [userItems],
   );
-  const arrived = (message: (typeof sent)[number]) =>
-    userItems.some((item) => item.text === message.text && !message.known.has(item.id));
-  const sending = useMemo(
-    () =>
-      sent.filter(
-        (message) =>
-          !userItems.some((item) => item.text === message.text && !message.known.has(item.id)),
-      ),
+  const arrived = (message: SentMessage) => hasArrived(message, userItems);
+  const unarrived = useMemo(
+    () => sent.filter((message) => !hasArrived(message, userItems)),
     [sent, userItems],
   );
+  const sending = useMemo(() => unarrived.filter((message) => !message.steer), [unarrived]);
+  const steering = useMemo(() => unarrived.filter((message) => message.steer), [unarrived]);
   useEffect(() => {
     if (working || sent.length === 0) return;
     const firstExpiry = Math.min(...sent.map((message) => message.at)) + SENDING_GRACE_MS;
@@ -401,35 +394,11 @@ export function AppTaskAgent({
   }, [working, sent]);
   const prompt = request && permissionPrompt(request.tool, request.input, cwd);
 
-  const showSending = (text: string) =>
+  const showSending = (id: string, text: string, steer: boolean) =>
     setSent((previous) => [
       ...previous.filter((message) => !arrived(message)),
-      {
-        id: crypto.randomUUID(),
-        text,
-        known: new Set(userItems.map((item) => item.id)),
-        at: Date.now(),
-      },
+      { id, text, known: new Set(userItems.map((item) => item.id)), at: Date.now(), steer },
     ]);
-
-  const busy = working || Boolean(request);
-  const flush = () => {
-    if (queued.length === 0) return;
-    const batch = queued;
-    void Promise.all(batch.map((message) => message.content)).then((contents) => {
-      setQueued((current) => current.filter((message) => !batch.includes(message)));
-      setAgentRunning(sessionId, true);
-      showSending(batch.map((message) => message.text).join("\n\n"));
-      void window.api.agentSend(sessionId, joinMessages(contents));
-    });
-  };
-  const flushQueue = useRef(flush);
-  useEffect(() => {
-    flushQueue.current = flush;
-  });
-  useEffect(() => {
-    if (!busy) flushQueue.current();
-  }, [busy, queued.length]);
 
   const [interruptedAt, setInterruptedAt] = useState<number | null>(null);
   const interruptPending =
@@ -484,15 +453,6 @@ export function AppTaskAgent({
   };
 
   const sendNow = useCallback(() => interrupt("interrupt"), [interrupt]);
-  const editQueued = useStableEvent((id: string) => {
-    const message = queued.find((item) => item.id === id);
-    setQueued((current) => current.filter((item) => item.id !== id));
-    if (message) composerRef.current?.replace(message.text);
-  });
-  const cancelQueued = useCallback(
-    (id: string) => setQueued((current) => current.filter((item) => item.id !== id)),
-    [],
-  );
   const openInTerminal = useStableEvent((command: string) => onOpenInTerminal?.(command));
   const viewChanges = useStableEvent(() => onViewChanges?.());
   const continueOnAlternative = useStableEvent(() => {
@@ -598,18 +558,12 @@ export function AppTaskAgent({
       if (endedAt !== null) resume();
       const isCommand = text.trimStart().startsWith("/");
       const content = agentMessage(text, attachments);
-      if (working && !isCommand) {
-        setQueued((current) => [
-          ...current,
-          { id: crypto.randomUUID(), text: messageText(text, attachments), content },
-        ]);
-        return;
-      }
+      const id = crypto.randomUUID();
       if (!isCommand) {
         setAgentRunning(sessionId, true);
-        showSending(messageText(text, attachments));
+        showSending(id, messageText(text, attachments), working);
       }
-      void content.then((message) => window.api.agentSend(sessionId, message));
+      void content.then((message) => window.api.agentSend(sessionId, message, id));
     },
   );
 
@@ -664,7 +618,7 @@ export function AppTaskAgent({
     !working &&
     !request &&
     sending.length === 0 &&
-    queued.length === 0 &&
+    steering.length === 0 &&
     !exit;
 
   return (
@@ -723,10 +677,8 @@ export function AppTaskAgent({
           endedAt={endedAt}
           context={context}
           sending={sending}
-          queued={queued}
-          onQueuedSend={sendNow}
-          onQueuedEdit={editQueued}
-          onQueuedCancel={cancelQueued}
+          steering={steering}
+          onSteerNow={sendNow}
           actions={actions}
           searchable={focused}
           footer={footer}
@@ -791,7 +743,7 @@ export function AppTaskAgent({
               : request
                 ? "Or tell Claude what to do instead…"
                 : working
-                  ? "Queue a message for Claude…"
+                  ? "Tell Claude while it works…"
                   : exit?.missingWorktree
                     ? "This task can't run anymore"
                     : exit

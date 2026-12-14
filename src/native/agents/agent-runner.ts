@@ -63,6 +63,7 @@ import { clearBackground, trackBackground } from "@native/agents/background-trac
 import { endTrackedAgentTasks, trackAgentTasks } from "@native/agents/agent-task-tracker";
 import { IPC } from "@native/ipc/channels";
 import { getNexDir } from "@native/paths";
+import { isReplay, steer, takeSteer, turnContinues, type Steer } from "@native/agents/steering";
 
 export type AgentRunState = "running" | "idle";
 
@@ -95,6 +96,8 @@ interface RunningAgent {
   contextTokens: number;
   idleCompactTimer: ReturnType<typeof setTimeout> | null;
   idleCompacting: ReturnType<typeof setTimeout> | null;
+  steering: Steer[];
+  continuation: ReturnType<typeof setTimeout> | null;
 }
 
 export type AgentMessage = string | Record<string, unknown>[];
@@ -105,6 +108,7 @@ export interface SendGate {
 }
 
 const SWAP_KILL_MS = 3_000;
+const CONTINUATION_WAIT_MS = 15_000;
 const swapping = new Set<string>();
 const heldMessages = new Map<string, AgentMessage[]>();
 let sendGate: SendGate | null = null;
@@ -150,6 +154,7 @@ const STREAM_ARGS = [
   "--output-format",
   "stream-json",
   "--include-partial-messages",
+  "--replay-user-messages",
   "--verbose",
   "--permission-prompt-tool",
   "stdio",
@@ -438,6 +443,14 @@ function handleLine(sessionId: string, line: string) {
     return;
   }
   if (message.type !== "stream_event") flushStream(sessionId);
+  if (isReplay(message)) {
+    const agent = agents.get(sessionId);
+    if (!agent || !takeSteer(agent.steering, message)) return;
+    agent.interrupted = false;
+    if (agent.state !== "running") setState(sessionId, "running");
+    forwardEvent(sessionId, message);
+    return;
+  }
   const claudeSessionId = message.session_id;
   if (typeof claudeSessionId === "string") rememberClaudeSession(sessionId, claudeSessionId);
   if (
@@ -458,28 +471,54 @@ function handleLine(sessionId: string, line: string) {
     endIdleCompact(tracked);
     tracked.contextTokens = 0;
     message = { ...message, nex_idle_compact: true };
-  } else if (message.type === "result") {
-    const agent = agents.get(sessionId);
-    const held = agent?.heldTurnEnd;
-    if (agent && held) agent.heldTurnEnd = null;
-    if (agent && held && heldTurnIsClean(message, agent.interrupted)) {
-      held(true);
-      return;
-    }
-    setState(sessionId, "idle");
-    notifyAll(turnEndListeners, sessionId, {
-      answer: typeof message.result === "string" ? message.result : "",
-      isError: message.is_error === true,
-    });
-    held?.(false);
-    const current = agents.get(sessionId);
-    if (current?.restartWhenIdle && !current.swapping) stopAgent(sessionId);
-    else if (current) armIdleCompact(sessionId, current);
+  } else if (message.type === "result" && tracked && turnContinues(tracked.steering)) {
+    message = { ...message, nex_turn_continues: true };
+    awaitContinuation(sessionId, tracked, message);
+  } else if (message.type === "result" && endTurn(sessionId, message) === "held") {
+    return;
   }
   trackBackground(sessionId, message);
   trackAgentTasks(sessionId, message);
   if (message.type === "user") forwardEvent(sessionId, slimLive(message));
   else if (FORWARDED.has(message.type as string)) forwardEvent(sessionId, message);
+}
+
+function endTurn(sessionId: string, result: Record<string, unknown>): "held" | "ended" {
+  const agent = agents.get(sessionId);
+  if (agent?.continuation) clearTimeout(agent.continuation);
+  if (agent) agent.continuation = null;
+  const held = agent?.heldTurnEnd;
+  if (agent && held) agent.heldTurnEnd = null;
+  if (agent && held && heldTurnIsClean(result, agent.interrupted)) {
+    held(true);
+    return "held";
+  }
+  setState(sessionId, "idle");
+  notifyAll(turnEndListeners, sessionId, {
+    answer: typeof result.result === "string" ? result.result : "",
+    isError: result.is_error === true,
+  });
+  held?.(false);
+  const current = agents.get(sessionId);
+  if (current?.restartWhenIdle && !current.swapping) stopAgent(sessionId);
+  else if (current) armIdleCompact(sessionId, current);
+  return "ended";
+}
+
+function awaitContinuation(
+  sessionId: string,
+  agent: RunningAgent,
+  result: Record<string, unknown>,
+) {
+  if (agent.continuation) clearTimeout(agent.continuation);
+  agent.continuation = setTimeout(() => {
+    agent.continuation = null;
+    if (agents.get(sessionId) !== agent || !agent.steering.some((item) => item.results > 0)) {
+      return;
+    }
+    agent.steering = [];
+    endTurn(sessionId, result);
+  }, CONTINUATION_WAIT_MS);
 }
 
 function cancelIdleCompact(agent: RunningAgent | undefined) {
@@ -592,6 +631,8 @@ function start(sessionId: string): RunningAgent {
     contextTokens: 0,
     idleCompactTimer: null,
     idleCompacting: null,
+    steering: [],
+    continuation: null,
   };
   agents.set(sessionId, entry);
 
@@ -663,20 +704,28 @@ function cleanUpAfter(sessionId: string) {
 const isSlashCommand = (content: AgentMessage) =>
   typeof content === "string" && content.trimStart().startsWith("/");
 
-function deliver(sessionId: string, content: AgentMessage, gated: boolean) {
+function deliver(
+  sessionId: string,
+  content: AgentMessage,
+  gated: boolean,
+  id: string = randomUUID(),
+) {
   const agent = start(sessionId);
   cancelIdleCompact(agent);
   const prefix = gated && !isSlashCommand(content) ? sendGate?.prefix(sessionId) : null;
   const message = prefix ? prefixMessage(content, prefix) : content;
+  if (agent.state === "running" && !agent.interrupted && !isSlashCommand(content)) {
+    agent.steering.push(steer(id));
+  }
   agent.interrupted = false;
-  write(sessionId, { type: "user", message: { role: "user", content: message } });
+  write(sessionId, { type: "user", uuid: id, message: { role: "user", content: message } });
   if (!isSlashCommand(content)) setState(sessionId, "running");
 }
 
 const moveWaitsForTurn = (sessionId: string) =>
   Boolean(agents.get(sessionId)?.heldTurnEnd) && agentWorking(sessionId);
 
-export function sendToAgent(sessionId: string, content: AgentMessage): void {
+export function sendToAgent(sessionId: string, content: AgentMessage, id?: string): void {
   const waits = moveWaitsForTurn(sessionId);
   if (!waits) sendGate?.before(sessionId);
   if (waits || swapping.has(sessionId)) {
@@ -684,7 +733,7 @@ export function sendToAgent(sessionId: string, content: AgentMessage): void {
     if (!isSlashCommand(content)) setState(sessionId, "running");
     return;
   }
-  deliver(sessionId, content, true);
+  deliver(sessionId, content, true, id);
 }
 
 function sendHeld(sessionId: string, gated: boolean) {

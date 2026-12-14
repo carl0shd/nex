@@ -94,16 +94,12 @@ function TextAction({
 
 export const SEND_NOW_HOTKEY = "Mod+Enter";
 
-export function QueuedMessage({
+export function SteerMessage({
   children,
   onSendNow,
-  onEdit,
-  onCancel,
 }: {
   children: ReactNode;
   onSendNow?: () => void;
-  onEdit?: () => void;
-  onCancel?: () => void;
 }) {
   return (
     <div className="mt-1.5 flex flex-col items-end gap-2 self-end">
@@ -113,17 +109,13 @@ export function QueuedMessage({
       <div className="flex items-center gap-2.5 pr-1 text-2xs text-ink-4">
         <span className="flex items-center gap-[5px]">
           <Clock4 width={11} height={11} strokeWidth={2} />
-          Queued
+          Claude reads it at its next step
         </span>
         <span className="text-ink-6">·</span>
         <TextAction strong onClick={onSendNow}>
           Send now
           <Kbd className="ml-1.5">{hotkeyCaps(SEND_NOW_HOTKEY).join("")}</Kbd>
         </TextAction>
-        <span className="text-ink-6">·</span>
-        <TextAction onClick={onEdit}>Edit</TextAction>
-        <span className="text-ink-6">·</span>
-        <TextAction onClick={onCancel}>Cancel</TextAction>
       </div>
     </div>
   );
