@@ -170,8 +170,8 @@ const api = {
       void ipcRenderer.invoke(IPC.GIT_WATCH_STOP, worktreePath);
     };
   },
-  agentSend: (sessionId: string, content: unknown) =>
-    ipcRenderer.invoke(IPC.AGENT_SEND, sessionId, content),
+  agentSend: (sessionId: string, content: unknown, id?: string) =>
+    ipcRenderer.invoke(IPC.AGENT_SEND, sessionId, content, id),
   switchAgentAccount: (sessionId: string, accountId: string) =>
     ipcRenderer.invoke(IPC.AGENT_SWITCH_ACCOUNT, sessionId, accountId),
   agentWarm: (sessionId: string) => ipcRenderer.invoke(IPC.AGENT_WARM, sessionId),

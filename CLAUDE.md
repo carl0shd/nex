@@ -616,8 +616,15 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   listeners and is forwarded marked `nex_idle_compact`, so no toast says the task is done.
 - **Questions and plans** arrive as `can_use_tool` for `AskUserQuestion` and `ExitPlanMode`; they render as
   `QuestionCard` / `PlanApproval` and answer with `updatedInput` (`answers`, or `response` when typed).
-- **Messages sent while Claude works** wait in the renderer as `QueuedMessage`s and go out together when
-  the turn ends; "Send now" interrupts.
+- **Messages sent while Claude works** go to stdin at once and Claude Code folds them into the running
+  turn at its next step (verified on 2.1.322). Every message carries a `uuid` from the renderer, which
+  `--replay-user-messages` echoes back; main keeps the ones written mid-turn (`steering`,
+  `agents/steering.ts`), forwards only their replays (the bubble lands where Claude read it) and drops
+  the rest. Messages that came after the last step get one more turn (several are joined): that first
+  `result` is tagged `nex_turn_continues` and ends nothing, and 15 s without the replay ends the turn
+  anyway. In the transcript they are `queued_command` attachments, read back as user lines with that
+  uuid. Until then the renderer shows a `SteerMessage`; "Send now" interrupts and Claude Code runs it
+  next, as it also does after a Stop.
 - **Models** come from Claude Code itself: the `initialize` response lists them with their effort levels
   and Auto support (`agents/agent-models.ts`, cached in settings); `composer/models.ts` `MODELS` is only
   the fallback before any agent has started, and `resolveModel` maps older saved ids.

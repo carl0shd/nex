@@ -67,7 +67,7 @@ import {
 } from "@/components/task/blocks";
 import {
   ContextMeter,
-  QueuedMessage,
+  SteerMessage,
   ResponseActions,
   ThinkingLine,
   ThoughtToggle,
@@ -1336,10 +1336,8 @@ interface AgentConversationProps {
   moved?: BranchMove | null;
   branchStep?: string | null;
   sending?: readonly { id: string; text: string }[];
-  queued?: readonly { id: string; text: string }[];
-  onQueuedSend?: (id: string) => void;
-  onQueuedEdit?: (id: string) => void;
-  onQueuedCancel?: (id: string) => void;
+  steering?: readonly { id: string; text: string }[];
+  onSteerNow?: () => void;
   actions?: ConversationActions;
   footer?: ReactNode;
   foldTurns?: boolean;
@@ -1373,10 +1371,8 @@ function Conversation({
   moved = null,
   branchStep = null,
   sending = NO_MESSAGES,
-  queued = NO_MESSAGES,
-  onQueuedSend,
-  onQueuedEdit,
-  onQueuedCancel,
+  steering = NO_MESSAGES,
+  onSteerNow,
   actions = NO_ACTIONS,
   searchable = false,
   footer,
@@ -1416,8 +1412,9 @@ function Conversation({
   }
   if (seen === null && items.length > 0) setSeen(new Set(items.map((item) => item.id)));
   const [shownSending, setShownSending] = useState<ReadonlySet<string>>(new Set());
-  const sendingTexts = new Set(sending.map((message) => message.text));
-  if (sending.some((message) => !shownSending.has(message.text))) {
+  const pending = [...sending, ...steering];
+  const sendingTexts = new Set(pending.map((message) => message.text));
+  if (pending.some((message) => !shownSending.has(message.text))) {
     setShownSending(new Set([...shownSending, ...sendingTexts]));
   }
   const entrance = (item: ConversationItem) => {
@@ -1596,17 +1593,17 @@ function Conversation({
   };
   const spaced = items.length > 0;
 
-  const sentCount = useRef(sending.length + queued.length);
+  const sentCount = useRef(sending.length + steering.length);
   useLayoutEffect(() => {
-    const count = sending.length + queued.length;
+    const count = sending.length + steering.length;
     if (count > sentCount.current) stuckRef.current = true;
     sentCount.current = count;
-  }, [sending.length, queued.length]);
+  }, [sending.length, steering.length]);
   useLayoutEffect(stickToBottom, [
     rows,
     hasFooter,
     sending.length,
-    queued.length,
+    steering.length,
     exit,
     compacting,
     offline,
@@ -1700,15 +1697,11 @@ function Conversation({
                 <UserMessage text={message.text} cwd={cwd} onOpenUrl={actions.onOpenUrl} />
               </div>
             ))}
-            {queued.map((message) => (
+            {steering.map((message) => (
               <div key={message.id} className="enter-message mt-3 flex flex-col">
-                <QueuedMessage
-                  onSendNow={() => onQueuedSend?.(message.id)}
-                  onEdit={() => onQueuedEdit?.(message.id)}
-                  onCancel={() => onQueuedCancel?.(message.id)}
-                >
+                <SteerMessage onSendNow={onSteerNow}>
                   <QueuedText text={message.text} cwd={cwd} />
-                </QueuedMessage>
+                </SteerMessage>
               </div>
             ))}
             {interrupting && !working && (

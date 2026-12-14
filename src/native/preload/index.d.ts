@@ -176,7 +176,7 @@ interface NexAPI {
   ) => Promise<{ oldContents: string | null; newContents: string | null }>;
   discardWorktreeFile: (worktreePath: string, path: string, prevPath?: string) => Promise<void>;
   watchWorktree: (worktreePath: string, callback: () => void) => () => void;
-  agentSend: (sessionId: string, content: AgentMessage) => Promise<void>;
+  agentSend: (sessionId: string, content: AgentMessage, id?: string) => Promise<void>;
   switchAgentAccount: (sessionId: string, accountId: string) => Promise<void>;
   agentWarm: (sessionId: string) => Promise<void>;
   mcpStatus: (sessionId: string) => Promise<McpServer[]>;

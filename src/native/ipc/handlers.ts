@@ -617,9 +617,9 @@ export function registerIPCHandlers(): void {
     });
   });
 
-  ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage) => {
+  ipcMain.handle(IPC.AGENT_SEND, (_, sessionId: string, content: AgentMessage, id?: string) => {
     seeRun(sessionId, "answered");
-    sendToAgent(sessionId, content);
+    sendToAgent(sessionId, content, typeof id === "string" ? id : undefined);
   });
   ipcMain.handle(IPC.AGENT_SWITCH_ACCOUNT, (_, sessionId: string, accountId: string) =>
     switchAgentAccount(sessionId, accountId),

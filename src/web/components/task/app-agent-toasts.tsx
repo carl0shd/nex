@@ -262,7 +262,7 @@ export function AppAgentToasts() {
           }
         }
       }
-      if (viewing(sessionId) || event.nex_idle_compact) return;
+      if (viewing(sessionId) || event.nex_idle_compact || event.nex_turn_continues) return;
       if (event.type === "result" && event.is_error) {
         showStopped(sessionId, replySummary(event.result) || "The turn ended with an error.");
       } else if (event.type === "result") {
