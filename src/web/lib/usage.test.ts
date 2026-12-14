@@ -1,92 +1,68 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  SESSION_WINDOW_MS,
-  comparedToAverage,
-  compactTokens,
-  formatDuration,
-  formatTokens,
-  sessionForecast,
-  WEEK_WINDOW_MS,
-  sparkline,
-  usageTone,
-} from "@/lib/usage";
+import { averageContext, spendParts, weeklyLimits } from "./usage";
 
-describe("usageTone", () => {
-  it("turns orange at 60% and red at 85%", () => {
-    expect(usageTone(59)).toBe("green");
-    expect(usageTone(60)).toBe("orange");
-    expect(usageTone(84)).toBe("orange");
-    expect(usageTone(85)).toBe("red");
+const account = {
+  fiveHourPercent: 35,
+  fiveHourResetsAt: "2026-12-14T20:10:00Z",
+  sevenDayPercent: 5,
+  sevenDayResetsAt: "2026-12-19T03:00:00Z",
+};
+
+describe("weeklyLimits", () => {
+  it("lists the week and each model's own week from the limits", () => {
+    const rows = weeklyLimits(
+      {
+        ...account,
+        limits: [
+          { kind: "session", label: "Session · 5h", percent: 35, resetsAt: null },
+          { kind: "weekly_all", label: "Weekly", percent: 5, resetsAt: null },
+          { kind: "weekly_scoped", label: "Weekly · Fable", percent: 1.4, resetsAt: null },
+        ],
+      },
+      "session",
+    );
+    expect(rows.map((row) => [row.label, row.percent])).toEqual([
+      ["This week", 5],
+      ["This week · Fable", 1],
+    ]);
+  });
+
+  it("falls back to the seven-day window when the limits list is empty", () => {
+    const rows = weeklyLimits({ ...account, limits: [] }, "session");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ label: "This week", percent: 5 });
+    expect(rows[0]?.resets).toMatch(/^Resets /);
+  });
+
+  it("leaves the week out when it is already the main gauge", () => {
+    expect(weeklyLimits({ ...account, fiveHourPercent: null, limits: [] }, "weekly")).toEqual([]);
   });
 });
 
-describe("sparkline", () => {
-  it("spreads the points across the width with the peak at the top", () => {
-    const line = sparkline([0, 10, 5]);
-    expect(line.points).toBe("0.00,26.00 50.00,2.00 100.00,14.00");
-  });
+const totals = {
+  costUsd: 1,
+  requests: 4,
+  parts: { input: 0.01, output: 0.2, cacheWrite: 0.3, cacheRead: 0.49 },
+  tokens: { input: 400, output: 8_000, cacheWrite5m: 0, cacheWrite1h: 40_000, cacheRead: 759_600 },
+};
 
-  it("places the average of the earlier days and the last day", () => {
-    const line = sparkline([10, 0, 5]);
-    expect(line.averageTop).toBe(50);
-    expect(line.lastTop).toBe(50);
-  });
-
-  it("keeps a flat line on the floor when every day is zero", () => {
-    expect(sparkline([0, 0]).points).toBe("0.00,26.00 100.00,26.00");
-  });
-});
-
-const now = new Date("2026-11-02T12:00:00");
-
-describe("sessionForecast", () => {
-  it("projects the end of the window from the pace so far", () => {
-    const resetsAt = new Date(now.getTime() + SESSION_WINDOW_MS / 2);
-    const forecast = sessionForecast(40, resetsAt, now);
-    expect(forecast.projected).toBe(80);
-    expect(forecast.forecast).toBe("At this pace you end the window around 80%");
-    expect(forecast.resetsIn).toBe("2h 30m");
-  });
-
-  it("says when the limit is reached at the current pace", () => {
-    const resetsAt = new Date(now.getTime() + SESSION_WINDOW_MS / 2);
-    const forecast = sessionForecast(80, resetsAt, now);
-    expect(forecast.projected).toBe(100);
-    expect(forecast.forecast).toBe("At this pace you hit the limit in ~38 min");
-  });
-
-  it("measures the weekly window in days", () => {
-    const resetsAt = new Date(now.getTime() + WEEK_WINDOW_MS / 2);
-    const forecast = sessionForecast(33, resetsAt, now, "weekly");
-    expect(forecast.window).toBe("weekly");
-    expect(forecast.resetsIn).toBe("3d 12h");
-    expect(forecast.projected).toBe(66);
-  });
-
-  it("handles no running window", () => {
-    expect(sessionForecast(null, null, now).forecast).toBe("No session running right now");
+describe("spendParts", () => {
+  it("names where the money went, rereading first", () => {
+    expect(spendParts(totals).map((part) => [part.id, part.costUsd, part.tokens])).toEqual([
+      ["reread", 0.49, 759_600],
+      ["cached", 0.3, 40_000],
+      ["replies", 0.2, 8_000],
+      ["input", 0.01, 400],
+    ]);
   });
 });
 
-describe("formatting", () => {
-  it("formats durations and tokens", () => {
-    expect(formatDuration(32 * 60_000)).toBe("32 min");
-    expect(formatDuration(130 * 60_000)).toBe("2h 10m");
-    expect(formatTokens(1_800_000)).toBe("1.8M");
-    expect(formatTokens(12_400)).toBe("12K");
+describe("averageContext", () => {
+  it("averages what each request sent, not what it wrote back", () => {
+    expect(averageContext(totals)).toBe(200_000);
   });
 
-  it("compares today with the average of past active days", () => {
-    expect(comparedToAverage([5, 0, 5, 10])).toBe("+100% vs your daily avg");
-    expect(comparedToAverage([0, 0, 3])).toBe("First day tracked");
-  });
-});
-
-describe("compactTokens", () => {
-  it("reads like the token count Claude Code shows", () => {
-    expect(compactTokens(820)).toBe("820");
-    expect(compactTokens(1400)).toBe("1.4k");
-    expect(compactTokens(2000)).toBe("2k");
-    expect(compactTokens(23_600)).toBe("24k");
+  it("is zero with no requests", () => {
+    expect(averageContext({ ...totals, requests: 0 })).toBe(0);
   });
 });

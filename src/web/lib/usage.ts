@@ -50,6 +50,92 @@ export interface AccountLimits {
   sevenDayResetsAt: string | null;
 }
 
+export interface WeeklyGauge {
+  kind: string;
+  label: string;
+  percent: number;
+  resetsAt: string | null;
+}
+
+export interface WeeklyLimit {
+  id: string;
+  label: string;
+  percent: number;
+  resets: string;
+}
+
+export function weeklyLimits(
+  account: AccountLimits & { limits: readonly WeeklyGauge[] },
+  shown: LimitWindow,
+): WeeklyLimit[] {
+  const gauges = account.limits.filter(
+    (gauge) => gauge.kind === "weekly_all" || gauge.kind === "weekly_scoped",
+  );
+  if (!gauges.some((gauge) => gauge.kind === "weekly_all") && account.sevenDayPercent !== null) {
+    gauges.unshift({
+      kind: "weekly_all",
+      label: "Weekly",
+      percent: account.sevenDayPercent,
+      resetsAt: account.sevenDayResetsAt,
+    });
+  }
+  return gauges
+    .filter((gauge) => !(shown === "weekly" && gauge.kind === "weekly_all"))
+    .map((gauge, index) => ({
+      id: `${gauge.kind}:${index}`,
+      label:
+        gauge.kind === "weekly_all" ? "This week" : gauge.label.replace(/^Weekly/, "This week"),
+      percent: Math.round(gauge.percent),
+      resets: gauge.resetsAt ? `Resets ${dayTime(new Date(gauge.resetsAt))}` : "",
+    }));
+}
+
+export interface SpendPart {
+  id: "reread" | "cached" | "replies" | "input";
+  label: string;
+  costUsd: number;
+  tokens: number;
+}
+
+export interface SpendTotals {
+  costUsd: number;
+  requests: number;
+  parts: { input: number; output: number; cacheWrite: number; cacheRead: number };
+  tokens: {
+    input: number;
+    output: number;
+    cacheWrite5m: number;
+    cacheWrite1h: number;
+    cacheRead: number;
+  };
+}
+
+export function spendParts(totals: SpendTotals): SpendPart[] {
+  const { parts, tokens } = totals;
+  return [
+    {
+      id: "reread",
+      label: "Rereading context",
+      costUsd: parts.cacheRead,
+      tokens: tokens.cacheRead,
+    },
+    {
+      id: "cached",
+      label: "Caching context",
+      costUsd: parts.cacheWrite,
+      tokens: tokens.cacheWrite5m + tokens.cacheWrite1h,
+    },
+    { id: "replies", label: "Replies", costUsd: parts.output, tokens: tokens.output },
+    { id: "input", label: "New input", costUsd: parts.input, tokens: tokens.input },
+  ];
+}
+
+export function averageContext(totals: SpendTotals): number {
+  if (totals.requests === 0) return 0;
+  const { input, cacheWrite5m, cacheWrite1h, cacheRead } = totals.tokens;
+  return Math.round((input + cacheWrite5m + cacheWrite1h + cacheRead) / totals.requests);
+}
+
 export function activeLimit(account: AccountLimits): {
   window: LimitWindow;
   percent: number | null;

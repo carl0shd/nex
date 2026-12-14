@@ -5,7 +5,10 @@ import { StatusDot, type DotTone } from "@/components/atoms/status-dot";
 import GlideMenu from "@/components/primitives/glide-menu";
 import { AccountSwitch, type UsageAccount } from "@/components/usage/account-switch";
 import { SessionLimit, type SessionWindow } from "@/components/usage/session-limit";
+import { SpendBreakdown } from "@/components/usage/spend-breakdown";
 import { SpendTrend, type DailySpend } from "@/components/usage/spend-trend";
+import { WeeklyLimits } from "@/components/usage/weekly-limits";
+import type { SpendPart, WeeklyLimit } from "@/lib/usage";
 
 export type UsageTaskStatus = "running" | "waiting" | "idle";
 
@@ -14,6 +17,7 @@ export interface UsageTask {
   title: string;
   project: string;
   status: UsageTaskStatus;
+  context: string;
   cost: string;
 }
 
@@ -34,7 +38,13 @@ function UsageTaskRow({ task, onOpen }: { task: UsageTask; onOpen?: (id: string)
       <StatusDot tone={STATUS_TONE[task.status]} />
       <span className="truncate text-xs text-ink">{task.title}</span>
       <span className="shrink-0 text-2xs text-ink-4">{task.project}</span>
-      <span className="ml-auto shrink-0 text-xs text-ink-2 tabular-nums">{task.cost}</span>
+      <span
+        title="Average context per request"
+        className="ml-auto shrink-0 text-2xs text-ink-4 tabular-nums"
+      >
+        {task.context}
+      </span>
+      <span className="shrink-0 text-xs text-ink-2 tabular-nums">{task.cost}</span>
     </button>
   );
 }
@@ -46,9 +56,11 @@ export function UsagePanel({
   updated,
   onRefresh,
   session,
+  weekly,
   switchTo,
   onSwitch,
   spend,
+  spendParts,
   tasks,
   onOpenTask,
   summary,
@@ -59,9 +71,11 @@ export function UsagePanel({
   updated: string;
   onRefresh?: () => void;
   session: SessionWindow;
+  weekly: readonly WeeklyLimit[];
   switchTo?: string;
   onSwitch?: () => void;
   spend: DailySpend;
+  spendParts: readonly SpendPart[];
   tasks: readonly UsageTask[];
   onOpenTask?: (id: string) => void;
   summary: string;
@@ -83,9 +97,11 @@ export function UsagePanel({
       </div>
 
       <SessionLimit session={session} switchTo={switchTo} onSwitch={onSwitch} />
+      <WeeklyLimits limits={weekly} />
 
       <section aria-label="Spend" className="mx-2 border-t border-line pt-3 pb-2">
         <SpendTrend spend={spend} />
+        <SpendBreakdown parts={spendParts} />
         <GlideMenu className="mt-2.5 flex flex-col gap-px">
           {tasks.map((task) => (
             <UsageTaskRow key={task.id} task={task} onOpen={onOpenTask} />
