@@ -251,6 +251,11 @@ const migrations: string[] = [
   INSERT OR IGNORE INTO nex_agent_sessions
     SELECT DISTINCT agent_session_id FROM usage_events
     WHERE agent_session_id != '' AND (cwd LIKE '%/.worktrees/%' OR cwd LIKE '%/.nex%/chats/%');`,
+
+  // Tasks copied the old "high" default when they were made, so they follow Claude Code's effort too.
+  `UPDATE settings SET value = json_set(value, '$.effort', '')
+     WHERE key LIKE 'agent-settings:%' AND json_valid(value)
+       AND json_extract(value, '$.effort') = 'high';`,
 ];
 
 export function runMigrations(db: Database.Database): void {

@@ -79,22 +79,56 @@ function rateFor(entry: PricedModel, speed: ModelSpeed, isoTimestamp: string): R
   return entry.standard;
 }
 
+export interface CostParts {
+  input: number;
+  output: number;
+  cacheWrite: number;
+  cacheRead: number;
+}
+
+export function costPartsOf(
+  model: string,
+  speed: ModelSpeed,
+  tokens: TokenCounts,
+  isoTimestamp: string,
+): CostParts {
+  const { input, output } = rateFor(resolveModel(model), speed, isoTimestamp);
+  return {
+    input: (tokens.input * input) / PER_MILLION,
+    output: (tokens.output * output) / PER_MILLION,
+    cacheWrite:
+      (tokens.cacheWrite5m * input * CACHE_WRITE_5M_MULTIPLIER +
+        tokens.cacheWrite1h * input * CACHE_WRITE_1H_MULTIPLIER) /
+      PER_MILLION,
+    cacheRead: (tokens.cacheRead * input * CACHE_READ_MULTIPLIER) / PER_MILLION,
+  };
+}
+
 export function costOf(
   model: string,
   speed: ModelSpeed,
   tokens: TokenCounts,
   isoTimestamp: string,
 ): number {
-  const { input, output } = rateFor(resolveModel(model), speed, isoTimestamp);
+  const parts = costPartsOf(model, speed, tokens, isoTimestamp);
+  return (
+    parts.input +
+    parts.output +
+    parts.cacheWrite +
+    parts.cacheRead +
+    tokens.webSearches * WEB_SEARCH_USD
+  );
+}
 
-  const tokenCost =
-    tokens.input * input +
-    tokens.output * output +
-    tokens.cacheWrite5m * input * CACHE_WRITE_5M_MULTIPLIER +
-    tokens.cacheWrite1h * input * CACHE_WRITE_1H_MULTIPLIER +
-    tokens.cacheRead * input * CACHE_READ_MULTIPLIER;
+export function emptyCostParts(): CostParts {
+  return { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
+}
 
-  return tokenCost / PER_MILLION + tokens.webSearches * WEB_SEARCH_USD;
+export function addCostParts(target: CostParts, source: CostParts): void {
+  target.input += source.input;
+  target.output += source.output;
+  target.cacheWrite += source.cacheWrite;
+  target.cacheRead += source.cacheRead;
 }
 
 export function emptyTokens(): TokenCounts {

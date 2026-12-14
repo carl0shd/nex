@@ -15,6 +15,7 @@ export interface ModelBucket {
   model: string;
   speed: ModelSpeed;
   tokens: TokenCounts;
+  requests: number;
 }
 
 export interface DayBucket extends ModelBucket {
@@ -44,9 +45,11 @@ interface BucketRow {
   cache_write_1h: number;
   cache_read: number;
   web_searches: number;
+  requests: number;
 }
 
 const TOKEN_SUMS = `
+  COUNT(*) AS requests,
   SUM(input_tokens) AS input_tokens,
   SUM(output_tokens) AS output_tokens,
   SUM(cache_write_5m) AS cache_write_5m,
@@ -75,6 +78,7 @@ function toBucket(row: BucketRow & { day: string }): ModelBucket {
     model: row.model,
     speed: row.speed === "fast" ? "fast" : "standard",
     tokens: toTokens(row),
+    requests: row.requests,
   };
 }
 

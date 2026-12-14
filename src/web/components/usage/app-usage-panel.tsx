@@ -6,14 +6,18 @@ import type { UsageSummary } from "@native/usage/types";
 import type { UsageAccount } from "@/components/usage/account-switch";
 import { UsagePanel, type UsageTask, type UsageTaskStatus } from "@/components/usage/usage-panel";
 import {
+  averageContext,
+  compactTokens,
   comparedToAverage,
   dayLabel,
   formatTokens,
   formatUsd,
   activeLimit,
   sessionForecast,
+  spendParts,
   updatedLabel,
   usageTone,
+  weeklyLimits,
 } from "@/lib/usage";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
@@ -112,10 +116,12 @@ export function AppUsagePanel({
       title: task.title || task.name,
       project: task.projectName,
       status: statusOf(task.sessionId),
+      context: `${compactTokens(averageContext(task.totals))} context`,
       cost: formatUsd(task.totals.costUsd),
     }));
   const lastDays = spend.trend.map((day) => day.costUsd);
   const tokensToday = spend.trend.at(-1)?.tokens ?? 0;
+  const contextToday = averageContext(spend.today.total);
 
   return (
     <UsagePanel
@@ -125,6 +131,7 @@ export function AppUsagePanel({
       updated={updatedLabel(new Date(summary.updatedAt), now)}
       onRefresh={onRefresh}
       session={session}
+      weekly={current && !problem ? weeklyLimits(current, forecast.window) : []}
       switchTo={usageTone(session.percent) === "red" ? alternativeName : undefined}
       onSwitch={() => {
         if (!alternative) return;
@@ -144,9 +151,16 @@ export function AppUsagePanel({
           tokens: day.tokens,
         })),
       }}
+      spendParts={spendParts(spend.today.total)}
       tasks={tasks}
       onOpenTask={openTask}
-      summary={`${accountSessions.length} ${accountSessions.length === 1 ? "task" : "tasks"} · ${formatTokens(tokensToday)} tokens today`}
+      summary={[
+        `${accountSessions.length} ${accountSessions.length === 1 ? "task" : "tasks"}`,
+        `${formatTokens(tokensToday)} tokens today`,
+        contextToday > 0 ? `${compactTokens(contextToday)} average context` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
     />
   );
 }

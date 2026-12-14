@@ -1,4 +1,4 @@
-import type { TokenCounts } from "@native/usage/pricing";
+import type { CostParts, TokenCounts } from "@native/usage/pricing";
 import type { SessionStatus } from "@native/db/types";
 
 export type UsageGranularity = "day" | "week" | "month";
@@ -8,6 +8,8 @@ export type AccountLimitStatus = "ok" | "unauthenticated" | "expired" | "throttl
 export interface UsageTotals {
   tokens: TokenCounts;
   costUsd: number;
+  parts: CostParts;
+  requests: number;
 }
 
 export interface DayTotal {

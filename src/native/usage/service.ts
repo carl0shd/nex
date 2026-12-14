@@ -20,7 +20,15 @@ import {
   refreshCredentials,
   type OAuthCredentials,
 } from "@native/usage/credentials";
-import { addTokens, costOf, emptyTokens, totalTokens } from "@native/usage/pricing";
+import {
+  addCostParts,
+  addTokens,
+  costOf,
+  costPartsOf,
+  emptyCostParts,
+  emptyTokens,
+  totalTokens,
+} from "@native/usage/pricing";
 import type {
   AccountLimitStatus,
   AccountUsage,
@@ -64,12 +72,14 @@ function eachDay(range: DayRange): string[] {
 }
 
 function emptyTotals(): UsageTotals {
-  return { tokens: emptyTokens(), costUsd: 0 };
+  return { tokens: emptyTokens(), costUsd: 0, parts: emptyCostParts(), requests: 0 };
 }
 
 function accumulate(target: UsageTotals, bucket: ModelBucket): void {
   addTokens(target.tokens, bucket.tokens);
   target.costUsd += costOf(bucket.model, bucket.speed, bucket.tokens, bucket.day);
+  addCostParts(target.parts, costPartsOf(bucket.model, bucket.speed, bucket.tokens, bucket.day));
+  target.requests += bucket.requests;
 }
 
 function fold(buckets: ModelBucket[]): UsageTotals {

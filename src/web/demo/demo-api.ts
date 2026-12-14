@@ -408,6 +408,13 @@ const environmentStatus: EnvironmentStatus = {
 
 const totals = (costUsd: number): UsageTotals => ({
   costUsd,
+  parts: {
+    input: costUsd * 0.02,
+    output: costUsd * 0.16,
+    cacheWrite: costUsd * 0.2,
+    cacheRead: costUsd * 0.62,
+  },
+  requests: Math.round(costUsd * 7),
   tokens: {
     input: Math.round(costUsd * 9_000),
     output: Math.round(costUsd * 2_400),

@@ -460,8 +460,10 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   sentence), a saved agent with `runSavedAgent` (then `configureAgent` when the model, effort or mode
   were changed in the dialog).
   After the start the renderer calls `refineSessionTitle`), `usage/` (`UsagePanel` opens from the titlebar's `UsagePill`:
-  `AccountSwitch`, `SessionLimit` with the projected end of the window, `SpendTrend` sparkline and
-  the tasks and chats that spent it, by title, a loose chat under its workspace's name; tones and the sparkline math live in `lib/usage.ts`; the summary is shared through `usage-summary.store.ts`, and each task header shows its spend with `useTaskCost`, past conversations of the task included), `command/` (`CommandPalette` — ⌘K over a
+  `AccountSwitch`, `SessionLimit` with the projected end of the window, `WeeklyLimits` (the week and each
+  model's own week from the account's `limits`, `weeklyLimits`), `SpendTrend` sparkline, `SpendBreakdown` (today's
+  spend as rereading context, caching context, replies and new input, `costPartsOf`) and the tasks and chats that
+  spent it with their average context per request (`averageContext`, from the request count of `usage_events`), by title, a loose chat under its workspace's name; tones and the sparkline math live in `lib/usage.ts`; the summary is shared through `usage-summary.store.ts`, and each task header shows its spend with `useTaskCost`, past conversations of the task included), `command/` (`CommandPalette` — ⌘K over a
   scrim with tasks, files and actions; ranking in `lib/command-search.ts`; ↑↓ moves one sliding
   highlight, ↵ opens, ⌘↵ on a task opens it in focus; "Search memory" (or "Search memory for “…”"
   while typing) switches ⌘K to its Memory mode (`command-palette.store.ts` `mode`, a "Memory" pill in
@@ -606,7 +608,8 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   effort only exists as a flag, so the process restarts between turns. Saved per task in
   `agents/agent-settings.ts`, which also maps the composer's ids to the CLI's. An empty effort
   ("Default", the default preference) sends no `--effort`, so Claude Code's own setting or its
-  model default applies; the slider shows "Default" with no thumb until a level is picked.
+  model default applies; the slider shows "Default" with no thumb until a level is picked. Tasks
+  saved with the old `high` default were moved to Default by a migration.
 - **Idle compaction** (`agents/idle-compact.ts`): Claude Code only compacts an idle session before the
   1 h prompt cache expires when it is interactive, never under `--print`, so Nex does it: 54 minutes
   after a turn ends, a live idle process with at least 200k tokens of context (from the last main
