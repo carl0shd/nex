@@ -1,5 +1,15 @@
 # nex
 
+## 2.7.0
+
+### Minor Changes
+
+- 7aeba6f: The usage panel now shows your weekly limits next to the session limit, where today's spend went, and how much context each task carries.
+
+### Patch Changes
+
+- 7aeba6f: Tasks created before we started following Claude Code's effort now follow it too, so they spend less.
+
 ## 2.6.0
 
 ### Minor Changes
