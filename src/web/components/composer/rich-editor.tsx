@@ -411,7 +411,12 @@ export const RichEditor = memo(function RichEditor({
           .insertContent(text)
           .run();
       },
-      focus: () => editor?.commands.focus("end", { scrollIntoView: false }),
+      focus: () => {
+        if (!editor) return;
+        // Tiptap's focus waits a frame; focusing now lets the key being typed land in the editor.
+        editor.view.dom.focus({ preventScroll: true });
+        editor.commands.focus("end", { scrollIntoView: false });
+      },
       append: (text) => {
         if (!editor) return;
         const current = serialize(editor);
