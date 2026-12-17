@@ -169,14 +169,14 @@ row, transcript, notes and its own folder under `chats/`. A branched conversatio
   request. `startBranch` resolves the base (asked, else the project's, else `detectBaseBranch`), fetches,
   picks a free name (`branch-name.ts`: the project's prefix, numbered past taken branches, worktree
   folders, task names and environment slugs), then shows the card "Start `<branch>` from `<base>`" (with
-  the reason and "Its environment starts too." as body lines) unless the mode is Auto or bypass; automatic
+  the reason as a body line) unless the mode is Auto or bypass; automatic
   runs always get it. A Stop before or during the card drops it ("The user stopped this. Nothing
   changed."), and so does a close. `prepareWorktree` (`git/start-work.ts`, shared with `startWork`) makes the worktree (folder and
   environment slug named after the branch), the move is saved as `branch-move:<id>` (`pending`), and the
   turn's end is held (`holdTurnEnd`). At its `result` `moveSession` runs `swapAgent`: it ends the old
   process's stdin and waits for it to exit, then `applyMove` copies the Claude transcript into the
   worktree's project folder (`copyClaudeSessions`), sets the terminals' cwd and `convertToWorktree` keeps
-  the same row, id, card and sidebar entry, then runs setup and the environment (`initBranchSetup`).
+  the same row, id, card and sidebar entry, then runs setup (`initBranchSetup`).
   The next message carries "[Nex: moved to …]" (`moveAnnouncement`, stage `announce`), which starts the
   new process in the worktree; after a clean turn Nex sends it itself with "Continue with what you were
   about to do.", after a Stop or an error it waits for the user's next message. Messages sent during the
@@ -345,7 +345,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   restores it; a hidden workspace (`workspaces.archived`) leaves the sidebar, Tasks, ⌘K and toasts
   with its tasks, its environments pause, and Settings shows it again — `shownSessions` /
   `stripSessions` in `lib/sidebar-model.ts`, and `stripSessions` also leaves quiet automatic runs out;
-  `environments` is a footer slot, the lists scroll, and the rail shows the same sections as icons
+  the lists scroll, and the rail shows the same sections as icons
   (a chat icon, a branch icon once it branched, or the agent's tile, with a green, orange or red badge) and keeps the footer's
   Environments, Projects and Add workspace as icon buttons; a popover opened inside another registers with it through
   `AnchoredPopover`, so using it doesn't close the outer one; `layout/sidebar-frame.tsx` animates the
@@ -403,7 +403,7 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   ripples once), `session/` (`SessionStrip`, `SessionChip`,
   `SessionPopover`; `AppSessionStrip` wires `TaskSessionStrip`: the saved agent's `AgentChip` first,
   then `EnvironmentChip` (dot, main address and state from `envChipLabel`, opening the real `EnvMenu`;
-  "Open" puts the address in the side panel's browser) or `EnvironmentOffChip` for tasks only, the
+  "Open" puts the address in the side panel's browser) or `EnvironmentOffChip` (asks Claude to start it) for tasks only, the
   session chip (account and model, `SessionInfoPopover` with mode, effort, spend and Copy session
   ID), the context chip (the composer's `ContextCard` with Compact now) and the connectors chip
   (`ConnectorsPopover`: Sign in or Reconnect per server, Manage connectors); the right side is spend
@@ -481,38 +481,32 @@ our paths, and comments that broke the [Comments](#comments) rules were removed.
   data so search (`lib/settings-search.ts`) filters rows and drops empty sections; only options that
   do something are listed; `SettingsIndex`
   follows the scroll with a sliding marker and jumps on click; `AccountList` + `RemoveAccountDialog`,
-  `WorkspaceCard`, `RuntimeCard` (Colima, `.nex` addresses, ports other apps hold, Restart and Repair) + `RemoveEnvironmentsDialog`, `ShortcutRow` records a new shortcut (`lib/shortcut.ts`);
+  `WorkspaceCard`, `RuntimeCard` (the Mac's Docker engine and whether it runs, "Open <app>", `.nex` addresses and Repair, ports other apps hold) + `RemoveOldMachineDialog` (Nex's old Colima machine), `ShortcutRow` records a new shortcut (`lib/shortcut.ts`);
   `LicensesView` + `LicenseSheet` read `assets/licenses.json`; defaults and options in
   `settings-values.ts`; its dialogs use `Overlay fullWindow`, which portals to the body so the scrim covers the whole window and the dialog sits in its center),
-  `onboarding/` (`OnboardingFlow` runs Welcome and the six steps — `AgentStep` (ready, signed out,
-  missing), `WorkspaceStep`, `ProjectStep`, `EnvironmentsStep` (offer, running,
-  ready, unsupported, failed), `MemoryStep` (memory is off until turned on here or in Settings;
+  `onboarding/` (`AppOnboarding` runs Welcome and the six steps — `AgentStep` (ready, signed out,
+  missing), `WorkspaceStep`, `ProjectStep`, `EnvironmentsStep` (the Docker engine running, stopped
+  with "Open", or missing, and "Turn on" for `.nex` addresses), `MemoryStep` (memory is off until turned on here or in Settings;
   the project's own memory is a switch, applied on Continue), `FirstTaskStep` — over `OnboardingChrome` and the `OnboardingStep`
   layout (⌘↵ runs the primary action); `AddAccountDialog` covers every sign-in stage; `CheckList`
-  and `OnboardingPanel` are shared; environment progress and sign-in come in from props), `projects/`
+  and `OnboardingPanel` are shared; sign-in comes in from props), `projects/`
   (`AddProjectDialog`: `RepoDropZone` (any folder: `repoAt` only refuses what isn't a directory) + `FoundRepos` (git repos from `native/git/discover.ts`) + `AppCloneRepo` / `CloneRepoPanel` (GitHub through `gh`, or a git URL), then `PickedRepo` and one `SetupSection` per
-  line — `BranchEditor`, `WorktreeSetupEditor`, `EnvironmentEditor` (`projects/environment-editor.tsx`:
-  one sentence and a test status line with "Test it", issues folded into one line, services as
-  `ServiceChip`s grouped "You open" / "Runs in the background" / "Data" (`serviceRole`; the Data
-  group ends with a "Seed and migrations" disclosure), a chip opens its
-  `ServiceDetail` (`projects/service-detail.tsx`: command and memory, "Opens at" `<short>.{task}.nex`, the rest under Advanced) below
-  its group; Add service and Detect again at the bottom; helpers in `lib/project-environment.ts`), `QuickCommandsEditor`, and
+  line — `BranchEditor`, `WorktreeSetupEditor` (its line says the worktree copies the `.env` files), `QuickCommandsEditor`, and
   last, only while memory is ready, "Tasks and chats here share <project> memory" (`ProjectConfig.memory`,
   `ProjectMemoryEditor`; a new project shows it with a New tag and turns it on after `createProject`); the dialog never grows past the window: header
   and actions stay put and the body scrolls (`quiet-scroll`), for adding, editing and onboarding; each
   line's sentence comes from `lib/project-summary.ts`; a folder that isn't a git repo (`ProjectConfig.git`,
-  from `inspectRepo`) shows one static "Not a git repo" line instead of branch, worktree setup, environment and
-  quick commands (conversations there never branch, so none of them would run), saves no branch settings and
-  gets no detected environment (`PROJECT_CREATE` only detects one for git repos); onboarding's `ProjectStep` drops
+  from `inspectRepo`) shows one static "Not a git repo" line instead of branch, worktree setup and
+  quick commands (conversations there never branch, so none of them would run) and saves no branch settings; onboarding's `ProjectStep` drops
   the branch prefix and quick commands the same way, and the remove dialog drops the branches row. `@` file
   pickers (`listWorktreeFiles`) walk a folder that isn't git instead (`git/folder-entries.ts`: no dotfiles or
   `node_modules`, 6 levels, 5000 files); the base branch, pull and worktree setup are saved on the
   project and `native/git/start-work.ts` applies them: start from `origin/<base>`, copy files, run install and
   script in a "Setup" shell), `environment/` (`EnvTaskButton` = the tab bar
-  `EnvButton` (running, starting, paused, down, waiting) + `EnvMenu` (a service whose port another app
-  holds shows it in orange); `EnvBanner` under the tab bar for starting, paused, a service down,
-  waiting for memory or a published port in use (`EnvBannerSlot` opens and closes it by height); `EnvStartStatus` inside
-  `TaskEmptyState` (`BootStatus`: the effort slider's `DitherField`, mirrored, behind the label and count); `EnvironmentsMeter` in the sidebar footer opens `MachinePopover` (memory used by Nex containers against the memory budget);
+  `EnvButton` (running, starting, paused, down, or off as "Start environment") + `EnvMenu` (a service whose port another app
+  holds shows it in orange; Restart, Pause and Logs only when containers run); `EnvBanner` under the tab bar for starting (Claude's commands, then the services), paused, a service down
+  or a published port in use (`EnvBannerSlot` opens and closes it by height); `EnvStartStatus` inside
+  `TaskEmptyState` (`BootStatus`: the effort slider's `DitherField`, mirrored, behind the label and count);
   `AddressStatus`; closing a task is `task/close-task-dialog.tsx`, which lists the
   environment's data and address; `environment/app-task-environment.tsx` (`AppEnvButton`, `AppEnvBanner`,
   `AppEnvStartStatus`) wires them to the task states in `environments.store.ts`, mapped by
@@ -640,7 +634,8 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   "Not logged in" (`authentication_failed`) becomes a `signedOut` `SystemRow` whose Sign in re-authenticates the
   task's account, restarts its agent and asks Claude to continue.
 - **Background commands** Claude starts are tracked in main from its task events
-  (`agents/background-commands.ts`) and listed read-only under "Started by Claude" in the quick commands menu.
+  (`agents/background-commands.ts`), listed under "Started by Claude" in the quick commands menu and,
+  while they run, at the end of the conversation (`task/background-work.tsx`, with Stop on hover).
 - **Sent messages** are parsed back into pills and pasted-text cards by `lib/user-message.ts`; attached
   images carry their file name as an `[Image N: name]` line that the chat strips from the bubble.
 - **MCP servers** are added with `claude mcp add` through `mcpAdd` (`agents/mcp-servers.ts` builds the args).
@@ -693,7 +688,7 @@ Each task runs Claude Code headless, one process per task, in `native/agents/age
   with `registerNexTools` (`registry.ts`), one file per group in `tools/` plus the `agents` group in
   `saved-agents/tools.ts`: `show`, `open_file`, `task_info`, `set_title`, `notes_read` /
   `notes_write` / `notes_append` / `notes_edit`, `notify`, the shell tools (see below), `start_branch`
-  (`tools/branch.ts`, conversations that can branch), `handoff` (conversations with no project), `env_status` / `env_control` / `env_logs`, `commands` / `run_command` /
+  (`tools/branch.ts`, conversations that can branch), `handoff` (conversations with no project), `env_status` / `env_control` (worktree tasks), `commands` / `run_command` /
   `stop_command` and `changes` / `changes_diff` (tasks only), and the agent tools (see Saved agents). Tool lists are fixed when Claude connects (each tool's `available`), and a branch move restarts the process. A tool that
   touches another session, creates one or changes the user's project asks first with
   `requestPermission` (a Nex permission card worded by `nexPermissionPrompt`: `subject` for code,
@@ -885,175 +880,114 @@ permissions, toasts, Needs you, the tray) but cost close to nothing until they a
 
 ### Environments
 
-Tasks run their services with Docker Compose on a Colima machine of their own (`native/environments/`).
-Nex never uses the Docker you already have: every command goes to the `nex` Colima profile's socket
-(`docker.ts` sets `DOCKER_HOST` and drops `DOCKER_CONTEXT`), and that profile is started with
-`--activate=false`, so OrbStack or Docker Desktop stay the default. Each task is one compose project,
-`nex-<task>` (`nexdev-<task>` for Nex Dev), so its network, volumes and service names (`db`, `redis`)
-are its own and nothing is translated: `additional_contexts`, `ssh`, profiles, healthchecks, volumes
-filled from the image and traefik all behave as in compose.
+Nex doesn't create environments: Claude starts each task's services itself, on whatever Docker the Mac
+has (OrbStack, Docker Desktop…), and Nex watches what runs from the task's worktree to show its state,
+the steps and an address per service (`native/environments/`). Nothing is set up or installed by Nex,
+and only worktree tasks have an environment (chats and folder tasks never do, so a folder task's own
+compose project is never paused or removed).
 
-- **Setup** (`service.ts`, steps in `setup-steps.ts`): install Colima, Docker and the compose plugin
-  with Homebrew when missing (`brew install colima docker docker-compose`; without Homebrew it says
-  so), start the profile (`colima start nex --activate=false --vm-type vz --mount-type virtiofs
-  --mount-inotify --mount $HOME:w`, CPUs = cores − 2 up to 8, memory = `envMemory`), register `.nex`
-  addresses, then run a test container that resolves a name and check that a `.nex` name is loopback.
-  The machine size only changes on Restart. Setup also removes, once, what Nex left in Apple container
-  (`apple-leftovers.ts`). `ensureEngine` starts Colima when a task needs it (after a reboot).
-- **Projects outside the home folder** can't run: Colima only mounts `$HOME`.
-- **Nex Dev** (`instance.ts`, selected in `main/index.ts` when unpackaged) shares the `nex` Colima profile
-  with the installed app, so it keeps to its own projects (`nexdev-…`, label `nex=dev`) and runs no Nex
-  DNS, `/etc/resolver/nex` or port 80: its tasks answer on `.localhost:1375`. It does take the compose
-  host ports (`localhost:8000`) when they are free, so a frontend calling its API works; when the
-  installed app holds one, Dev shows it as used by another app.
-- **No shared data:** every task is a new compose project with empty volumes; its databases are
-  migrated and filled by its own code, never copied from the main checkout or another task.
-- **Per task** (`compose-engine.ts`, pure parts in `compose-plan.ts`): `docker compose -p nex-<task>
-  --project-directory <worktree> -f <compose> -f <override> --profile '*'`. The compose file is the
-  project's (`composeFiles`: `compose.files`, else the compose file in `detectedFrom`); projects
-  detected from their stack get one generated from the definition (`compose-generate.ts`). The
-  override comes from `docker compose config --format json`: `container_name` and the image name of
-  built services reset (two tasks never share a container or a tag), every port published as
-  `127.0.0.1::<port>` (Docker picks a free port; nothing clashes with the Mac or other tasks),
-  `restart: "no"` (Nex decides what runs), the worktree read-only at `/nex-project` (SQL seeds), Nex's
-  labels, a traefik that uses the docker provider gets a constraint on its own compose project, and,
-  only when the environment was edited in Nex, the env vars and command that differ.
-  A compose service removed from an edited environment (`skippedServices`; proxies never count)
-  isn't run: `up` names the services to start, the override resets its `env_file`, and `config` is
-  read with `--no-env-resolution` so a skipped service's missing env file can't block the start.
-- **Start** (`task-env.ts`): `up --detach --remove-orphans`, with `--build` on a fresh start, under the
-  shared lock; build lines (`#N [service stage x/y] …`) feed each service's detail, and a failed build
-  names its service (`failedBuild`). Then `compose-ready.ts` polls `compose ps` until every service is
-  ready: healthy when it has a healthcheck, else its `ready` command via `docker exec`, else (not strict)
-  its published web port answering, which after a minute only notes "not answering yet". A service that
-  exits 0 is "Finished"; any other exit fails the start with its last log line. `taskPrepare` runs once
-  its service is ready and `prepare` after all are, through `docker exec` with the image's entrypoint.
-  Seeding works as before: `seeded: false` until it finishes, and a start that finds it unfinished runs
-  `down --volumes` and seeds again.
-- **Pause, resume, restart, delete:** `compose stop --timeout 30`; resume is `up` again without
-  `--build`; one service restarts with `compose restart`; closing a task runs `down --volumes
-  --remove-orphans --rmi local`, which also removes the images built for it (BuildKit's cache stays).
-- **Published ports move** on every stop and start, so the proxy never caches them: `resolve(container,
-  port)` asks `docker port` (2 s cache, dropped on start, pause and restart, retried once when refused).
-- **The task's address:** when the compose has a proxy (traefik, caddy, nginx-proxy, haproxy) that
-  publishes a web port (`composeEntry`), `http://<task>.nex` goes to it and it routes by path as it
-  does in compose; the entry is kept in the stored record and shown as the main service. Otherwise the
-  main service as below.
-- **Status:** a 15 s poll reads `docker ps` filtered by Nex's label (project, service, state, exit code)
-  and `docker stats`; a service that stops is "down" with its exit code and last log line. When Nex
-  starts it reconciles the stored records with what runs (all stopped → paused). The poll records an
-  `engine-snapshot.ts` that the environment status reuses for 20 s instead of asking Docker again;
-  the macOS version is read once, and the installed tools, once none is missing, are kept until setup,
-  repair, restart, uninstall or starting the engine forget them (`forgetChecks`). The renderer's 20 s status refresh skips while the window is hidden
-  and catches up when it shows. The poll is the `environments:tick` upkeep job (never overlaps, keeps
-  running while hidden every 30 s) and skips `docker stats` while the window is hidden, since only
-  the screen and the queue use memory and admitting a queued environment measures again; a status
-  read with no fresh snapshot is the `environments:probe` job.
-- **Hot reload** (verified on Colima 0.10): edits on the Mac don't fire inotify inside the containers
-  through virtiofs, even with `--mount-inotify` (only new files show up, as an attribute change). Nex
-  watches each running task's worktree, maps the paths through the compose's writable bind mounts
-  (`bindTargets`), and runs one batched `docker exec <container> sh -c 'for f; do touch -c -r "$f"
-  "$f"; done'` per container; events whose mtime matches what was touched are dropped as echoes.
-- **Logs in Shell** run `DOCKER_HOST=… docker compose -p nex-<task> logs --follow`. The failed and down banners' View log opens `EnvLogPanel` under the banner instead: the same per-service output Fix with Claude sends (`taskEnvironmentFailureLog`, up to 300 lines), falling back to the saved `compose up` output (`upLogPath`, removed once `up` succeeds and on `down`); a down service can also follow its logs in Shell.
-- **Claude's docker** points at Colima: the agent starts with `DOCKER_HOST` set (and `DOCKER_CONTEXT` dropped) while its task has an environment, so the note's commands are plain `docker compose -p …`.
-- **Claude knows its environment:** `agentEnvironmentNote` lists each service with its task address and
-  container and how to `exec` and read logs with the compose command; the `environment` spawn source puts it
-  in `--append-system-prompt` on the next agent start. Unbranched conversations never start an environment.
-- **Uninstall** runs `down` on every Nex project, deletes the `nex` Colima profile (Colima and Docker stay
-  installed) and removes `/etc/resolver/nex` plus what Apple container's setup left (`containerization.*`
-  resolvers, the `pf` anchor and its LaunchDaemon) in one admin prompt. Repair writes the resolver and
-  removes the same leftovers; while any is there, addresses count as off.
+- **Engine** (`docker.ts`): the Mac's default Docker, from `DOCKER_HOST` or `docker context inspect`
+  (`dockerEngine`, cached 10 s; labels OrbStack and Docker Desktop by socket), alive when `docker
+  version` answers. `docker` is also looked up in `~/.orbstack/bin` and Docker.app. Agents inherit the
+  same default, so Nex sets no `DOCKER_HOST` for them. Settings and onboarding show it, with "Open
+  <app>" (`open -a`) when it is installed but stopped; Nex never starts it by itself.
+- **The agent runs it** (`agentEnvironmentNote` in `task-env-plan.ts`, the `environment` spawn source,
+  worktree tasks only, fixed per session): start the app when the work needs it on the default Docker
+  (never `--context`, `DOCKER_HOST` or the old Colima machine), migrate and seed it the project's way,
+  never touching another worktree's copy: `-p nex-<slug>` on every compose command (`nexdev-` for Nex
+  Dev), an override in `<worktree>/compose.nex.yaml` (`COMPOSE_OVERRIDE`, in `.git/info/exclude`)
+  resetting `container_name` and the `image` of built services, no host ports on OrbStack (`ports:
+  !reset []`) and random ones elsewhere (`127.0.0.1::<port>`), dev servers from the worktree on a free
+  port, a frontend's built-in API URL pointed at the service's address from `env_status`, and leave
+  running what it started. The source also
+  allows `Bash(docker compose|exec|logs|ps *)`. "Start environment" (tab bar globe, session strip chip,
+  empty state's "Ask Claude to start it", shown for a worktree task with nothing running while Docker
+  runs) sends Claude `START_ENVIRONMENT_MESSAGE` (`hooks/use-ask-for-environment.ts`).
+- **Two tasks, two databases:** each task is its own compose project, so its network, volumes and
+  databases are its own; random host ports keep two tasks of one project from clashing.
+- **Observing** (`task-env.ts`, pure parsing and classification in `observed.ts`): every 4 s (the
+  `environments:tick` upkeep job, sooner after an environment command) `docker ps --all` filtered by
+  the compose project label, and `lsof` for TCP listeners whose process cwd is inside a worktree (dev
+  servers in Nex shells, quick commands or Claude's background commands). A container belongs to the
+  task whose worktree holds its `com.docker.compose.project.working_dir` (case-insensitive, on a path
+  boundary, longest match). Services are containers (`kind: "container"`) and processes (`kind:
+  "process"`, named after the program, e.g. `vite`, and only with a web port); data stores and services without a web port are
+  "Data" / background, the rest are opened. Health comes from the container status, a failed exit is
+  "down" with its last log line (`docker logs --tail 1`). Status: `none`, `starting`, `running`,
+  `paused` (all stopped), `down`, `failed`.
+- **Steps** (`env-commands.ts`, `env-command-tracker.ts`, fed from `agent-runner.ts`): each Bash call
+  of Claude's is split into commands (quoted text ignored) and each one that acts is named
+  (`envActions`: compose `up`/`build`/`start`/`restart`/`stop`/`down`, migrations, seeds and installs
+  through `run`/`exec`, `docker build|run|start`, `make up|build|migrate|seed…`, dev servers); ones
+  that only look (`ps`, `logs`, `config`, `docker context`) are not steps. The last 6 are kept per task
+  until their result (a background one until Claude Code's `task_notification` for it), and a compose
+  `up|build` or `docker build` counts as starting. The
+  starting banner shows the steps by name ("Starting the services") and then each service.
+- **Actions** (containers only; a dev server's menu has no Restart, Pause or Logs, and `env_control`
+  refuses one): pause is `compose -p P stop --timeout 30`, resume `compose -p P start`, restart
+  `compose -p P restart [service]`, logs in Shell `docker compose -p P logs --follow`. Closing a task
+  runs `down --volumes --remove-orphans --rmi local` only for projects whose working dir is inside
+  its worktree.
+- **Idle pause:** after `envPauseAfter` minutes (`never` turns it off) with no agent activity and not
+  being viewed; Claude starting a turn resumes an environment paused for idleness, and the banner has
+  Resume. Idle for 5 min marks it `idle`.
+- **Claude's tools** (`nex-mcp/tools/env.ts`): `env_status` (what Nex sees) and `env_control` (pause,
+  resume, restart); Claude starts environments with its own commands.
+- **Nex Dev** (`instance.ts`) shares Docker and project folders with the installed app: its projects
+  are `nexdev-…` and it runs no Nex DNS, `/etc/resolver/nex` or port 80; its tasks answer on
+  `.localhost:1375`.
+- **Old machine:** Nex used to run environments on its own Colima profile. When `~/.colima/nex` exists,
+  Settings offers "Remove…" (`colima delete nex --force`, after a confirm dialog); nothing is migrated
+  and nothing is removed unasked.
 - **Nex DNS** (`nex-dns.ts`, packets pure in `dns-packet.ts`, resolver file in `resolver-file.ts`): a
   UDP server in main on `127.0.0.1:53535` (or the next free one up to 53544, kept in the `nexDnsPort`
   setting). `/etc/resolver/nex` (`nameserver 127.0.0.1`, `port`, `search_order 1`) sends the Mac's
   `.nex` lookups to it. Every `.nex` name answers `127.0.0.1` / `::1` (TTL 5 s); names outside `.nex`
-  are NXDOMAIN.
-- **Detection** (`detect.ts`, never runs project code): the first of `compose.yaml`,
-  `docker-compose.yml` and their `.local` / `.dev` variants (`detect-compose.ts`, faithful to compose:
-  `.env` interpolation, YAML anchors and merge keys, `build` → a `build` service (with
-  `additional_contexts` inside the project → `contexts`, `ssh` → `ssh`), `env_file`,
-  `environment`, `command` / `entrypoint` (string or list), `working_dir`, `healthcheck` → `ready`,
-  `ports` → container ports plus host ports (`"5173:80"`, `"8000"`, `ip:host:container`, `[::1]:…`,
-  `/udp`, equal-length ranges, long syntax; anything else becomes a warning),
-  bind mounts inside the project → `mounts` (`:ro` kept, `:z` dropped), anonymous and named volumes →
-  `volumes`, the named volume of a known data store → `data`; `stdin_open`, `tty`, `container_name`,
-  `networks` and `restart` are ignored and proxies like traefik left out of the list (they still run); `depends_on` only orders,
-  since the check waits for each service to be ready). The compose file is kept in `compose.files`; the
-  service list only feeds the UI, since tasks run the compose itself;
-  otherwise the stack (`detect-stack.ts`: `package.json` dev script, lockfile, `.nvmrc`/`engines`,
-  framework ports, `--host 0.0.0.0` for vite-like servers, database URLs in `.env.example`, Procfile,
-  seeds). Anything Nex can't use becomes a warning in the editor; the editor drops a
-  warning about a service that already has a validation error, so a problem never shows twice.
-- **When:** when a conversation branches (or a handoff makes a task) if `envStartOnCreate`, otherwise when
-  Claude starts working in it or you press Start (the globe or the empty state, also for a task whose
-  environment never ran); opening a task never starts it; never blocking either. A task with `sessions.env_off`
-  (older tasks made with the dialog's former Environment switch; a chat starts with it and a branch
-  move clears it) has nothing
-  start it by itself and Claude gets no note; the tab bar globe (`EnvButton` `off`) or the empty state's "Start it" starts it, clears the flag and restarts
-  the agent between turns so it gets the note. The renderer reports the viewed task (`viewTaskEnvironment`).
-- **Queue and budget:** at most `envRunAtMost` environments starting or running, and new ones must fit
-  `envMemory` counting `docker stats` of running Nex containers plus the limits of environments still
-  starting; the first one always starts. Otherwise `queued` with the oldest unused task as "Pause X now";
-  pausing, deleting or finishing a start advances the queue (and every 15 s poll).
-- **Idle pause:** after `envPauseAfter` minutes (`never` turns it off) with no agent activity and not
-  being viewed; opening the task leaves it paused under its banner's Resume (`startsOnView`), and a
-  message to Claude resumes it. Idle for 5 min marks it idle in the
-  machine popover.
+  are NXDOMAIN. Registering it asks for the password once (Settings' Repair, onboarding's Turn on).
 - **Addresses and the proxy** (`proxy.ts`, routing and rewrites pure in `proxy-routing.ts`): Node
-  `http` plus raw sockets in main. "You open" services (`serviceRole`) get `http://<short>.<task>.nex`;
-  the main one (`mainService`: a `web`/`front`/`ui`/`app`… name, else the first one you open) gets
-  `http://<task>.nex`. `<short>` drops a dash prefix several services share (`triton-django` →
-  `django`; `shortNames`, only when it stays unique and a valid label); container names and aliases
-  keep the full name. `*.localhost` routes identically and is the fallback: the main address when
-  `.nex` isn't registered, and the menu's ".localhost" action per address (Chrome's secure DNS skips
-  `/etc/resolver`). `TaskEnvService` carries `url` plus `localhostUrl`.
-- **Open with:** a service you open that publishes a host port gets `localPort` (data services too). Its
-  menu row opens the task address; a chevron (`OpenWithMenu`) lists that address, then
-  `http://localhost:<host port>`, which follows the task you view so sign-in and cookies work as with
-  compose (`.localhost` instead when the port is blocked), and Copy link. Opening from a task marks it
-  viewed first (`useOpenInTask`).
+  `http` plus raw sockets in main. Opened services get `http://<short>.<task>.nex`; the main one (a
+  proxy such as traefik or caddy that publishes a web port, else a `web`/`front`/`ui`/`app`… name,
+  else the first one opened) gets `http://<task>.nex`. `<short>` drops a dash prefix several services
+  share (`triton-django` → `django`; `shortNames`). `*.localhost` routes identically and is the
+  fallback when `.nex` isn't registered. Upstreams are the observed published ports, or on OrbStack (`reachesContainers`) the container's own
+  IP (one `docker inspect` per new container) with its exposed and declared ports (no `docker port`
+  call); a dev server is reached on its own port and address (`::1` included).
+- **Declared ports** (`parseComposePorts`): Nex reads the project's own compose file (the first of the
+  `com.docker.compose.project.config_files` label) with `docker compose config --format json
+  --no-env-resolution`, cached per project until the file changes, for each service's host ports
+  (`5173:80`) and port order (the web port is the first declared one; debugger ports 5678, 5679, 9229
+  and 9230 never are).
+- **Localhost follows the viewed task:** for each port published on a different host port than the
+  compose file declares (else the container port), Nex listens on `localhost:<that port>` when it is
+  1024 or more and forwards to the task you're viewing, else
+  the newest running one, so `localhost:5432` or a frontend calling `localhost:8000` reach that task.
+  Data stores and non-web ports (SMTP `1025`) are piped raw at once (server-first protocols work). A
+  port already published as declared and a dev server's port get no forward. The menu shows
+  `localhost:<port> · while you view this task` (`localPort`). Opening from a task marks it viewed
+  first (`useOpenInTask`).
 - **Port 80, loopback only:** an unprivileged process can't bind `127.0.0.1:80` on macOS 26, only the
   wildcard, so the entry listens on `0.0.0.0:80` and `[::]:80` and destroys every connection whose
   remote address isn't loopback (`isLoopback`) before reading a byte. If 80 is taken or refused it
   falls back to `ENTRY_PORT` 1355 (next free up to 1364) on `127.0.0.1`/`::1`, and only then do
-  addresses show the port. A packaged build may make the macOS firewall ask once to allow incoming
-  connections; denying it doesn't matter, since only loopback is served.
-- **Database ports** (`speaksRaw`, `rawPort`): a host port published by a data service (postgres,
-  mysql, redis, mongo…) or on a non-web port (SMTP `1025`) is piped raw at once, without waiting for a
-  first packet, to the task you're viewing, else the newest running one, so TablePlus or `psql` on
-  `localhost:5432` reach the viewed task and server-first protocols (SMTP, MySQL) work. Only ports the
-  compose publishes; conflicts and release work like every host port. The menu shows
-  `localhost:<port> · while you view this task` (`localPort`).
-- **Looking like compose:** the forwarded `Host` is `localhost:<host port>`; `Origin` and `Referer` from
-  a task address become the compose origin of that service (`http://taska.nex` →
-  `http://localhost:5173`). Responses get `Access-Control-Allow-Origin` back to the real page when it
-  echoes the rewritten origin, and a `Location` at `localhost:<host port>` turns into that service's
-  task address in the domain the request came in on, `.nex` or `.localhost` (only for requests that
-  came in through a task address). Bodies are never touched.
-  Cookies without `Domain` stay host-only: `localhost` cookies are shared across tasks, as with compose,
-  and a page on `*.nex` or `*.localhost` calling `localhost:8000` is cross-site, so `SameSite` cookies and
-  `document.cookie` from the API don't reach it (use `localhost:<port>` for the viewed task for those).
-- **Port conflicts:** Node sets `SO_REUSEADDR`, so binding `127.0.0.1:8000` succeeds even when Docker
-  holds `*:8000` and silently shadows it. Nex first connects to the port on both loopbacks; if anything
-  answers the port is blocked ("Port 8000 is used by another app" in the task's banner and menu and in
-  Settings, `EnvironmentStatus.blockedPorts`), the other ports keep working. Every 15 s poll `lsof`
-  finds apps that bound one of Nex's ports later (Nex lets it go) and blocked ports are tried again.
-  A port nobody running needs is closed; the entry port stays open while any task has an environment
-  (a paused task answers "paused"). Misses and services not answering get a small page in the browser
-  (`proxy-page.ts`; plain text when the request doesn't accept HTML), which reloads itself while paused or starting.
+  addresses show the port.
+- **Looking like compose:** the forwarded `Host` is `localhost:<port>`; `Origin` and `Referer` from a
+  task address become the compose origin of that service. Responses get `Access-Control-Allow-Origin`
+  back to the real page when it echoes the rewritten origin, and a `Location` at `localhost:<port>`
+  turns into that service's task address in the domain the request came in on. Bodies are never
+  touched. Cookies without `Domain` stay host-only, as with compose.
+- **Port conflicts:** Node sets `SO_REUSEADDR`, so binding `127.0.0.1:8000` succeeds even when another
+  app holds `*:8000`. Nex first connects to the port on both loopbacks; if anything answers the port is
+  blocked ("Port 8000 is used by another app" in the task's banner and menu and in Settings,
+  `EnvironmentStatus.blockedPorts`), and blocked ports are tried again on every poll. Misses and
+  services not answering get a small page (`proxy-page.ts`) that reloads itself while paused or
+  starting.
 - **Env files:** a worktree lacks gitignored files like `oberon/.env`. At task creation
-  `native/git/env-files.ts` copies from the main checkout every file the environment names in
-  `envFiles` plus the `.env*` files `git ls-files --others --ignored --exclude-standard` lists in each
-  service's code root (app root, build context, mount sources; run inside nested repos and submodules),
-  only when missing in the worktree, never overwriting, at most 50. The worktree setup line says so.
-  Compose projects also get the root `.env*` files, which compose reads to fill `${VAR}`.
-- **Fix with Claude:** the failed and down banners send the task's agent the problem
-  (`taskEnvironmentProblem`, pure parts in `env-problem.ts`): services grouped by the same detail, each
-  with its build output from `setup.log` (from the last `compose up --build` before its `Failed:` line)
-  or the last 60 lines of `docker logs`, and a request to fix it in the worktree.
-- **Readiness probes are HTTP:** Colima's port forwarding accepts a TCP connection before anything
-  listens inside, so a web port counts as answering only when a `HEAD /` gets a reply. Ports traefik
-  routes to (`loadbalancer.server.port` labels) are published too, so they can be probed.
+  `native/git/env-files.ts` copies from the main checkout the ignored `.env*` files that `git ls-files
+  --others --ignored --exclude-standard` lists in the repo and in each submodule (skipping
+  `node_modules`, `.git`, `.worktrees`, `vendor`, `.venv`), only when missing, never overwriting, at
+  most 50. The worktree setup line says so.
+- **Fix with Claude:** the down and failed banners send the agent the problem (`taskEnvironmentProblem`):
+  each failed container with the last 60 lines of `docker logs`. View log shows up to 300 lines.
 
 ### Diff viewer
 

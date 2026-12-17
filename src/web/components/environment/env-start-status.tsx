@@ -3,14 +3,13 @@ import { StatusDot } from "@/components/atoms/status-dot";
 import { BootStatus } from "@/components/environment/boot-status";
 
 export type EnvStartState =
-  | { kind: "starting" | "filling"; step: number; total: number }
+  | { kind: "starting"; step: number; total: number }
   | {
       kind: "ready";
       addresses: readonly EnvAddress[];
       readyIn?: string;
       onOpen?: (url: string) => void;
     }
-  | { kind: "waiting"; running: number; max: number; suggestion?: string; onPause?: () => void }
   | { kind: "off"; onStart?: () => void };
 
 export interface EnvAddress {
@@ -36,13 +35,9 @@ function AddressPill({ address, onOpen }: { address: EnvAddress; onOpen?: (url: 
 export function EnvStartStatus({ state }: { state: EnvStartState }) {
   return (
     <div className="rise-in mt-2 flex flex-col items-center gap-2 [animation-delay:150ms]">
-      {(state.kind === "starting" || state.kind === "filling") && (
+      {state.kind === "starting" && (
         <>
-          <BootStatus
-            label={state.kind === "filling" ? "Filling its databases" : "Starting its environment"}
-            step={state.step}
-            total={state.total}
-          />
+          <BootStatus label="Starting its environment" step={state.step} total={state.total} />
           <span className="text-2xs text-ink-4">
             You can write now. Claude starts as soon as you send.
           </span>
@@ -60,38 +55,15 @@ export function EnvStartStatus({ state }: { state: EnvStartState }) {
       )}
       {state.kind === "off" && (
         <span className="text-2xs text-ink-4">
-          Its environment is off.{" "}
+          Nothing runs here yet.{" "}
           <button
             type="button"
             onClick={state.onStart}
             className="interactive press cursor-pointer text-ink-3 underline underline-offset-2 select-none hover:text-ink"
           >
-            Start it
+            Ask Claude to start it
           </button>
         </span>
-      )}
-      {state.kind === "waiting" && (
-        <>
-          <span className="flex items-center gap-2 text-xs text-ink-2">
-            <StatusDot tone="idle" />
-            Waiting for room · {state.running} of {state.max} environments running
-          </span>
-          <span className="max-w-[300px] text-2xs text-ink-4">
-            It starts when another task pauses.
-            {state.suggestion && (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  onClick={state.onPause}
-                  className="interactive press cursor-pointer text-ink-3 underline underline-offset-2 select-none hover:text-ink"
-                >
-                  Pause {state.suggestion} now
-                </button>
-              </>
-            )}
-          </span>
-        </>
       )}
     </div>
   );

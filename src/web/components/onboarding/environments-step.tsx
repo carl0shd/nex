@@ -1,141 +1,22 @@
 import type { ReactNode } from "react";
-import { CircleAlert, Container, Database, Globe, MemoryStick, Package } from "lucide-react";
+import { Container, Database, Globe, Package } from "lucide-react";
 import { Button } from "@/components/atoms/button";
-import { Orbit } from "@/components/atoms/orbit";
 import { StatusDot } from "@/components/atoms/status-dot";
-import { SetupProgress } from "@/components/environment/setup-progress";
-import type { CheckItem } from "@/components/onboarding/check-list";
 import {
   IconTile,
   InstallRow,
   OnboardingCard as Card,
 } from "@/components/onboarding/onboarding-card";
-import { OnboardingStep, type StepAction } from "@/components/onboarding/onboarding-step";
-import { SelectMenu, type SelectOption } from "@/components/primitives/select-menu";
-import type { EnvCopy, EnvPhase } from "@/lib/environments";
-import { cn } from "@/lib/utils";
-
-export interface EnvService {
-  name: string;
-  detail: string;
-  code?: boolean;
-  meta?: string;
-  address?: string;
-}
-
-export interface EnvSetup {
-  phase: EnvPhase;
-  steps: readonly CheckItem[];
-  current: number;
-  took?: string;
-  leftLabel?: string;
-  failure?: EnvCopy;
-  unsupported?: EnvCopy;
-}
-
-export interface EnvTask {
-  branch: string;
-  address: string;
-  startedIn: string;
-}
-
-const MEMORY = ["4", "8", "12", "16"].map((value) => ({ value, label: `${value} GB` }));
-
-const FALLBACK_FAILURE: EnvCopy = {
-  title: "Setup stopped",
-  description: "Try again, or open the log to see what went wrong.",
-};
-
-const FALLBACK_UNSUPPORTED: EnvCopy = {
-  title: "Environments aren’t available on this Mac",
-  description: "Colima needs macOS 13 or later.",
-};
-
-function TaskAddress({ address }: { address: string }) {
-  const [head, ...rest] = address.split("task");
-  return rest.length ? (
-    <>
-      {head}
-      <span className="text-green">task</span>
-      {rest.join("task")}
-    </>
-  ) : (
-    address
-  );
-}
-
-function FoundServices({
-  project,
-  services,
-  sources,
-  onEdit,
-}: {
-  project: string;
-  services: readonly EnvService[];
-  sources: readonly string[];
-  onEdit?: () => void;
-}) {
-  return (
-    <Card>
-      <div className="flex items-center gap-3 border-b border-line px-3.5 py-3">
-        <IconTile icon={Package} tone="green" />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 text-sm font-medium text-ink">
-            <span className="shrink-0">Found in&nbsp;</span>
-            <span className="truncate" title={project}>
-              {project}
-            </span>
-          </span>
-          {sources.length > 0 && (
-            <span className="truncate text-2xs text-ink-4" title={sources.join(" · ")}>
-              {sources.join(" · ")}
-            </span>
-          )}
-        </span>
-        {onEdit && (
-          <Button variant="quiet" size="sm" onClick={onEdit}>
-            Edit
-          </Button>
-        )}
-      </div>
-      <div className="flex flex-col py-1">
-        {services.map((service) => (
-          <div key={service.name} className="flex h-[34px] items-center gap-3 px-3.5 text-2xs">
-            {service.address ? (
-              <Globe width={13} height={13} strokeWidth={2} className="shrink-0 text-ink-4" />
-            ) : (
-              <Database width={13} height={13} strokeWidth={2} className="shrink-0 text-ink-4" />
-            )}
-            <span title={service.name} className="w-[72px] shrink-0 truncate text-xs text-ink">
-              {service.name}
-            </span>
-            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-ink-4">
-              <span title={service.detail} className={cn("truncate", service.code && "font-mono")}>
-                {service.detail}
-              </span>
-              {service.meta && <span className="shrink-0 tabular-nums">· {service.meta}</span>}
-            </span>
-            <span className={cn("shrink-0", service.address ? "text-ink-2" : "text-ink-4")}>
-              {service.address ? <TaskAddress address={service.address} /> : "inside the task"}
-            </span>
-          </div>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
-type PreviewState = "offer" | "running" | "ready";
+import { OnboardingStep } from "@/components/onboarding/onboarding-step";
+import {
+  addressesDetail,
+  engineDetail,
+  type AddressesState,
+  type EngineView,
+} from "@/lib/environments";
 
 const EXAMPLE_TASKS = [62, 46, 54];
-const EXAMPLE_SERVICES = ["app", "database"];
-const PREVIEW_SERVICES = 4;
-
-const PREVIEW_LINE: Record<PreviewState, (memory: string) => string> = {
-  offer: (memory) => `Up to ${memory} GB for environments`,
-  running: () => "Setting up…",
-  ready: () => "Ready",
-};
+const EXAMPLE_SERVICES = ["app", "api", "database"];
 
 function PreviewChip({ children }: { children: ReactNode }) {
   return (
@@ -145,21 +26,13 @@ function PreviewChip({ children }: { children: ReactNode }) {
   );
 }
 
-function PreviewTask({
-  name,
-  services,
-  state,
-}: {
-  name: ReactNode;
-  services: readonly string[];
-  state: PreviewState;
-}) {
-  const tone = state === "ready" ? "green" : "idle";
+function PreviewTask({ width, ready }: { width: number; ready: boolean }) {
+  const tone = ready ? "green" : "idle";
   return (
     <div className="flex flex-col gap-2.5 rounded-field bg-inset px-3.5 py-3 shadow-hairline">
       <div className="flex items-center gap-2.5">
         <StatusDot tone={tone} />
-        {name}
+        <span aria-hidden className="h-2 rounded-full bg-hover-2" style={{ width: `${width}%` }} />
         <span className="ml-auto flex shrink-0 items-center gap-1.5 text-2xs text-ink-4">
           <Globe width={11} height={11} strokeWidth={2} />
           Own address
@@ -167,15 +40,12 @@ function PreviewTask({
       </div>
       <div className="flex items-center gap-1.5">
         <span className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-          {services.slice(0, PREVIEW_SERVICES).map((service) => (
+          {EXAMPLE_SERVICES.map((service) => (
             <PreviewChip key={service}>
               <StatusDot tone={tone} size={5} />
               <span className="truncate">{service}</span>
             </PreviewChip>
           ))}
-          {services.length > PREVIEW_SERVICES && (
-            <PreviewChip>+{services.length - PREVIEW_SERVICES}</PreviewChip>
-          )}
         </span>
         <span className="flex shrink-0 items-center gap-1.5 text-2xs text-ink-4">
           <Database width={11} height={11} strokeWidth={2} />
@@ -186,24 +56,12 @@ function PreviewTask({
   );
 }
 
-function EnvPreview({
-  project,
-  tasks,
-  services,
-  memory,
-  state,
-}: {
-  project: string;
-  tasks: readonly EnvTask[];
-  services: readonly EnvService[];
-  memory: string;
-  state: PreviewState;
-}) {
-  const serviceNames = services.length ? services.map((service) => service.name) : EXAMPLE_SERVICES;
+function EnvPreview({ project, engine }: { project: string; engine: EngineView }) {
+  const ready = engine.state === "running";
   return (
     <figure className="m-0 flex flex-col gap-5 rounded-sheet bg-surface p-7 shadow-raised">
       <div className="flex items-center gap-3">
-        <IconTile icon={Package} tone={state === "ready" ? "green" : "neutral"} />
+        <IconTile icon={Package} tone={ready ? "green" : "neutral"} />
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 text-sm font-semibold text-ink">
             <span className="truncate" title={project}>
@@ -211,205 +69,107 @@ function EnvPreview({
             </span>
             <span className="shrink-0 font-normal text-ink-3">&nbsp;· several tasks at once</span>
           </span>
-          <span className="text-xs text-ink-4">{PREVIEW_LINE[state](memory)}</span>
+          <span className="text-xs text-ink-4">
+            {ready ? `On ${engine.label}` : "Waiting for Docker"}
+          </span>
         </span>
-        {state === "running" && <Orbit className="ml-auto" />}
       </div>
       <div className="ml-3.5 flex flex-col gap-2.5 border-l border-line-strong pl-6">
-        {tasks.length > 0
-          ? tasks.map((task) => (
-              <PreviewTask
-                key={task.branch}
-                state={state}
-                services={serviceNames}
-                name={
-                  <span className="truncate text-xs font-medium text-ink" title={task.branch}>
-                    {task.branch}
-                  </span>
-                }
-              />
-            ))
-          : EXAMPLE_TASKS.map((width) => (
-              <PreviewTask
-                key={width}
-                state={state}
-                services={serviceNames}
-                name={
-                  <span
-                    aria-hidden
-                    className="h-2 rounded-full bg-hover-2"
-                    style={{ width: `${width}%` }}
-                  />
-                }
-              />
-            ))}
+        {EXAMPLE_TASKS.map((width) => (
+          <PreviewTask key={width} width={width} ready={ready} />
+        ))}
       </div>
       <figcaption className="text-xs leading-[18px] text-ink-3">
-        Each task runs its services in their own containers, with its own address and its own copy
-        of the database.
+        Claude starts each task’s services in their own containers, and Nex shows their state and
+        gives each task its own address.
       </figcaption>
     </figure>
   );
 }
 
+function stepCopy(engine: EngineView): { title: string; description: string } {
+  if (engine.state === "running") {
+    return {
+      title: `Environments run on ${engine.label}`,
+      description: `Claude starts each task’s services in ${engine.label}, with their own containers and database. Nex follows them: their steps, their state and an address for each task.`,
+    };
+  }
+  if (engine.state === "stopped") {
+    return {
+      title: `Open ${engine.label} for environments`,
+      description: `Claude runs each task’s services in ${engine.label}, which isn’t running right now. Tasks work without it, and you can open it later.`,
+    };
+  }
+  return {
+    title: "Environments need Docker",
+    description:
+      "Install OrbStack or Docker Desktop so Claude can run each task’s services in their own containers. Tasks work without it.",
+  };
+}
+
 export function EnvironmentsStep({
   project,
-  services = [],
-  sources = [],
-  onEditServices,
-  tasks = [],
-  memory,
-  memoryOptions = MEMORY,
-  runtimeDetail,
-  onMemoryChange,
-  setup,
+  engine,
+  addresses,
+  onOpenEngine,
+  onTurnOnAddresses,
   onBack,
-  onSetUp,
-  starting = false,
   onContinue,
-  onRetry,
-  onShowLog,
 }: {
   project: string;
-  services?: readonly EnvService[];
-  sources?: readonly string[];
-  onEditServices?: () => void;
-  tasks?: readonly EnvTask[];
-  memory: string;
-  memoryOptions?: readonly SelectOption<string>[];
-  runtimeDetail: string;
-  onMemoryChange: (memory: string) => void;
-  setup: EnvSetup;
+  engine: EngineView;
+  addresses: AddressesState | null;
+  onOpenEngine?: () => void;
+  onTurnOnAddresses?: () => void;
   onBack?: () => void;
-  onSetUp?: () => void;
-  starting?: boolean;
   onContinue?: () => void;
-  onRetry?: () => void;
-  onShowLog?: () => void;
 }) {
-  const continueAction: StepAction = { label: "Continue", onClick: onContinue };
-
-  const copy: Record<EnvPhase, EnvCopy> = {
-    offer: {
-      title: "Give each task its own environment",
-      description: `Frontend, backend and database run per task, so several tasks work at once without fighting over ports or data. Nothing changes in ${project}.`,
-    },
-    running: {
-      title: "Setting up environments",
-      description:
-        "About a minute, plus installing Colima and Docker with Homebrew if this Mac doesn’t have them yet. Tasks need it, so this finishes first.",
-    },
-    ready: {
-      title: "Environments are ready",
-      description: `Colima is running and .nex addresses work. New tasks in ${project} get their own environment.`,
-    },
-    unsupported: setup.unsupported ?? FALLBACK_UNSUPPORTED,
-    failed: setup.failure ?? FALLBACK_FAILURE,
-  };
-
-  const actions: Record<EnvPhase, { primary: StepAction; secondary?: StepAction; note?: string }> =
-    {
-      offer: {
-        primary: { label: "Set up", onClick: onSetUp, disabled: starting },
-        note: "Every task needs it",
-      },
-      running: {
-        primary: { ...continueAction, disabled: true },
-        secondary: { label: "Show log", onClick: onShowLog },
-      },
-      ready: { primary: continueAction },
-      unsupported: { primary: continueAction },
-      failed: {
-        primary: { label: "Try again", onClick: onRetry, disabled: starting },
-        secondary: { label: "Show log", onClick: onShowLog },
-      },
-    };
-
-  const showPreview =
-    setup.phase === "offer" || setup.phase === "running" || setup.phase === "ready";
-  const progressPhase =
-    setup.phase === "running" || setup.phase === "ready" || setup.phase === "failed"
-      ? setup.phase
-      : null;
-
+  const copy = stepCopy(engine);
   return (
     <OnboardingStep
       step={4}
-      title={copy[setup.phase].title}
-      description={copy[setup.phase].description}
+      title={copy.title}
+      description={copy.description}
       onBack={onBack}
-      {...actions[setup.phase]}
-      aside={
-        showPreview && (
-          <EnvPreview
-            project={project}
-            tasks={tasks}
-            services={services}
-            memory={memory}
-            state={setup.phase === "offer" || setup.phase === "running" ? setup.phase : "ready"}
-          />
-        )
-      }
+      primary={{ label: "Continue", onClick: onContinue }}
+      aside={<EnvPreview project={project} engine={engine} />}
     >
-      {setup.phase === "offer" && (
-        <>
-          {services.length > 0 && (
-            <FoundServices
-              project={project}
-              services={services}
-              sources={sources}
-              onEdit={onEditServices}
-            />
-          )}
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-ink-3">Installs once on this Mac</span>
-            <Card className="[&>*+*]:border-t [&>*+*]:border-line">
-              <InstallRow icon={Container} title="Colima and Docker" detail={runtimeDetail} />
-              <InstallRow
-                icon={Globe}
-                title=".nex addresses"
-                detail="Asks for your password once"
-              />
-              <InstallRow
-                icon={MemoryStick}
-                title="Memory for environments"
-                detail="Shared by every task"
-                trailing={
-                  <SelectMenu
-                    value={memory}
-                    options={memoryOptions}
-                    onChange={onMemoryChange}
-                    className="w-[90px] min-w-0"
-                  />
-                }
-              />
-            </Card>
-          </div>
-        </>
-      )}
-
-      {progressPhase && setup.steps.length > 0 && (
-        <SetupProgress
-          items={setup.steps}
-          current={setup.current}
-          phase={progressPhase}
-          took={setup.took}
-          leftLabel={setup.leftLabel}
+      <Card className="[&>*+*]:border-t [&>*+*]:border-line">
+        <InstallRow
+          icon={Container}
+          tone={engine.state === "running" ? "green" : "neutral"}
+          title={engine.label}
+          detail={engineDetail(engine)}
+          trailing={
+            engine.state === "stopped" &&
+            engine.canOpen && (
+              <Button variant="secondary" size="sm" onClick={onOpenEngine}>
+                Open
+              </Button>
+            )
+          }
         />
-      )}
-
-      {setup.phase === "unsupported" && (
-        <div className="flex items-start gap-3 rounded-panel bg-surface px-4 py-3.5 shadow-card">
-          <IconTile icon={CircleAlert} tone="orange" />
-          <span className="flex flex-col gap-1">
-            <span className="text-sm font-medium text-ink">Tasks still work as today</span>
-            <span className="text-xs leading-[18px] text-ink-3">
-              Each one has its own worktree, but they share your localhost and database. Turn
-              environments on from Settings after updating.
-            </span>
-          </span>
-        </div>
-      )}
+        {addresses && (
+          <InstallRow
+            icon={Globe}
+            tone={addresses === "registered" ? "green" : "neutral"}
+            title=".nex addresses"
+            detail={addressesDetail(addresses)}
+            trailing={
+              addresses !== "registered" && (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={addresses === "repairing"}
+                  onClick={onTurnOnAddresses}
+                >
+                  {addresses === "repairing" ? "Turning on…" : "Turn on"}
+                </Button>
+              )
+            }
+          />
+        )}
+      </Card>
     </OnboardingStep>
   );
 }

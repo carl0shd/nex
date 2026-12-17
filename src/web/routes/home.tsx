@@ -22,7 +22,6 @@ import { useUsageSummary } from "@/hooks/use-usage-summary";
 import { groupByWorkspace } from "@/lib/agent-strip";
 import { rangeHotkeys } from "@/lib/app-shortcuts";
 import { greeting, homeScenePhase, scenePhase } from "@/lib/dither-scene";
-import { memoryBudget } from "@/lib/environments";
 import { nextRunText } from "@/lib/agent-form";
 import { usageStats, type HomeStatsData } from "@/lib/home-stats";
 import { sidebarEntries, stripSessions } from "@/lib/sidebar-model";
@@ -72,7 +71,6 @@ function Home(): React.JSX.Element {
   const schedules = useSavedAgentsStore((s) => s.schedules);
   const envStatus = useEnvironmentsStore((s) => s.status);
   const environments = useEnvironmentsStore((s) => s.tasks);
-  const envMemory = usePreferencesStore((s) => s.prefs.envMemory);
   const showUsage = usePreferencesStore((s) => s.prefs.showUsage);
   const homeScene = usePreferencesStore((s) => s.prefs.homeScene);
   const taskGrouping = usePreferencesStore((s) => s.prefs.taskGrouping);
@@ -189,11 +187,10 @@ function Home(): React.JSX.Element {
         agents: { count: savedAgents.length, next: nextRunText(nextRun ?? null, now) },
       }),
       ...(showUsage ? usageStats(summary, now) : {}),
-      ...(envStatus?.enabled && {
+      ...(envStatus?.engine.running && {
         environments: {
           running: Object.values(environments).filter((env) => env.status === "running").length,
-          usedGb: envStatus.usage.usedGb,
-          totalGb: memoryBudget(envStatus, envMemory),
+          engine: envStatus.engine.label ?? "Docker",
         },
       }),
     };

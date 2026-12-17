@@ -21,7 +21,6 @@ export function Sidebar({
   overviewActive = !activeTaskId,
   tasksActive = false,
   creating,
-  environments,
   projectActions,
   actions,
   onAddWorkspace,
@@ -35,7 +34,6 @@ export function Sidebar({
   overviewActive?: boolean;
   tasksActive?: boolean;
   creating?: ReactNode;
-  environments?: ReactNode;
   projectActions: ProjectActions;
   actions: SectionActions;
   onAddWorkspace?: () => void;
@@ -84,7 +82,6 @@ export function Sidebar({
       </div>
       {creating}
       <div className="mt-auto flex flex-col gap-1 border-t border-line pt-2.5 pb-3">
-        {environments}
         <ProjectsPopover workspaces={workspaces} actions={projectActions} />
         <button
           type="button"

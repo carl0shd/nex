@@ -1,5 +1,5 @@
 import dgram from "dgram";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import * as settings from "@native/db/repositories/settings.repo";
 import type { EnvLog } from "./cli";
@@ -7,18 +7,13 @@ import { answerQuery, errorReply, LOOPBACK_RECORDS, parseQuery } from "./dns-pac
 import { envInstance } from "./instance";
 import { NEX_DOMAIN } from "./labels";
 import {
-  addressesRegistered,
-  DISCOVERY_RESOLVER,
   DNS_HOST,
   DNS_PORTS,
-  GATEWAY_DAEMON,
-  GATEWAY_RULES,
-  LEGACY_RESOLVER,
   NEX_RESOLVER,
   registerCommands,
   resolverContents,
+  resolverMatches,
   unregisterCommands,
-  type ResolverFiles,
 } from "./resolver-file";
 
 const PORT_KEY = "nexDnsPort";
@@ -89,19 +84,10 @@ function readText(path: string): string | null {
   }
 }
 
-export const resolverFiles = (): ResolverFiles => ({
-  nex: readText(NEX_RESOLVER),
-  discovery: existsSync(DISCOVERY_RESOLVER),
-  legacy: existsSync(LEGACY_RESOLVER),
-  gatewayRules: existsSync(GATEWAY_RULES),
-  gatewayDaemon: existsSync(GATEWAY_DAEMON),
-});
-
 export const nexAddressesOn = () => registered && envInstance().ownsMacNetwork;
 
 export function refreshNexAddresses(): boolean {
-  const files = resolverFiles();
-  const next = envInstance().ownsMacNetwork && addressesRegistered(files, port);
+  const next = envInstance().ownsMacNetwork && resolverMatches(readText(NEX_RESOLVER), port);
   if (next !== registered) {
     registered = next;
     for (const listener of listeners) listener();
@@ -121,8 +107,8 @@ export async function registerAddressCommands(dir: string): Promise<string[][]> 
   mkdirSync(dir, { recursive: true });
   const staged = join(dir, "resolver-nex");
   writeFileSync(staged, resolverContents(bound));
-  return registerCommands(staged, resolverFiles());
+  return registerCommands(staged);
 }
 
 export const unregisterAddressCommands = () =>
-  envInstance().ownsMacNetwork ? unregisterCommands(resolverFiles()) : [];
+  envInstance().ownsMacNetwork ? unregisterCommands(readText(NEX_RESOLVER)) : [];

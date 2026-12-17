@@ -36,7 +36,7 @@ describe("envChipLabel", () => {
 
   it("says why an environment isn't running", () => {
     expect(envChipLabel(env({ status: "paused" }))?.detail).toBe("paused");
-    expect(envChipLabel(env({ status: "queued" }))?.tone).toBe("orange");
+    expect(envChipLabel(env({ status: "starting", steps: [] }))?.tone).toBe("orange");
     expect(envChipLabel(env({ status: "failed" }))).toMatchObject({ tone: "red" });
     expect(
       envChipLabel(env({ status: "down", down: { service: "db" } as TaskEnvState["down"] }))

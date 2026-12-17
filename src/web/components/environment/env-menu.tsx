@@ -203,16 +203,22 @@ export function EnvMenu({
           Open in its own window
         </MenuItem>
       )}
-      <MenuSeparator />
-      <MenuItem icon={RotateCcw} onSelect={run(actions.onRestart)}>
-        Restart environment
-      </MenuItem>
-      <MenuItem icon={paused ? Play : Pause} onSelect={run(actions.onTogglePause)}>
-        {paused ? "Resume" : "Pause"}
-      </MenuItem>
-      <MenuItem icon={Terminal} onSelect={run(actions.onLogs)}>
-        Logs in Shell
-      </MenuItem>
+      {(actions.onRestart || actions.onTogglePause || actions.onLogs) && <MenuSeparator />}
+      {actions.onRestart && (
+        <MenuItem icon={RotateCcw} onSelect={run(actions.onRestart)}>
+          Restart environment
+        </MenuItem>
+      )}
+      {actions.onTogglePause && (
+        <MenuItem icon={paused ? Play : Pause} onSelect={run(actions.onTogglePause)}>
+          {paused ? "Resume" : "Pause"}
+        </MenuItem>
+      )}
+      {actions.onLogs && (
+        <MenuItem icon={Terminal} onSelect={run(actions.onLogs)}>
+          Logs in Shell
+        </MenuItem>
+      )}
     </Menu>
   );
 }

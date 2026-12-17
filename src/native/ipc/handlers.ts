@@ -18,36 +18,24 @@ import {
 } from "fs";
 import { dirname, extname, join } from "path";
 import { IPC } from "./channels";
+import { environmentLogPath } from "@native/environments/env-log";
 import {
-  environmentLogPath,
   getEnvironmentStatus,
-  onSetupProgress,
-  removeProjectEnvironments,
+  openDockerApp,
+  removeOldMachine,
   repairAddresses,
-  restartEnvironments,
-  setupEnvironments,
-  uninstallEnvironments,
 } from "@native/environments/service";
-import {
-  checkProjectEnvironment,
-  stopProjectCheck,
-  environmentCheck,
-  onCheckProgress,
-} from "@native/environments/check";
-import { detectEnvironment } from "@native/environments/detect";
 import {
   deleteTaskEnvironment,
   forgetProjectEnvironments,
   initTaskEnvironments,
   onTaskEnvironment,
   openTaskEnvironmentLogs,
-  pauseIdleTaskEnvironments,
   pauseTaskEnvironment,
   restartTaskEnvironment,
   taskEnvironmentFailureLog,
   taskEnvironmentProblem,
   startTaskEnvironment,
-  taskEnvironmentSize,
   taskEnvironments,
   viewTaskEnvironment,
 } from "@native/environments/task-env";
@@ -172,7 +160,6 @@ import type {
   AgentScheduleInput,
   CreateProjectInput,
   CreateSavedAgentInput,
-  ProjectEnvironment,
   RunSavedAgentInput,
   StartChatInput,
   Terminal,
@@ -203,7 +190,6 @@ import {
 import type { MemoryRef, MemoryScope } from "@native/memory/types";
 import { nexMcpStatus } from "@native/nex-mcp";
 import { applyBackgroundPreferences } from "@native/main/background";
-import type { EnvCheckInput } from "@native/environments/types";
 import type { AgentResumeAdapter, SessionTrackerHandle } from "@native/agents/resume";
 
 interface AgentSpawnPlan {
@@ -378,20 +364,13 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(IPC.PROJECT_GET_BY_WORKSPACE, (_, workspaceId) =>
     projectRepo.getByWorkspace(workspaceId),
   );
-  ipcMain.handle(IPC.PROJECT_CREATE, async (_, input: CreateProjectInput) => {
-    const detect = !input.environment && (await isGitRepo(input.path));
-    return projectRepo.create({
-      ...input,
-      environment: detect ? await detectEnvironment(input.path) : input.environment,
-    });
-  });
+  ipcMain.handle(IPC.PROJECT_CREATE, (_, input: CreateProjectInput) => projectRepo.create(input));
   ipcMain.handle(IPC.PROJECT_UPDATE, (_, id, input) => projectRepo.update(id, input));
   ipcMain.handle(IPC.PROJECT_DELETE, (_, id) => {
     const project = projectRepo.getById(id);
     projectRepo.remove(id);
     if (!project) return;
     forgetProjectEnvironments(project.id);
-    void removeProjectEnvironments(project.path);
   });
 
   ipcMain.handle(IPC.SETTINGS_GET, (_, key, fallback) => settings.get(key, fallback));
@@ -834,26 +813,10 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(IPC.USAGE_WATCH_STOP, (event) => stopUsageWatcherFor(event.sender.id));
 
   ipcMain.handle(IPC.ENV_STATUS, () => getEnvironmentStatus());
-  ipcMain.handle(IPC.ENV_SETUP, () => setupEnvironments());
-  ipcMain.handle(IPC.ENV_RESTART, () => restartEnvironments());
   ipcMain.handle(IPC.ENV_REPAIR_ADDRESSES, () => repairAddresses());
-  ipcMain.handle(IPC.ENV_UNINSTALL, () => uninstallEnvironments());
+  ipcMain.handle(IPC.ENV_OPEN_APP, () => openDockerApp());
+  ipcMain.handle(IPC.ENV_REMOVE_OLD_MACHINE, () => removeOldMachine());
   ipcMain.handle(IPC.ENV_SHOW_LOG, async () => !(await shell.openPath(environmentLogPath())));
-  ipcMain.handle(IPC.ENV_DETECT, (_, path: string) => detectEnvironment(path));
-  ipcMain.handle(IPC.ENV_DETECT_PROJECT, async (_, projectId: string) => {
-    const project = projectRepo.getById(projectId);
-    return project ? detectEnvironment(project.path) : null;
-  });
-  ipcMain.handle(
-    IPC.ENV_PROJECT_GET,
-    (_, projectId: string) => projectRepo.getById(projectId)?.environment ?? null,
-  );
-  ipcMain.handle(IPC.ENV_PROJECT_SAVE, (_, projectId: string, environment: ProjectEnvironment) =>
-    projectRepo.update(projectId, { environment }),
-  );
-  ipcMain.handle(IPC.ENV_CHECK, (_, input: EnvCheckInput) => checkProjectEnvironment(input));
-  ipcMain.handle(IPC.ENV_CHECK_STATE, (_, projectPath: string) => environmentCheck(projectPath));
-  ipcMain.handle(IPC.ENV_CHECK_STOP, (_, projectPath: string) => stopProjectCheck(projectPath));
   ipcMain.handle(IPC.ENV_TASK_GET_ALL, () => taskEnvironments());
   ipcMain.handle(IPC.ENV_TASK_START, (_, sessionId: string) => startTaskEnvironment(sessionId));
   ipcMain.handle(IPC.ENV_TASK_PAUSE, (_, sessionId: string) => pauseTaskEnvironment(sessionId));
@@ -870,15 +833,11 @@ export function registerIPCHandlers(): void {
   ipcMain.handle(IPC.ENV_TASK_LOGS, (_, sessionId: string, service?: string) =>
     openTaskEnvironmentLogs(sessionId, service),
   );
-  ipcMain.handle(IPC.ENV_TASK_SIZE, (_, sessionId: string) => taskEnvironmentSize(sessionId));
-  ipcMain.handle(IPC.ENV_TASK_PAUSE_IDLE, () => pauseIdleTaskEnvironments().then(() => {}));
   const broadcast = (channel: string, payload: unknown) => {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send(channel, payload);
     }
   };
-  onSetupProgress((state) => broadcast(IPC.ENV_SETUP_PROGRESS, state));
-  onCheckProgress((state) => broadcast(IPC.ENV_CHECK_PROGRESS, state));
   onTaskEnvironment((state) => broadcast(IPC.ENV_TASK_PROGRESS, state));
   void initTaskEnvironments().catch(() => {});
 

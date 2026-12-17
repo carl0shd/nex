@@ -15,7 +15,6 @@ import { repoAt } from "@/lib/repo-at";
 import { workspaceImageUrl } from "@/lib/workspace-image";
 import { useAddProjectStore } from "@/stores/add-project.store";
 import { memoryReady, useMemoryStore } from "@/stores/memory.store";
-import { useEnvironmentsStore } from "@/stores/environments.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 import { workspaceIcon } from "@/lib/workspace-icons";
 
@@ -37,7 +36,6 @@ function savedConfig(project: Project, detected: ProjectConfig): ProjectConfig {
     branches: [base, ...detected.branches.filter((branch) => branch !== base)],
     branch: { base, prefix: project.branchPrefix, pull: project.pullBase },
     setup: project.setup ?? detected.setup,
-    environment: project.environment ?? detected.environment,
     commands: [
       ...saved,
       ...detected.commands
@@ -50,11 +48,7 @@ function savedConfig(project: Project, detected: ProjectConfig): ProjectConfig {
 const inspected = new Map<string, ProjectConfig>();
 
 async function inspect(path: string): Promise<ProjectConfig> {
-  const [inspection, environment] = await Promise.all([
-    window.api.inspectRepo(path),
-    window.api.detectEnvironment(path),
-  ]);
-  const config = { ...projectConfig(inspection), environment };
+  const config = projectConfig(await window.api.inspectRepo(path));
   inspected.set(path, config);
   return config;
 }
@@ -79,7 +73,6 @@ function projectSettings(config: ProjectConfig) {
     baseBranch: config.branch.base,
     pullBase: config.branch.pull,
     setup: { ...config.setup, copy: { ...config.setup.copy, files: [...config.setup.copy.files] } },
-    ...(config.environment ? { environment: config.environment } : {}),
   };
 }
 
@@ -115,18 +108,6 @@ function useLocalRepos(enabled: boolean): { repos: FoundRepo[]; cloneParent: str
   return local;
 }
 
-function useEnvironmentSupport() {
-  const status = useEnvironmentsStore((s) => s.status);
-  const load = useEnvironmentsStore((s) => s.load);
-  useEffect(() => {
-    if (!status) load();
-  }, [status, load]);
-  return {
-    supported: status?.supported !== false,
-    canCheck: Boolean(status?.enabled && status.runtime.running),
-  };
-}
-
 async function applyProjectMemory(projectId: string, on: boolean, name: string) {
   try {
     const project = await window.api.setProjectMemory(projectId, on);
@@ -147,10 +128,6 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
   const droppedRepo = useAddProjectStore((s) => s.repo);
   const cloneMode = useAddProjectStore((s) => s.clone);
   const initialSection = useAddProjectStore((s) => s.section);
-  const checks = useEnvironmentsStore((s) => s.checks);
-  const startCheck = useEnvironmentsStore((s) => s.startCheck);
-  const stopCheck = useEnvironmentsStore((s) => s.stopCheck);
-  const environments = useEnvironmentSupport();
   const workspace = useWorkspaceStore((s) => s.workspaces.find((item) => item.id === workspaceId));
   const createProject = useWorkspaceStore((s) => s.createProject);
   const updateProject = useWorkspaceStore((s) => s.updateProject);
@@ -164,7 +141,6 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
   );
   const shown = (config: ProjectConfig): ProjectConfig => ({
     ...config,
-    environment: environments.supported && config.git ? config.environment : undefined,
     memory: remembers ? (editing ? editingMemory : true) : undefined,
   });
 
@@ -224,13 +200,6 @@ export function AppAddProject({ fullWindow = false }: { fullWindow?: boolean }) 
         )}
         initialClone={editing ? null : cloneMode}
         initialSection={initialSection}
-        environmentChecks={checks}
-        canCheckEnvironment={environments.canCheck}
-        onCheckEnvironment={(repo, environment) =>
-          startCheck({ projectPath: repo.path, projectName: repo.name, environment })
-        }
-        onStopEnvironmentCheck={(repo) => stopCheck(repo.path)}
-        onDetectEnvironment={(repo) => window.api.detectEnvironment(repo.path)}
         initialRepo={
           editing ? { name: editing.name, path: editing.path, branch: "", active: "" } : droppedRepo
         }

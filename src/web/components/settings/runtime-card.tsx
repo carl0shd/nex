@@ -1,104 +1,82 @@
 import { Container } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ValuePill } from "@/components/atoms/value-pill";
-import { usageTone, type UsageTone } from "@/lib/usage";
+import type { AddressesState, EngineView } from "@/lib/environments";
 import { cn } from "@/lib/utils";
 
-export type RuntimeCardState = "running" | "stopped" | "restarting";
+type Health = { label: string; tone: "green" | "orange" | "neutral" };
 
-export type AddressesState = "registered" | "missing" | "repairing";
-
-export interface RuntimeStatus {
-  state: RuntimeCardState;
-  version: string | null;
-  addresses: AddressesState;
-  containers: number;
-  usedGb: number;
-  budgetGb: number;
-  blocked?: string;
-}
-
-const FILL: Record<UsageTone, string> = {
-  green: "bg-green",
-  orange: "bg-orange",
-  red: "bg-red",
-};
-
-function health(runtime: RuntimeStatus): { label: string; tone: "green" | "orange" | "neutral" } {
-  if (runtime.state === "restarting") return { label: "Restarting", tone: "neutral" };
-  if (runtime.state === "stopped") return { label: "Stopped", tone: "neutral" };
-  if (runtime.addresses !== "registered") return { label: ".nex addresses off", tone: "orange" };
-  if (runtime.blocked) return { label: "Port in use", tone: "orange" };
+function health(engine: EngineView, addresses: AddressesState | null, blocked?: string): Health {
+  if (engine.state === "missing") return { label: "Not installed", tone: "neutral" };
+  if (engine.state === "stopped") return { label: "Not running", tone: "neutral" };
+  if (addresses && addresses !== "registered")
+    return { label: ".nex addresses off", tone: "orange" };
+  if (blocked) return { label: "Port in use", tone: "orange" };
   return { label: "Healthy", tone: "green" };
 }
 
-function summary(runtime: RuntimeStatus): string {
-  const parts = [runtime.version ? `Version ${runtime.version}` : "Colima"];
-  if (runtime.state !== "running") return [...parts, `${runtime.budgetGb} GB budget`].join(" · ");
-  if (runtime.containers > 0) {
-    parts.push(`${runtime.containers} ${runtime.containers === 1 ? "container" : "containers"}`);
-  }
-  parts.push(`${runtime.usedGb.toFixed(1)} of ${runtime.budgetGb} GB in use`);
+function summary(engine: EngineView, running: number): string {
+  if (engine.state === "missing") return "Install OrbStack or Docker Desktop to run environments";
+  if (engine.state === "stopped") return "Claude can’t start environments until it runs";
+  const parts = [engine.version ? `Docker ${engine.version}` : "Docker"];
+  if (running > 0)
+    parts.push(`${running} ${running === 1 ? "environment" : "environments"} running`);
   return parts.join(" · ");
 }
 
 export function RuntimeCard({
-  runtime,
-  onRestart,
+  engine,
+  addresses,
+  running,
+  blocked,
+  opening = false,
+  onOpen,
   onRepair,
 }: {
-  runtime: RuntimeStatus;
-  onRestart?: () => void;
+  engine: EngineView;
+  addresses: AddressesState | null;
+  running: number;
+  blocked?: string;
+  opening?: boolean;
+  onOpen?: () => void;
   onRepair?: () => void;
 }) {
-  const running = runtime.state === "running";
-  const registered = runtime.addresses === "registered";
-  const status = health(runtime);
-  const percent = runtime.budgetGb > 0 ? Math.round((runtime.usedGb / runtime.budgetGb) * 100) : 0;
+  const live = engine.state === "running";
+  const status = health(engine, addresses, blocked);
   return (
     <div className="flex items-center gap-3 rounded-panel bg-surface px-4 py-3.5 shadow-card">
       <span
         className={cn(
           "flex size-8 shrink-0 items-center justify-center rounded-control",
-          running ? "bg-green-tint text-green" : "bg-hover text-ink-3",
+          live ? "bg-green-tint text-green" : "bg-hover text-ink-3",
         )}
       >
         <Container width={15} height={15} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-2 text-sm font-medium text-ink">
-          Colima
+          <span className="truncate" title={engine.label}>
+            {engine.label}
+          </span>
           <ValuePill tone={status.tone}>{status.label}</ValuePill>
         </span>
-        <span className="text-xs text-ink-3 tabular-nums">{summary(runtime)}</span>
-        {runtime.blocked && running && (
-          <span title={runtime.blocked} className="truncate text-xs text-orange">
-            {runtime.blocked}
+        <span className="text-xs text-ink-3 tabular-nums">{summary(engine, running)}</span>
+        {blocked && live && (
+          <span title={blocked} className="truncate text-xs text-orange">
+            {blocked}
           </span>
         )}
-        <span className="mt-1 block h-1 overflow-hidden rounded-full bg-hover">
-          <span
-            className={cn(
-              "block h-full rounded-full transition-[width] duration-200 ease-out",
-              FILL[usageTone(percent)],
-            )}
-            style={{ width: `${running ? Math.min(percent, 100) : 0}%` }}
-          />
-        </span>
       </span>
-      {!registered && (
-        <Button
-          variant="quiet"
-          size="sm"
-          disabled={runtime.addresses === "repairing"}
-          onClick={onRepair}
-        >
-          {runtime.addresses === "repairing" ? "Repairing…" : "Repair"}
+      {live && addresses && addresses !== "registered" && (
+        <Button variant="quiet" size="sm" disabled={addresses === "repairing"} onClick={onRepair}>
+          {addresses === "repairing" ? "Repairing…" : "Repair"}
         </Button>
       )}
-      <Button size="sm" disabled={runtime.state === "restarting"} onClick={onRestart}>
-        {runtime.state === "restarting" ? "Restarting…" : running ? "Restart" : "Start"}
-      </Button>
+      {engine.state === "stopped" && engine.canOpen && (
+        <Button size="sm" disabled={opening} onClick={onOpen}>
+          {opening ? "Opening…" : `Open ${engine.label}`}
+        </Button>
+      )}
     </div>
   );
 }

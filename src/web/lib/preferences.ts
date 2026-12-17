@@ -35,10 +35,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   showUsage: true,
   warnAt: "80",
   dailyAlert: "",
-  envMemory: "8",
-  envRunAtMost: "3",
   envPauseAfter: "15",
-  envStartOnCreate: true,
   keepInMenuBar: false,
   openAtLogin: false,
 };

@@ -14,8 +14,8 @@ export const RELEASE_INSTANCE: EnvInstance = {
   ownsProjectFiles: true,
 };
 
-// Nex Dev shares the `nex` Colima profile and your project folders with the installed app, so it keeps to
-// its own names and ports and leaves `.nex`, port 80, host ports and memory pointers to the installed app.
+// Nex Dev shares Docker and your project folders with the installed app, so it keeps to its own
+// names and ports and leaves `.nex`, port 80 and memory pointers to the installed app.
 export const DEV_INSTANCE: EnvInstance = {
   label: "dev",
   prefix: "nexdev",

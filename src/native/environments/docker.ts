@@ -4,37 +4,128 @@ import { join } from "path";
 import { whichBinary } from "@native/which";
 import { run, runOk, type EnvLog, type RunOptions } from "./cli";
 
-export const COLIMA_PROFILE = "nex";
-const BREW_PATHS = ["/opt/homebrew/bin", "/usr/local/bin"];
-const COLIMA_START_TIMEOUT_MS = 10 * 60_000;
-const COLIMA_STOP_TIMEOUT_MS = 3 * 60_000;
-const INSTALL_TIMEOUT_MS = 20 * 60_000;
-const COLIMA_DISK_GB = 100;
-const BREW_FORMULAS = { colima: "colima", docker: "docker", compose: "docker-compose" } as const;
+const BIN_PATHS = [
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  join(homedir(), ".orbstack", "bin"),
+  "/Applications/Docker.app/Contents/Resources/bin",
+];
+const ENGINE_FRESH_MS = 10_000;
+const PING_TIMEOUT_MS = 5_000;
+const LEGACY_PROFILE = "nex";
+const LEGACY_DELETE_TIMEOUT_MS = 3 * 60_000;
 
 function findBinary(name: string): string | null {
-  for (const dir of BREW_PATHS) {
+  for (const dir of BIN_PATHS) {
     const path = join(dir, name);
     if (existsSync(path)) return path;
   }
   return whichBinary(name);
 }
 
-export const colimaPath = () => findBinary("colima");
 export const dockerPath = () => findBinary("docker");
-const standaloneComposePath = () => findBinary("docker-compose");
-export const brewPath = () => findBinary("brew");
+const docker = () => dockerPath() ?? "docker";
 
-export const dockerSocket = () => join(homedir(), ".colima", COLIMA_PROFILE, "docker.sock");
-export const dockerHost = () => `unix://${dockerSocket()}`;
-
-export function dockerEnv(): NodeJS.ProcessEnv {
-  const { DOCKER_CONTEXT: _context, DOCKER_HOST: _host, ...rest } = process.env;
-  const path = [...BREW_PATHS, rest.PATH ?? ""].filter(Boolean).join(":");
-  return { ...rest, PATH: path, DOCKER_HOST: dockerHost() };
+export interface DockerEngine {
+  context: string;
+  host: string;
+  label: string;
+  app: string | null;
+  running: boolean;
+  version: string | null;
+  reachesContainers: boolean;
 }
 
-const docker = () => dockerPath() ?? "docker";
+const KNOWN_CONTEXTS: { match: RegExp; label: string; app: string | null }[] = [
+  { match: /^orbstack$/, label: "OrbStack", app: "OrbStack" },
+  { match: /^desktop-linux$|^docker-desktop$/, label: "Docker Desktop", app: "Docker" },
+  { match: /^rancher-desktop$/, label: "Rancher Desktop", app: "Rancher Desktop" },
+  { match: /^colima/, label: "Colima", app: null },
+  { match: /^podman/, label: "Podman", app: null },
+];
+
+const KNOWN_SOCKETS: { path: string; label: string; app: string | null }[] = [
+  { path: ".orbstack/run/docker.sock", label: "OrbStack", app: "OrbStack" },
+  { path: ".docker/run/docker.sock", label: "Docker Desktop", app: "Docker" },
+  { path: ".rd/docker.sock", label: "Rancher Desktop", app: "Rancher Desktop" },
+  { path: ".colima/default/docker.sock", label: "Colima", app: null },
+];
+
+export function engineLabel(context: string, host: string): { label: string; app: string | null } {
+  const known = KNOWN_CONTEXTS.find((item) => item.match.test(context));
+  if (known) return { label: known.label, app: known.app };
+  const socket = KNOWN_SOCKETS.find((item) => host.endsWith(item.path));
+  return socket ? { label: socket.label, app: socket.app } : { label: "Docker", app: null };
+}
+
+const baseEnv = (): NodeJS.ProcessEnv => {
+  const { DOCKER_CONTEXT: _context, DOCKER_HOST: _host, ...rest } = process.env;
+  return { ...rest, PATH: [...BIN_PATHS, rest.PATH ?? ""].filter(Boolean).join(":") };
+};
+
+async function currentEndpoint(): Promise<{ context: string; host: string }> {
+  if (process.env.DOCKER_HOST) return { context: "env", host: process.env.DOCKER_HOST };
+  const result = await run(
+    docker(),
+    ["context", "inspect", "--format", "{{.Name}}\t{{.Endpoints.docker.Host}}"],
+    {
+      env: {
+        ...baseEnv(),
+        ...(process.env.DOCKER_CONTEXT ? { DOCKER_CONTEXT: process.env.DOCKER_CONTEXT } : {}),
+      },
+    },
+  );
+  const [context = "", host = ""] = result.stdout.trim().split("\t");
+  if (result.code === 0 && host) return { context, host };
+  const socket = KNOWN_SOCKETS.find((item) => existsSync(join(homedir(), item.path)));
+  return socket
+    ? { context: "", host: `unix://${join(homedir(), socket.path)}` }
+    : { context: "default", host: "unix:///var/run/docker.sock" };
+}
+
+let engine: DockerEngine | null = null;
+let checkedAt = 0;
+let checking: Promise<DockerEngine | null> | null = null;
+
+async function probeEngine(): Promise<DockerEngine | null> {
+  if (!dockerPath()) return null;
+  const { context, host } = await currentEndpoint();
+  const version = await run(docker(), ["version", "--format", "{{.Server.Version}}"], {
+    env: { ...baseEnv(), DOCKER_HOST: host },
+    timeoutMs: PING_TIMEOUT_MS,
+  });
+  const running = version.code === 0 && Boolean(version.stdout.trim());
+  return {
+    context,
+    host,
+    ...engineLabel(context, host),
+    running,
+    version: running ? version.stdout.trim() : null,
+    reachesContainers: engineLabel(context, host).label === "OrbStack",
+  };
+}
+
+export function dockerEngine(fresh = false): Promise<DockerEngine | null> {
+  if (!fresh && Date.now() - checkedAt < ENGINE_FRESH_MS) return Promise.resolve(engine);
+  checking ??= probeEngine()
+    .then((found) => {
+      engine = found;
+      checkedAt = Date.now();
+      return found;
+    })
+    .finally(() => {
+      checking = null;
+    });
+  return checking;
+}
+
+export const knownEngine = () => engine;
+
+export const engineRunning = async () => (await dockerEngine())?.running === true;
+
+export function dockerEnv(): NodeJS.ProcessEnv {
+  return engine ? { ...baseEnv(), DOCKER_HOST: engine.host } : baseEnv();
+}
 
 export const dockerRun = (args: readonly string[], options: RunOptions = {}) =>
   run(docker(), args, { ...options, env: dockerEnv() });
@@ -42,153 +133,35 @@ export const dockerRun = (args: readonly string[], options: RunOptions = {}) =>
 export const dockerOk = (args: readonly string[], options: RunOptions = {}) =>
   runOk(docker(), args, { ...options, env: dockerEnv() });
 
-interface ComposeCommand {
-  binary: string;
-  prefix: string[];
-}
-
-let composeCommand: ComposeCommand | null = null;
-
-async function probeCompose(): Promise<{ command: ComposeCommand | null; works: boolean }> {
-  const plugin = await dockerRun(["compose", "version"]);
-  if (plugin.code === 0) return { command: { binary: docker(), prefix: ["compose"] }, works: true };
-  const standalone = standaloneComposePath();
-  if (!standalone) return { command: null, works: false };
-  const version = await run(standalone, ["version"]);
-  return { command: { binary: standalone, prefix: [] }, works: version.code === 0 };
-}
-
-async function compose(): Promise<ComposeCommand> {
-  composeCommand ??= (await probeCompose()).command;
-  return composeCommand ?? { binary: docker(), prefix: ["compose"] };
-}
-
-export async function composeRun(args: readonly string[], options: RunOptions = {}) {
-  const { binary, prefix } = await compose();
-  return run(binary, [...prefix, ...args], { ...options, env: dockerEnv() });
-}
-
-export async function composeOk(args: readonly string[], options: RunOptions = {}) {
-  const { binary, prefix } = await compose();
-  return runOk(binary, [...prefix, ...args], { ...options, env: dockerEnv() });
-}
+export const composeRun = (args: readonly string[], options: RunOptions = {}) =>
+  dockerRun(["compose", ...args], options);
 
 const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
 export function composeShellCommand(args: readonly string[]): string {
-  const { binary, prefix } = composeCommand ?? { binary: docker(), prefix: ["compose"] };
-  return [`DOCKER_HOST=${shellQuote(dockerHost())}`, binary, ...prefix, ...args]
-    .map((word, index) => (index === 0 ? word : shellQuote(word)))
+  const host = engine?.host;
+  return [...(host ? [`DOCKER_HOST=${shellQuote(host)}`] : []), docker(), "compose", ...args]
+    .map((word, index) => (index === 0 && host ? word : shellQuote(word)))
     .join(" ");
 }
 
-export const agentComposeCommand = (args: readonly string[]): string =>
-  [composeCommand?.prefix.length === 0 ? "docker-compose" : "docker compose", ...args].join(" ");
-
-export const agentDockerEnv = (): Record<string, string | null> => ({
-  DOCKER_HOST: dockerHost(),
-  DOCKER_CONTEXT: null,
-});
-
-export interface DockerTools {
-  colima: string | null;
-  docker: string | null;
-  compose: boolean;
-  colimaVersion: string | null;
+export async function openEngineApp(): Promise<boolean> {
+  const app = (await dockerEngine())?.app ?? null;
+  if (!app) return false;
+  const result = await run("/usr/bin/open", ["-a", app]);
+  checkedAt = 0;
+  return result.code === 0;
 }
 
-export async function detectTools(): Promise<DockerTools> {
-  const colima = colimaPath();
-  const dockerBinary = dockerPath();
-  const [version, composeProbe] = await Promise.all([
-    colima ? run(colima, ["version"]) : null,
-    dockerBinary ? probeCompose() : null,
-  ]);
-  composeCommand = composeProbe?.command ?? null;
-  return {
-    colima,
-    docker: dockerBinary,
-    compose: composeProbe?.works ?? false,
-    colimaVersion:
-      version?.code === 0 ? (/colima version (\S+)/.exec(version.stdout)?.[1] ?? null) : null,
-  };
-}
+const legacyDir = () => join(homedir(), ".colima", LEGACY_PROFILE);
 
-export function missingFormulas(tools: DockerTools): string[] {
-  return [
-    ...(tools.colima ? [] : [BREW_FORMULAS.colima]),
-    ...(tools.docker ? [] : [BREW_FORMULAS.docker]),
-    ...(tools.compose ? [] : [BREW_FORMULAS.compose]),
-  ];
-}
+export const hasLegacyMachine = () => existsSync(legacyDir());
 
-export async function installTools(formulas: readonly string[], log: EnvLog): Promise<void> {
-  if (formulas.length === 0) return;
-  const brew = brewPath();
-  if (!brew) {
-    throw new Error(
-      `Nex needs Homebrew to install ${formulas.join(", ")}. Install it from brew.sh and try again.`,
-    );
-  }
-  await runOk(brew, ["install", ...formulas], {
+export async function removeLegacyMachine(log: EnvLog): Promise<void> {
+  const colima = findBinary("colima");
+  if (!colima || !hasLegacyMachine()) return;
+  await run(colima, ["delete", LEGACY_PROFILE, "--force"], {
     log,
-    timeoutMs: INSTALL_TIMEOUT_MS,
-    env: { ...process.env, HOMEBREW_NO_AUTO_UPDATE: "1" },
+    timeoutMs: LEGACY_DELETE_TIMEOUT_MS,
   });
-  composeCommand = null;
 }
-
-export async function colimaRunning(): Promise<boolean> {
-  const colima = colimaPath();
-  if (!colima) return false;
-  return (await run(colima, ["status", COLIMA_PROFILE])).code === 0;
-}
-
-export interface ColimaSize {
-  cpus: number;
-  memoryGb: number;
-}
-
-export const colimaStartArgs = ({ cpus, memoryGb }: ColimaSize, home = homedir()): string[] => [
-  "start",
-  COLIMA_PROFILE,
-  "--activate=false",
-  "--vm-type",
-  "vz",
-  "--mount-type",
-  "virtiofs",
-  "--mount-inotify",
-  "--mount",
-  `${home}:w`,
-  "--cpus",
-  String(cpus),
-  "--memory",
-  String(memoryGb),
-  "--disk",
-  String(COLIMA_DISK_GB),
-];
-
-export async function startColima(size: ColimaSize, log: EnvLog): Promise<void> {
-  const colima = colimaPath();
-  if (!colima) throw new Error("Colima isn’t installed.");
-  await runOk(colima, colimaStartArgs(size), { log, timeoutMs: COLIMA_START_TIMEOUT_MS });
-}
-
-export async function stopColima(log: EnvLog): Promise<void> {
-  const colima = colimaPath();
-  if (colima)
-    await run(colima, ["stop", COLIMA_PROFILE], { log, timeoutMs: COLIMA_STOP_TIMEOUT_MS });
-}
-
-export async function deleteColima(log: EnvLog): Promise<void> {
-  const colima = colimaPath();
-  if (colima) {
-    await run(colima, ["delete", COLIMA_PROFILE, "--force"], {
-      log,
-      timeoutMs: COLIMA_STOP_TIMEOUT_MS,
-    });
-  }
-}
-
-export const insideMountedHome = (path: string, home = homedir()) =>
-  path === home || path.startsWith(`${home}/`);

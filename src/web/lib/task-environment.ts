@@ -1,4 +1,3 @@
-import type { Project, Session } from "@native/db/types";
 import type {
   BlockedPort,
   EnvLogSection,
@@ -9,24 +8,16 @@ import type {
 import type { EnvBannerState, StartingService } from "@/components/environment/env-banner";
 import type { ServiceAddress, ServiceState, TaskService } from "@/components/environment/env-menu";
 import type { EnvAddress, EnvStartState } from "@/components/environment/env-start-status";
-import type { MachineEnvironment } from "@/components/environment/machine-popover";
 import type { EnvState } from "@/components/task/env-button";
 import { formatTook } from "@/lib/environments";
-import { shortAge } from "@/lib/sidebar-model";
 
-const MINUTE = 60_000;
-
-export function sizeLabel(bytes: number): string {
-  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
-  return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
-}
+export const START_ENVIRONMENT_MESSAGE =
+  "Start this task's environment from this worktree so I can open it, migrated and seeded.";
 
 const IN_PROGRESS: ReadonlySet<TaskEnvServiceState> = new Set(["building", "pulling", "starting"]);
 
 export function envButtonState(env: TaskEnvState | undefined): EnvState | null {
   switch (env?.status) {
-    case "queued":
-      return "waiting";
     case "starting":
     case "running":
     case "paused":
@@ -79,14 +70,16 @@ function serviceAddresses(env: TaskEnvState, service: TaskEnvService): ServiceAd
 
 export function startingSteps(env: TaskEnvState): StartingService[] {
   return [
+    ...env.steps.map((step, index): StartingService => ({
+      id: `step:${index}`,
+      name: step.label,
+      state: step.state,
+    })),
     ...env.services.map((service): StartingService => ({
+      id: `service:${service.name}`,
       name: service.name,
       state:
         service.state === "ready" ? "done" : IN_PROGRESS.has(service.state) ? "running" : "pending",
-    })),
-    ...env.steps.map((step): StartingService => ({
-      name: `${step.service} data`,
-      state: step.state === "done" ? "done" : step.state === "pending" ? "pending" : "running",
     })),
   ];
 }
@@ -97,10 +90,10 @@ export function startProgress(env: TaskEnvState): { step: number; total: number 
 }
 
 function serviceState(env: TaskEnvState, service: TaskEnvService): ServiceState {
-  if (env.status === "paused" || env.status === "queued") return "paused";
+  if (env.status === "paused") return "paused";
   if (service.state === "ready") return "up";
   if (service.state === "failed") return "down";
-  if (IN_PROGRESS.has(service.state) || service.state === "waiting") return "starting";
+  if (IN_PROGRESS.has(service.state)) return "starting";
   return "paused";
 }
 
@@ -164,8 +157,6 @@ export function envButtonLabel(env: TaskEnvState): string {
       return `${name} · ${servicesLabel(env.services.length)} running`;
     case "paused":
       return `${name} · paused`;
-    case "queued":
-      return `${name} · waiting for room`;
     case "down":
       return `${name} · ${env.down?.service ?? "a service"} stopped`;
     case "failed":
@@ -180,14 +171,6 @@ export const minutesLabel = (minutes: number) =>
 
 const elapsedLabel = (since: number | undefined, now: number) =>
   since ? formatTook(Math.max(now - since, 0)) : "0s";
-
-function waitingDetail(env: TaskEnvState): string {
-  const waiting = env.waiting;
-  if (!waiting) return "";
-  return waiting.reason === "memory"
-    ? `${waiting.usedGb.toFixed(1)} of ${waiting.budgetGb} GB in use`
-    : `${waiting.running} of ${waiting.max} environments running`;
-}
 
 export function bannerState(env: TaskEnvState | undefined, now: number): EnvBannerState | null {
   switch (env?.status) {
@@ -216,15 +199,6 @@ export function bannerState(env: TaskEnvState | undefined, now: number): EnvBann
       return { kind: "failed", error: env.error ?? "" };
     case "running":
       return blockedBanner(env.blockedPorts ?? []);
-    case "queued":
-      return env.waiting
-        ? {
-            kind: "waiting",
-            reason: env.waiting.reason === "memory" ? "memory" : "room",
-            detail: waitingDetail(env),
-            suggestion: env.waiting.suggestion?.title,
-          }
-        : null;
     default:
       return null;
   }
@@ -232,10 +206,7 @@ export function bannerState(env: TaskEnvState | undefined, now: number): EnvBann
 
 export function startStatus(env: TaskEnvState | undefined): EnvStartState | null {
   if (!env) return null;
-  if (env.status === "starting") {
-    const filling = env.steps.some((step) => step.state !== "pending");
-    return { kind: filling ? "filling" : "starting", ...startProgress(env) };
-  }
+  if (env.status === "starting") return { kind: "starting", ...startProgress(env) };
   if (env.status === "running") {
     return {
       kind: "ready",
@@ -243,100 +214,17 @@ export function startStatus(env: TaskEnvState | undefined): EnvStartState | null
       readyIn: env.readyMs ? formatTook(env.readyMs) : undefined,
     };
   }
-  if (env.status === "queued" && env.waiting) {
-    return {
-      kind: "waiting",
-      running: env.waiting.running,
-      max: env.waiting.max,
-      suggestion: env.waiting.suggestion?.title,
-    };
-  }
   return null;
 }
 
-const SHOWN: ReadonlySet<TaskEnvState["status"]> = new Set([
-  "queued",
-  "starting",
-  "running",
-  "down",
-  "failed",
-  "paused",
-]);
-
-function machineDetail(env: TaskEnvState, now: number): string {
-  const { step, total } = startProgress(env);
-  switch (env.status) {
-    case "queued":
-      return "waiting for room";
-    case "starting":
-      return `starting ${step} of ${total}`;
-    case "down":
-      return `${env.down?.service ?? "a service"} stopped`;
-    case "failed":
-      return "didn’t start";
-    case "running":
-      return env.idle
-        ? `idle ${minutesLabel(Math.max(1, Math.round((now - env.lastActiveAt) / MINUTE)))}`
-        : servicesLabel(env.services.length);
-    default:
-      return "";
-  }
-}
-
-export interface MachineSource {
-  environments: readonly TaskEnvState[];
-  sessions: readonly Session[];
-  projects: readonly Project[];
-  nearlyFull: boolean;
-}
-
-export function machineEnvironments(source: MachineSource, now: number): MachineEnvironment[] {
-  const shown = source.environments.filter((env) => SHOWN.has(env.status));
-  const suggested = source.nearlyFull
-    ? shown
-        .filter((env) => env.status === "running" && env.idle)
-        .toSorted((a, b) => a.lastActiveAt - b.lastActiveAt)[0]?.sessionId
-    : undefined;
-  return shown.flatMap((env): MachineEnvironment[] => {
-    const session = source.sessions.find((item) => item.id === env.sessionId);
-    if (!session) return [];
-    const project = source.projects.find((item) => item.id === env.projectId);
-    const paused = env.status === "paused";
-    return [
-      {
-        id: env.sessionId,
-        title: session.title || session.name,
-        project: project?.name ?? "",
-        detail: machineDetail(env, now),
-        state: paused
-          ? "paused"
-          : env.status === "queued" || env.status === "starting"
-            ? "starting"
-            : env.status === "running"
-              ? "running"
-              : "down",
-        ...(paused
-          ? { pausedFor: shortAge(env.pausedAt ?? now, now) }
-          : { gb: env.usedGb, suggested: env.sessionId === suggested }),
-      },
-    ];
-  });
-}
-
-export const idleCount = (environments: readonly TaskEnvState[]) =>
-  environments.filter((env) => env.status === "running" && env.idle).length;
-
-export function closeEnvironment(
-  env: TaskEnvState | undefined,
-  sizeBytes: number | null,
-): { size?: string; address?: string } | undefined {
-  if (!env || (env.status === "none" && sizeBytes === null)) return undefined;
+export function closeEnvironment(env: TaskEnvState | undefined): { address?: string } | undefined {
+  if (!env || env.services.every((service) => service.kind === "process")) return undefined;
   const main = mainService(env);
-  return {
-    size: sizeBytes ? sizeLabel(sizeBytes) : undefined,
-    address: main && taskAddress(main)?.label,
-  };
+  return { address: main && taskAddress(main)?.label };
 }
+
+export const hasContainers = (env: TaskEnvState) =>
+  env.services.some((service) => service.kind === "container");
 
 export function envProblemKey(env: TaskEnvState | undefined): string | null {
   if (env?.status === "failed") return `failed:${env.error ?? ""}`;

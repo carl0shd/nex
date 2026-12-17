@@ -31,10 +31,10 @@ describe("needsYouCopy", () => {
     });
   });
 
-  it("keeps the reason and the environment line of a branch card", () => {
-    const input = { branch: "fix-tax", base: "main", reason: "Rounding", environment: true };
+  it("keeps the reason of a branch card", () => {
+    const input = { branch: "fix-tax", base: "main", reason: "Rounding" };
     expect(needsYouCopy(request("mcp__nex__start_branch", input), task)).toMatchObject({
-      body: "Start fix-tax from main · Rounding · Its environment starts too.",
+      body: "Start fix-tax from main · Rounding",
       code: undefined,
     });
   });

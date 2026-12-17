@@ -1,14 +1,11 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import type { CloneMode } from "@/components/projects/clone-repo-panel";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Brain, Folder, GitBranch, Link, Package, Play, Sparkles } from "lucide-react";
+import { Brain, Folder, GitBranch, Link, Package, Play } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ValuePill } from "@/components/atoms/value-pill";
 import { Monogram } from "@/components/atoms/entity-chip";
 import { Spinner } from "@/components/atoms/spinner";
-import type { ProjectEnvironment } from "@native/db/types";
-import type { EnvCheckState } from "@native/environments/types";
-import { EnvironmentEditor } from "@/components/projects/environment-editor";
 import {
   BranchEditor,
   QuickCommandsEditor,
@@ -24,7 +21,6 @@ import {
 } from "@/components/projects/repo-picker";
 import { ProjectMemoryEditor } from "@/components/projects/project-memory-editor";
 import { SetupSection } from "@/components/projects/setup-section";
-import { environmentPhrase } from "@/lib/project-environment";
 import {
   commandsPhrase,
   folderPhrase,
@@ -42,7 +38,6 @@ export interface ProjectConfig {
   setup: WorktreeSetup;
   detectedFrom: readonly string[];
   commands: readonly QuickCommand[];
-  environment?: ProjectEnvironment;
   memory?: boolean;
 }
 
@@ -56,7 +51,7 @@ export interface NewProject {
   config: ProjectConfig;
 }
 
-export type ProjectSection = "branch" | "setup" | "environment" | "commands" | "memory";
+export type ProjectSection = "branch" | "setup" | "commands" | "memory";
 
 const branchPhrase = (branch: BranchConfig): Phrase => [
   { text: "New tasks branch from " },
@@ -78,11 +73,6 @@ export function AddProjectDialog({
   onDropFolder,
   clone,
   editing = false,
-  environmentChecks = {},
-  canCheckEnvironment = false,
-  onCheckEnvironment,
-  onStopEnvironmentCheck,
-  onDetectEnvironment,
   memory,
 }: {
   editing?: boolean;
@@ -97,11 +87,6 @@ export function AddProjectDialog({
   onChooseFolder?: () => Promise<FoundRepo | null>;
   onDropFolder?: (file: File) => Promise<FoundRepo | null>;
   clone?: (mode: CloneMode, onCloned: (repo: FoundRepo) => void, onBack: () => void) => ReactNode;
-  environmentChecks?: Readonly<Record<string, EnvCheckState>>;
-  canCheckEnvironment?: boolean;
-  onCheckEnvironment?: (repo: FoundRepo, environment: ProjectEnvironment) => void;
-  onStopEnvironmentCheck?: (repo: FoundRepo) => void;
-  onDetectEnvironment?: (repo: FoundRepo) => Promise<ProjectEnvironment>;
   memory?: ProjectMemoryLine;
 }) {
   const [cloning, setCloning] = useState<CloneMode | null>(initialClone);
@@ -111,7 +96,6 @@ export function AddProjectDialog({
     return detected instanceof Promise ? null : detected;
   });
   const [open, setOpen] = useState<ProjectSection | null>(initialSection);
-  const [detecting, setDetecting] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => dialogRef.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
@@ -139,16 +123,6 @@ export function AddProjectDialog({
     enabled: Boolean(onChooseFolder) && !repo,
   });
   const add = () => repo && config && onAdd({ repo, config });
-  const detectAgain = async () => {
-    if (!repo || !onDetectEnvironment) return;
-    setDetecting(true);
-    try {
-      const environment = await onDetectEnvironment(repo);
-      setConfig((current) => current && { ...current, environment });
-    } finally {
-      setDetecting(false);
-    }
-  };
   const toggle = (section: ProjectSection) => () =>
     setOpen((current) => (current === section ? null : section));
 
@@ -242,8 +216,8 @@ export function AddProjectDialog({
                 )}
                 {config.git && (
                   <SetupSection
-                    icon={config.environment ? Sparkles : Package}
-                    phrase={setupPhrase(config.setup, Boolean(config.environment?.services.length))}
+                    icon={Package}
+                    phrase={setupPhrase(config.setup, true)}
                     open={open === "setup"}
                     onToggle={toggle("setup")}
                   >
@@ -251,28 +225,6 @@ export function AddProjectDialog({
                       value={config.setup}
                       detectedFrom={config.detectedFrom}
                       onChange={(setup) => setConfig({ ...config, setup })}
-                    />
-                  </SetupSection>
-                )}
-                {config.git && config.environment && (
-                  <SetupSection
-                    icon={Package}
-                    phrase={environmentPhrase(config.environment, repo.name)}
-                    open={open === "environment"}
-                    onToggle={toggle("environment")}
-                  >
-                    <EnvironmentEditor
-                      value={config.environment}
-                      onChange={(environment) => setConfig({ ...config, environment })}
-                      check={environmentChecks[repo.path] ?? null}
-                      canCheck={canCheckEnvironment}
-                      onCheck={
-                        onCheckEnvironment &&
-                        (() => config.environment && onCheckEnvironment(repo, config.environment))
-                      }
-                      onStopCheck={onStopEnvironmentCheck && (() => onStopEnvironmentCheck(repo))}
-                      onDetectAgain={onDetectEnvironment && (() => void detectAgain())}
-                      detecting={detecting}
                     />
                   </SetupSection>
                 )}

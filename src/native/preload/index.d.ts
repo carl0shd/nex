@@ -6,7 +6,6 @@ import type {
   CreateWorkspaceInput,
   UpdateWorkspaceInput,
   Project,
-  ProjectEnvironment,
   CreateProjectInput,
   UpdateProjectInput,
   Agent,
@@ -58,14 +57,7 @@ import type { McpAddInput, McpServer } from "@native/agents/mcp-servers";
 import type { AgentCommandChange } from "@native/agents/version";
 import type { AgentSettings } from "@native/agents/agent-settings";
 import type { GhInfo, GithubOwner, GithubRepo } from "@native/git/github";
-import type {
-  EnvCheckInput,
-  EnvCheckState,
-  EnvironmentStatus,
-  EnvSetupState,
-  TaskEnvState,
-  EnvLogSection,
-} from "@native/environments/types";
+import type { EnvironmentStatus, TaskEnvState, EnvLogSection } from "@native/environments/types";
 import type { UsageGranularity, UsageStats, UsageSummary } from "@native/usage/types";
 import type { SessionChange } from "@native/chats/types";
 import type {
@@ -301,20 +293,10 @@ interface NexAPI {
   };
 
   getEnvironmentStatus: () => Promise<EnvironmentStatus>;
-  setupEnvironments: () => Promise<EnvSetupState>;
-  restartEnvironments: () => Promise<void>;
   repairEnvironmentAddresses: () => Promise<void>;
-  uninstallEnvironments: () => Promise<void>;
+  openDockerApp: () => Promise<boolean>;
+  removeOldEnvironmentMachine: () => Promise<void>;
   showEnvironmentLog: () => Promise<boolean>;
-  onEnvironmentSetup: (callback: (state: EnvSetupState) => void) => () => void;
-  detectEnvironment: (path: string) => Promise<ProjectEnvironment>;
-  detectProjectEnvironment: (projectId: string) => Promise<ProjectEnvironment | null>;
-  getProjectEnvironment: (projectId: string) => Promise<ProjectEnvironment | null>;
-  saveProjectEnvironment: (projectId: string, environment: ProjectEnvironment) => Promise<Project>;
-  checkEnvironment: (input: EnvCheckInput) => Promise<EnvCheckState>;
-  stopEnvironmentCheck: (projectPath: string) => Promise<void>;
-  getEnvironmentCheck: (projectPath: string) => Promise<EnvCheckState | null>;
-  onEnvironmentCheck: (callback: (state: EnvCheckState) => void) => () => void;
   getTaskEnvironments: () => Promise<TaskEnvState[]>;
   startTaskEnvironment: (sessionId: string) => Promise<TaskEnvState | null>;
   pauseTaskEnvironment: (sessionId: string) => Promise<void>;
@@ -323,8 +305,6 @@ interface NexAPI {
   taskEnvironmentFailureLog: (sessionId: string) => Promise<EnvLogSection[]>;
   viewTaskEnvironment: (sessionId: string | null) => Promise<void>;
   openTaskEnvironmentLogs: (sessionId: string, service?: string) => Promise<Terminal | null>;
-  getTaskEnvironmentSize: (sessionId: string) => Promise<number | null>;
-  pauseIdleTaskEnvironments: () => Promise<void>;
   onTaskEnvironment: (callback: (state: TaskEnvState) => void) => () => void;
 
   startChat: (input: StartChatInput) => Promise<Session>;

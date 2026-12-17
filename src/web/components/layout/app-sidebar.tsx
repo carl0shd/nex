@@ -1,19 +1,15 @@
 import { useLocation, useNavigate } from "react-router";
 import { useMemo, useState } from "react";
-import { EnvironmentsMeter, NEARLY_FULL } from "@/components/environment/machine-popover";
 import { SidebarFrame } from "@/components/layout/sidebar-frame";
 import { Overlay } from "@/components/primitives/overlay";
 import { DeleteAgentDialog } from "@/components/sidebar/delete-agent-dialog";
 import { DeleteChatDialog } from "@/components/sidebar/delete-chat-dialog";
 import { NewWorkspaceRow, type NewWorkspace } from "@/components/sidebar/new-workspace-row";
 import { useEnvironments, useViewedEnvironment } from "@/hooks/use-environments";
-import { useNow } from "@/hooks/use-now";
 import { useAppHotkey } from "@/hooks/use-app-hotkey";
 import { notifyCompact } from "@/lib/notify";
 import { repoAt } from "@/lib/repo-at";
-import { environmentsUsage, memoryBudget } from "@/lib/environments";
 import { archivedChats, buildSidebar, isQuietRun, sidebarSections } from "@/lib/sidebar-model";
-import { idleCount, machineEnvironments } from "@/lib/task-environment";
 import { useAddProjectStore } from "@/stores/add-project.store";
 import { useAgentDialogStore } from "@/stores/agent-dialog.store";
 import { useCloseTaskStore } from "@/stores/close-task.store";
@@ -23,11 +19,8 @@ import { useRemoveWorkspaceStore } from "@/stores/remove-workspace.store";
 import { useNewTaskStore } from "@/stores/new-task.store";
 import { useNewWorkspaceStore } from "@/stores/new-workspace.store";
 import { usePermissionStore } from "@/stores/permission.store";
-import { usePreferencesStore } from "@/stores/preferences.store";
 import { useSavedAgentsStore } from "@/stores/saved-agents.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
-
-const AGE_REFRESH_MS = 60_000;
 
 function DeleteAgent({ agentId, onDone }: { agentId: string; onDone: () => void }) {
   const agent = useSavedAgentsStore((s) => s.agents.find((item) => item.id === agentId));
@@ -143,14 +136,9 @@ export function AppSidebar() {
   useAppHotkey("minimize-task", () => {
     if (onHome && activeTaskId) setTaskMinimized(activeTaskId, true);
   });
-  const now = useNow(AGE_REFRESH_MS);
   useEnvironments();
   useViewedEnvironment(onHome ? activeTaskId : null);
-  const envStatus = useEnvironmentsStore((s) => s.status);
   const environments = useEnvironmentsStore((s) => s.tasks);
-  const pauseEnvironment = useEnvironmentsStore((s) => s.pauseTask);
-  const pauseIdle = useEnvironmentsStore((s) => s.pauseIdle);
-  const envMemory = usePreferencesStore((s) => s.prefs.envMemory);
 
   const workspaces = useMemo(
     () =>
@@ -196,22 +184,6 @@ export function AppSidebar() {
       requests,
     ],
   );
-
-  const usage = useMemo(() => {
-    if (!envStatus) return null;
-    const budget = memoryBudget(envStatus, envMemory);
-    const all = Object.values(environments);
-    const machines = machineEnvironments(
-      {
-        environments: all,
-        sessions,
-        projects,
-        nearlyFull: budget > 0 && envStatus.usage.usedGb / budget >= NEARLY_FULL,
-      },
-      now,
-    );
-    return environmentsUsage(envStatus, budget, machines, idleCount(all));
-  }, [envStatus, envMemory, environments, sessions, projects, now]);
 
   const create = async (draft: NewWorkspace) => {
     hideNewWorkspace();
@@ -273,18 +245,6 @@ export function AppSidebar() {
         onOverview={openOverview}
         onTasks={openTasks}
         creating={creating && <NewWorkspaceRow onCreate={create} onCancel={hideNewWorkspace} />}
-        environments={(compact) =>
-          envStatus?.enabled &&
-          usage && (
-            <EnvironmentsMeter
-              usage={usage}
-              compact={compact}
-              onPause={pauseEnvironment}
-              onPauseIdle={pauseIdle}
-              onSettings={() => navigate("/settings", { state: { section: "environments" } })}
-            />
-          )
-        }
         onAddWorkspace={showNewWorkspace}
         projectActions={{
           onToggleWorkspace: toggleWorkspace,

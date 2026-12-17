@@ -1,104 +1,40 @@
-import type { ProjectEnvironment } from "@native/db/types";
-
-export type EnvStepId = "runtime" | "system" | "addresses" | "check";
-
-export type EnvStepState = "pending" | "running" | "done" | "failed";
-
-export interface EnvSetupStep {
-  id: EnvStepId;
-  label: string;
-  detail?: string;
-  state: EnvStepState;
-}
-
-export interface EnvSetupError {
-  title: string;
-  detail: string;
-}
-
-export interface EnvSetupState {
-  phase: "running" | "done" | "failed";
-  current: number;
-  steps: EnvSetupStep[];
-  startedAt: number;
-  finishedAt?: number;
-  error?: EnvSetupError;
-}
-
-export type EnvUnsupportedReason = "macos" | "arch";
-
 export interface EnvironmentStatus {
-  supported: boolean;
-  reasonUnsupported: EnvUnsupportedReason | null;
-  macos: string;
-  hostMemoryGb: number;
-  memoryChoices: number[];
-  enabled: boolean;
-  runtime: {
+  engine: {
     installed: boolean;
-    version: string | null;
-    path: string | null;
-    compatible: boolean;
-    installedByNex: boolean;
     running: boolean;
+    label: string | null;
+    app: string | null;
+    version: string | null;
   };
   dns: {
     domain: string;
+    owned: boolean;
     registered: boolean;
   };
   blockedPorts: BlockedPort[];
   usage: {
-    containers: number;
+    tasks: number;
     running: number;
-    usedGb: number;
   };
-  setup: EnvSetupState | null;
+  legacyMachine: boolean;
 }
 
-export type EnvCheckServiceState =
-  | "waiting"
+export type TaskEnvStatus = "none" | "starting" | "running" | "paused" | "down" | "failed";
+
+export type TaskEnvServiceState =
   | "building"
   | "pulling"
   | "starting"
   | "ready"
   | "failed"
-  | "skipped";
+  | "stopped"
+  | "exited";
 
-export interface EnvCheckService {
-  name: string;
-  state: EnvCheckServiceState;
-  detail?: string;
-  silent?: boolean;
-}
-
-export interface EnvCheckState {
-  projectPath: string;
-  phase: "running" | "done" | "failed";
-  services: EnvCheckService[];
-  startedAt: number;
-  finishedAt?: number;
-  error?: string;
-}
-
-export interface EnvCheckInput {
-  projectPath: string;
-  projectName: string;
-  environment: ProjectEnvironment;
-}
-
-export type TaskEnvStatus =
-  | "none"
-  | "queued"
-  | "starting"
-  | "running"
-  | "paused"
-  | "down"
-  | "failed";
-
-export type TaskEnvServiceState = EnvCheckServiceState | "stopped" | "exited";
+export type TaskEnvServiceKind = "container" | "process";
 
 export interface TaskEnvService {
   name: string;
+  kind: TaskEnvServiceKind;
   state: TaskEnvServiceState;
   detail?: string;
   address: string | null;
@@ -120,21 +56,12 @@ export interface BlockedPort {
 export type TaskEnvStepState = "pending" | "running" | "done" | "failed";
 
 export interface TaskEnvStep {
-  service: string;
+  label: string;
   command: string;
   state: TaskEnvStepState;
 }
 
 export type TaskEnvPause = "idle" | "you" | "restart";
-
-export interface TaskEnvWaiting {
-  reason: "count" | "memory";
-  running: number;
-  max: number;
-  usedGb: number;
-  budgetGb: number;
-  suggestion?: { sessionId: string; title: string };
-}
 
 export interface TaskEnvDown {
   service: string;
@@ -155,8 +82,6 @@ export interface TaskEnvState {
   status: TaskEnvStatus;
   services: TaskEnvService[];
   steps: TaskEnvStep[];
-  memoryMb: number;
-  usedGb: number;
   lastActiveAt: number;
   idle: boolean;
   startedAt?: number;
@@ -165,19 +90,6 @@ export interface TaskEnvState {
   pausedReason?: TaskEnvPause;
   idleMinutes?: number;
   down?: TaskEnvDown;
-  waiting?: TaskEnvWaiting;
   blockedPorts?: BlockedPort[];
   error?: string;
-}
-
-export interface StoredTaskEnv {
-  slug: string;
-  status: "running" | "paused" | "failed";
-  pausedAt?: number;
-  pausedReason?: TaskEnvPause;
-  idleMinutes?: number;
-  readyMs?: number;
-  error?: string;
-  seeded?: boolean;
-  entry?: { service: string; port: number };
 }

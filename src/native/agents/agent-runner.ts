@@ -60,6 +60,7 @@ import { isSessionLive, onAttentionChange } from "@native/agents/attention";
 import { getMainWindow } from "@native/main/app-window";
 import { requestPermission, dropPermissionsFor } from "@native/agents/permissions";
 import { clearBackground, trackBackground } from "@native/agents/background-tracker";
+import { endEnvCommands, trackEnvCommands } from "@native/environments/env-command-tracker";
 import { endTrackedAgentTasks, trackAgentTasks } from "@native/agents/agent-task-tracker";
 import { IPC } from "@native/ipc/channels";
 import { getNexDir } from "@native/paths";
@@ -478,6 +479,7 @@ function handleLine(sessionId: string, line: string) {
     return;
   }
   trackBackground(sessionId, message);
+  trackEnvCommands(sessionId, message);
   trackAgentTasks(sessionId, message);
   if (message.type === "user") forwardEvent(sessionId, slimLive(message));
   else if (FORWARDED.has(message.type as string)) forwardEvent(sessionId, message);
@@ -697,6 +699,7 @@ function cleanUpAfter(sessionId: string) {
   dropMcpConfig(sessionId);
   dropPermissionsFor(sessionId);
   clearBackground(sessionId);
+  endEnvCommands(sessionId);
   endTrackedAgentTasks(sessionId);
   endStream(sessionId);
 }

@@ -83,7 +83,7 @@ export function HomeStats({
       id: "environments",
       label: "Environments",
       value: String(environments.running),
-      detail: `${environments.usedGb.toFixed(1)} of ${environments.totalGb} GB in use`,
+      detail: `running on ${environments.engine}`,
       onClick: onEnvironments,
     });
   }

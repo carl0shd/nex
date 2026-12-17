@@ -149,12 +149,10 @@ export function AppSettings() {
   const models = useAgentModels();
   useEnvironments();
   const envStatus = useEnvironmentsStore((s) => s.status);
-  const envSetup = useEnvironmentsStore((s) => s.setup);
   const envAction = useEnvironmentsStore((s) => s.action);
-  const startEnvSetup = useEnvironmentsStore((s) => s.startSetup);
-  const restartEnvironments = useEnvironmentsStore((s) => s.restart);
+  const openDockerApp = useEnvironmentsStore((s) => s.openDockerApp);
   const repairAddresses = useEnvironmentsStore((s) => s.repairAddresses);
-  const uninstallEnvironments = useEnvironmentsStore((s) => s.uninstall);
+  const removeOldMachine = useEnvironmentsStore((s) => s.removeOldMachine);
   const location = useLocation();
   const section = (location.state as { section?: string } | null)?.section;
   const changeClaudePath = async (agentId: string) => {
@@ -238,8 +236,7 @@ export function AppSettings() {
     microphone: dictationPrefs.microphone,
     language: dictationPrefs.language,
     lastScan: summary ? relativeTime(new Date(summary.updatedAt).getTime(), now) : "never",
-    environments:
-      envStatus && settingsEnvironments(envStatus, envSetup, envAction, prefs.envMemory),
+    environments: envStatus && settingsEnvironments(envStatus, envAction),
   };
 
   const environmentFailed = (error: unknown) =>
@@ -331,25 +328,15 @@ export function AppSettings() {
             });
           },
           onShowDataFolder: () => void window.api.openInFinder(machine.dataDir),
-          onSetUpEnvironments: () => {
-            const memory = data.environments?.memory;
-            if (memory && memory !== prefs.envMemory) setPref("envMemory", memory);
-            startEnvSetup();
-          },
-          onShowEnvironmentLog: () => void window.api.showEnvironmentLog(),
-          onRestartEnvironments: () =>
-            void restartEnvironments()
-              .then(() => notifyCompact({ tone: "green", title: "Colima restarted" }))
-              .catch(environmentFailed),
+          onOpenDockerApp: () => void openDockerApp().catch(environmentFailed),
           onRepairAddresses: () =>
             void repairAddresses()
               .then(() => notifyCompact({ tone: "green", title: ".nex addresses repaired" }))
               .catch(environmentFailed),
-          onEnvironmentMemory: (memory) => setPref("envMemory", memory),
-          onRemoveEnvironments: async () => {
+          onRemoveOldMachine: async () => {
             try {
-              await uninstallEnvironments();
-              notifyCompact({ tone: "green", title: "Environments removed" });
+              await removeOldMachine();
+              notifyCompact({ tone: "green", title: "Old machine removed" });
             } catch (error) {
               environmentFailed(error);
             }

@@ -29,7 +29,6 @@ import { spawnTerminal } from "@native/pty/manager";
 import { sendToAgent } from "@native/agents/agent-runner";
 import { adoptClaudeSession } from "@native/agents/claude-sessions";
 import { saveAgentSettings } from "@native/agents/agent-settings";
-import { startTaskEnvironmentOnCreate } from "@native/environments/task-env";
 
 export function createPrimaryTerminal(
   session: Session,
@@ -128,13 +127,11 @@ export async function prepareWorktree(input: PrepareWorktreeInput): Promise<stri
     await writeIfMissing(sharedPath, `# ${project.name} - Shared Context\n`);
     await linkIfMissing(input.notesPath, join(wtPath, "TASK_NOTES.md"));
     await linkIfMissing(sharedPath, join(wtPath, "SHARED_CONTEXT.md"));
-    if (project.setup || project.environment?.services.length) onStep?.({ step: "files" });
+    onStep?.({ step: "files" });
     if (project.setup) await copySetupFiles(project.path, wtPath, project.setup);
-    if (project.environment?.services.length) {
-      await copyEnvFiles(project.path, wtPath, project.environment).catch((error: unknown) =>
-        console.warn(`Env files weren't copied into ${wtPath}:`, error),
-      );
-    }
+    await copyEnvFiles(project.path, wtPath).catch((error: unknown) =>
+      console.warn(`Env files weren't copied into ${wtPath}:`, error),
+    );
     return wtPath;
   } catch (error) {
     await removeWorktree(project.path, wtPath).catch(() => {});
@@ -172,11 +169,9 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
       worktreePath: project.path,
       notesPath,
       symlinks: [],
-      envOff: input.environment === false,
     });
     if (input.agentSettings) saveAgentSettings(session.id, input.agentSettings);
     createPrimaryTerminal(session, input.prompt, input.resumeClaudeSession);
-    startTaskEnvironmentOnCreate(session.id);
     return session;
   }
 
@@ -208,12 +203,10 @@ export async function startWork(input: StartWorkInput): Promise<Session> {
       worktreePath: wtPath,
       notesPath,
       symlinks: [".claude"],
-      envOff: input.environment === false,
     });
     if (input.agentSettings) saveAgentSettings(session.id, input.agentSettings);
     createPrimaryTerminal(session, input.prompt, input.resumeClaudeSession);
     if (project.setup) startSetup(session, project.setup);
-    startTaskEnvironmentOnCreate(session.id);
     return session;
   } catch (err) {
     await removeWorktree(project.path, wtPath).catch(() => {});

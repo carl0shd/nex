@@ -16,6 +16,7 @@ import { nudgeWorktree, worktreeVersion } from "@native/git/watcher";
 import { runJob, type JobTier } from "@native/jobs/jobs";
 import { lowPriority } from "@native/jobs/qos";
 import { worktreeTier } from "@native/jobs/tiers";
+import { COMPOSE_OVERRIDE } from "@native/environments/task-env-plan";
 
 export type { WorktreeFileTotals, WorktreeTotals } from "@native/git/diff-totals";
 
@@ -826,7 +827,7 @@ export function setupGitExclude(repo: string): void {
   }
   const lines = existing.split("\n");
 
-  const patterns = [".worktrees", "TASK_NOTES.md", "SHARED_CONTEXT.md"];
+  const patterns = [".worktrees", "TASK_NOTES.md", "SHARED_CONTEXT.md", COMPOSE_OVERRIDE];
   const additions = patterns.filter((p) => !lines.some((l) => l.trim() === p));
 
   if (additions.length > 0) {

@@ -12,8 +12,10 @@ import type { EnvLogSection } from "@native/environments/types";
 import { cn } from "@/lib/utils";
 
 export interface StartingService {
+  id: string;
   name: string;
-  state: "done" | "running" | "pending";
+  code?: boolean;
+  state: "done" | "running" | "pending" | "failed";
 }
 
 export interface EnvBannerLog {
@@ -43,15 +45,7 @@ export type EnvBannerState =
       onRetry?: () => void;
       onFix?: () => void;
     }
-  | { kind: "ports"; title: string; detail: string }
-  | {
-      kind: "waiting";
-      reason: "memory" | "room";
-      detail: string;
-      suggestion?: string;
-      onManage?: () => void;
-      onPause?: () => void;
-    };
+  | { kind: "ports"; title: string; detail: string };
 
 const TAG =
   "relative z-10 flex h-[22px] shrink-0 items-center gap-1.5 rounded-chip bg-surface/90 px-[7px] text-2xs whitespace-nowrap";
@@ -73,12 +67,19 @@ function StartingStep({ service }: { service: StartingService }) {
           ? "text-ink-4"
           : service.state === "running"
             ? "text-ink"
-            : "text-ink-3",
+            : service.state === "failed"
+              ? "text-red"
+              : "text-ink-3",
       )}
     >
       {service.state === "done" && <DoneMark />}
       {service.state === "running" && <Orbit size="sm" />}
-      {service.name}
+      <span
+        title={service.name}
+        className={cn("max-w-[320px] truncate", service.code && "font-mono text-3xs")}
+      >
+        {service.name}
+      </span>
     </span>
   );
 }
@@ -99,7 +100,7 @@ function progressFront(services: readonly StartingService[]): string {
   if (services.length === 0) return "0%";
   const reached = services.reduce(
     (sum, service) =>
-      sum + (service.state === "done" ? 1 : service.state === "running" ? RUNNING_SHARE : 0),
+      sum + (service.state === "running" ? RUNNING_SHARE : service.state === "pending" ? 0 : 1),
     0,
   );
   return `${((reached / services.length) * 100).toFixed(2)}%`;
@@ -130,7 +131,7 @@ function StartingStrip({
   elapsed: string;
 }) {
   const done = services.filter((service) => service.state === "done").length;
-  const current = services.find((service) => service.state === "running")?.name;
+  const current = services.find((service) => service.state === "running")?.id;
   const [metaRef, metaWidth] = useWidth<HTMLSpanElement>();
   return (
     <>
@@ -144,8 +145,8 @@ function StartingStrip({
         <span className="flex items-center gap-2">
           {services.map((service) => (
             <span
-              key={service.name}
-              data-scroll-focus={service.name === current || undefined}
+              key={service.id}
+              data-scroll-focus={service.id === current || undefined}
               className="flex"
             >
               <StartingStep service={service} />
@@ -191,7 +192,7 @@ function BannerRow({ state }: { state: EnvBannerState }) {
         "relative isolate flex min-h-10 items-center gap-3 overflow-hidden border-b border-line px-4 py-2 text-xs",
         state.kind === "starting" && "h-10 gap-2 border-line-soft py-0 pr-3.5 pl-3",
         (state.kind === "down" || state.kind === "failed") && "bg-red-tint/40",
-        (state.kind === "waiting" || state.kind === "ports") && "bg-orange-tint/40",
+        state.kind === "ports" && "bg-orange-tint/40",
         state.kind === "paused" && "bg-hover/60",
       )}
     >
@@ -202,7 +203,7 @@ function BannerRow({ state }: { state: EnvBannerState }) {
         <>
           <span className="flex-1 text-ink-2">
             {state.idleFor
-              ? `Environment paused after ${state.idleFor} idle to free memory. It resumes when you open the task.`
+              ? `Environment paused after ${state.idleFor} idle to free memory. It resumes when Claude works here again.`
               : "Environment paused. Its data stays until you resume it."}
           </span>
           <Button size="xs" onClick={state.onResume}>
@@ -249,27 +250,6 @@ function BannerRow({ state }: { state: EnvBannerState }) {
           <span title={state.detail} className="min-w-0 flex-1 truncate text-2xs text-ink-4">
             {state.detail}
           </span>
-        </>
-      )}
-      {state.kind === "waiting" && (
-        <>
-          <StatusDot tone="orange" />
-          <span className="shrink-0 font-medium text-ink">
-            {state.reason === "memory" ? "Waiting for memory" : "Waiting for room"}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-2xs text-ink-4 tabular-nums">
-            {state.detail}
-          </span>
-          <Button size="xs" onClick={state.onManage}>
-            Manage
-          </Button>
-          {state.suggestion && (
-            <Button variant="inverse" size="xs" onClick={state.onPause}>
-              <span className="max-w-[160px] truncate" title={state.suggestion}>
-                Pause {state.suggestion}
-              </span>
-            </Button>
-          )}
         </>
       )}
     </div>

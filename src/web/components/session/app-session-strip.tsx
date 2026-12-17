@@ -27,7 +27,8 @@ import { connectorName } from "@/lib/connectors";
 import { notifyCompact } from "@/lib/notify";
 import { PERMISSION_LABEL, type PermissionMode } from "@/lib/permission-modes";
 import { relativeTimeLong } from "@/lib/relative-time";
-import { mainAddress, menuServices } from "@/lib/task-environment";
+import { hasContainers, mainAddress, menuServices } from "@/lib/task-environment";
+import { useAskForEnvironment } from "@/hooks/use-ask-for-environment";
 import { formatUsd } from "@/lib/usage";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
@@ -133,30 +134,12 @@ function useEnvironmentChip(
   onLogs: () => void,
 ) {
   const env = useEnvironmentsStore((s) => s.tasks[sessionId]);
-  const enabled = useEnvironmentsStore((s) => s.status?.enabled ?? false);
   const startTask = useEnvironmentsStore((s) => s.startTask);
   const pauseTask = useEnvironmentsStore((s) => s.pauseTask);
   const restartTask = useEnvironmentsStore((s) => s.restartTask);
-  const onBranch = useWorkspaceStore(
-    (s) => s.sessions.find((item) => item.id === sessionId)?.kind === "worktree",
-  );
-  const hasServices = useWorkspaceStore((s) => {
-    const projectId = s.sessions.find((item) => item.id === sessionId)?.projectId;
-    const project = s.projects.find((item) => item.id === projectId);
-    return (project?.environment?.services.length ?? 0) > 0;
-  });
-  const turnEnvironmentOn = useWorkspaceStore((s) => s.turnEnvironmentOn);
+  const ask = useAskForEnvironment(sessionId, env);
 
-  if (enabled && onBranch && hasServices && (!env || env.status === "none")) {
-    return (
-      <EnvironmentOffChip
-        onStart={() => {
-          turnEnvironmentOn(sessionId);
-          startTask(sessionId);
-        }}
-      />
-    );
-  }
+  if (ask) return <EnvironmentOffChip onStart={ask} />;
   const label = env && envChipLabel(env);
   if (!env || !label) return null;
   const main = mainAddress(env);
@@ -175,9 +158,11 @@ function useEnvironmentChip(
         onOpenWindow: main
           ? () => viewThen(() => void window.api.openExternalUrl(main.url))
           : undefined,
-        onRestart: () => restartTask(sessionId),
-        onTogglePause: () => (paused ? startTask(sessionId) : pauseTask(sessionId)),
-        onLogs,
+        ...(hasContainers(env) && {
+          onRestart: () => restartTask(sessionId),
+          onTogglePause: () => (paused ? void startTask(sessionId) : pauseTask(sessionId)),
+          onLogs,
+        }),
       }}
     />
   );

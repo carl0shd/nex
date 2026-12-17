@@ -1,20 +1,9 @@
 import type { IncomingHttpHeaders, OutgoingHttpHeaders } from "http";
-import type { EnvHostPort, ProjectEnvironment } from "@native/db/types";
-import {
-  type AddressDomain,
-  LOCAL_DOMAIN,
-  mainService,
-  NEX_ADDRESS_DOMAIN,
-  orderServices,
-  originFor,
-  portMappings,
-  rawPort,
-  shortNames,
-  webPort,
-} from "./definition";
-import { composeContainer, type ComposeEntry } from "./compose-plan";
+import { type AddressDomain, LOCAL_DOMAIN, NEX_ADDRESS_DOMAIN, originFor } from "./definition";
 
-export interface ProxyPort extends EnvHostPort {
+export interface ProxyPort {
+  host: number;
+  container: number;
   raw: boolean;
 }
 
@@ -38,46 +27,6 @@ export interface ProxyTable {
   tasks: readonly ProxyTask[];
   viewing: string | null;
   entryPort: number;
-}
-
-export function proxyTask(
-  env: ProjectEnvironment,
-  slug: string,
-  startedAt: number,
-  paused: boolean,
-  entry: ComposeEntry | null = null,
-): ProxyTask {
-  const labels = shortNames(env.services.map((service) => service.name));
-  const services: ProxyService[] = orderServices(env.services)
-    .filter((service) => service.ports.length > 0)
-    .map((service) => ({
-      name: service.name,
-      label: labels.get(service.name) ?? service.name,
-      container: composeContainer(slug, service.name),
-      web: webPort(service),
-      ports: portMappings(service).map((port) => ({
-        ...port,
-        raw: rawPort(service, port.container),
-      })),
-    }));
-  const proxy: ProxyService[] = entry
-    ? [
-        {
-          name: entry.service,
-          label: entry.service,
-          container: composeContainer(slug, entry.service),
-          web: entry.port,
-          ports: [],
-        },
-      ]
-    : [];
-  return {
-    slug,
-    startedAt,
-    paused,
-    main: entry?.service ?? mainService(env)?.name ?? null,
-    services: [...proxy, ...services],
-  };
 }
 
 export const hostPorts = (tasks: readonly ProxyTask[]): number[] =>

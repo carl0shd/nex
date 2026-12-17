@@ -16,7 +16,6 @@ export function SidebarFrame({
   overviewActive = !activeTaskId,
   tasksActive = false,
   creating,
-  environments,
   projectActions,
   actions,
   onOverview,
@@ -29,7 +28,6 @@ export function SidebarFrame({
   overviewActive?: boolean;
   tasksActive?: boolean;
   creating?: ReactNode;
-  environments?: (compact: boolean) => ReactNode;
   projectActions: ProjectActions;
   actions: SectionActions;
   onOverview?: () => void;
@@ -74,12 +72,7 @@ export function SidebarFrame({
           onOpenAgent={actions.onOpenAgent}
           onAddWorkspace={addWorkspace}
           taskActions={actions}
-          footer={
-            <>
-              {environments?.(true)}
-              <ProjectsPopover workspaces={workspaces} actions={projectActions} compact />
-            </>
-          }
+          footer={<ProjectsPopover workspaces={workspaces} actions={projectActions} compact />}
           className="h-full"
         />
       ) : (
@@ -90,7 +83,6 @@ export function SidebarFrame({
           overviewActive={overviewActive}
           tasksActive={tasksActive}
           creating={creating}
-          environments={environments?.(false)}
           projectActions={projectActions}
           actions={actions}
           onOverview={onOverview}

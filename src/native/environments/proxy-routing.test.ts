@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { EnvServiceDef, ProjectEnvironment } from "@native/db/types";
+import { isDataImage, shortNames } from "@native/environments/definition";
 import {
   composeOrigin,
   forwardedHeaders,
@@ -9,16 +9,71 @@ import {
   listeningPorts,
   looksLikeHttp,
   parseTaskHost,
-  proxyTask,
   requestHead,
   returnedHeaders,
   routeRequest,
   speaksRaw,
   type ProxyTable,
+  type ProxyTask,
   type Route,
 } from "@native/environments/proxy-routing";
 
-const service = (overrides: Partial<EnvServiceDef>): EnvServiceDef => ({
+interface ServiceSpec {
+  name: string;
+  kind: string;
+  image: string;
+  ports: number[];
+  hostPorts?: { host: number; container: number }[];
+  data?: unknown;
+  env: Record<string, string>;
+  dependsOn: string[];
+  memoryMb: number;
+}
+
+interface TaskSpec {
+  source: string;
+  detectedFrom: string[];
+  warnings: string[];
+  services: ServiceSpec[];
+}
+
+const NOT_WEB = new Set([
+  21, 22, 25, 465, 587, 1025, 2525, 3306, 5432, 5672, 6379, 9092, 11211, 27017,
+]);
+const FRONTEND = /(^|-)(web|www|front|frontend|ui|client|site|app)(-|$)/;
+const WORKER =
+  /celery|worker|sidekiq|flower|scheduler|resque|crontab|\bbeat\b|\bqueue\b|\bcron\b|\brq\b/i;
+
+function proxyTask(spec: TaskSpec, slug: string, startedAt: number, paused: boolean): ProxyTask {
+  const labels = shortNames(spec.services.map((item) => item.name));
+  const isData = (item: ServiceSpec) => Boolean(item.data) || isDataImage(item.image);
+  const open = spec.services.filter(
+    (item) => !isData(item) && item.ports.length > 0 && !WORKER.test(item.name),
+  );
+  const main = open.find((item) => FRONTEND.test(item.name)) ?? open[0];
+  return {
+    slug,
+    startedAt,
+    paused,
+    main: main?.name ?? null,
+    services: spec.services
+      .filter((item) => item.ports.length > 0)
+      .map((item) => ({
+        name: item.name,
+        label: labels.get(item.name) ?? item.name,
+        container: `${slug}/${item.name}`,
+        web: isData(item) ? undefined : item.ports.find((port) => !NOT_WEB.has(port)),
+        ports: item.ports.map((container) => ({
+          host:
+            item.hostPorts?.find((mapping) => mapping.container === container)?.host ?? container,
+          container,
+          raw: isData(item) || NOT_WEB.has(container),
+        })),
+      })),
+  };
+}
+
+const service = (overrides: Partial<ServiceSpec>): ServiceSpec => ({
   name: "web",
   kind: "build",
   image: "",
@@ -29,7 +84,7 @@ const service = (overrides: Partial<EnvServiceDef>): EnvServiceDef => ({
   ...overrides,
 });
 
-const env: ProjectEnvironment = {
+const env: TaskSpec = {
   source: "detected",
   detectedFrom: [],
   warnings: [],
@@ -160,7 +215,7 @@ describe("routing", () => {
   });
 
   it("answers the short name of a service and its full one", () => {
-    const short: ProjectEnvironment = {
+    const short: TaskSpec = {
       ...env,
       services: [
         service({ name: "triton-django", ports: [8000] }),
@@ -190,7 +245,7 @@ describe("routing", () => {
   });
 
   it("serves a published port that is also the entry port", () => {
-    const front: ProjectEnvironment = { ...env, services: [service({ name: "web", ports: [80] })] };
+    const front: TaskSpec = { ...env, services: [service({ name: "web", ports: [80] })] };
     const tasks: ProxyTable = {
       tasks: [proxyTask(front, "t", 1, false)],
       viewing: null,
@@ -311,7 +366,7 @@ describe("header rewrites", () => {
 });
 
 describe("data ports", () => {
-  const data: ProjectEnvironment = {
+  const data: TaskSpec = {
     ...env,
     services: [
       service({

@@ -16,22 +16,10 @@ function CloseTask({ sessionId, onDone }: { sessionId: string; onDone: () => voi
   const closeTask = useWorkspaceStore((s) => s.closeTask);
   const setAgentRunning = useWorkspaceStore((s) => s.setAgentRunning);
   const [uncommitted, setUncommitted] = useState<number | null>(null);
-  const [envBytes, setEnvBytes] = useState<number | null>(null);
   const env = useEnvironmentsStore((s) => s.tasks[sessionId]);
   const chat = session ? isChat(session) : false;
   const worktreePath = chat ? undefined : session?.worktreePath;
   const counted = chat ? 0 : uncommitted;
-
-  useEffect(() => {
-    if (chat) return;
-    let cancelled = false;
-    void window.api.getTaskEnvironmentSize(sessionId).then((bytes) => {
-      if (!cancelled) setEnvBytes(bytes);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [sessionId, chat]);
 
   useEffect(() => {
     if (!worktreePath) return;
@@ -74,7 +62,7 @@ function CloseTask({ sessionId, onDone }: { sessionId: string; onDone: () => voi
                 title,
                 branch: session.branch,
                 uncommitted: counted,
-                environment: closeEnvironment(env, envBytes),
+                environment: closeEnvironment(env),
                 conversation: wasConversation(session),
               }
         }
