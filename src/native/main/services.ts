@@ -47,6 +47,7 @@ export function startServices(): void {
     if (reason === "closed") workspaceNames.delete(sessionId);
   });
   registerSpawnSource("nex", (context) => ({
+    env: { CLAUDE_CODE_ARTIFACT: "1" },
     note: nexNote(
       context,
       workspaceNameFor(context.session.id, context.workspaceId),
