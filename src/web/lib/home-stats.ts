@@ -9,7 +9,7 @@ export interface HomeStatsData {
   agents?: { count: number; next: string | null };
   spend?: { today: string; compared: string };
   limit?: { label: string; percent: number; resetsIn: string };
-  environments?: { running: number; usedGb: number; totalGb: number };
+  environments?: { running: number; engine: string };
 }
 
 export function usageStats(

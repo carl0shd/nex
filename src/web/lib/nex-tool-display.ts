@@ -8,7 +8,6 @@ const ESC = String.fromCharCode(27);
 const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]`, "g");
 const OUTPUT_LINES = 8;
 const CREATED_BRANCH = /^Created (\S+) from (\S+) in /;
-const ENVIRONMENT_STARTS = "Its environment starts too.";
 
 interface NexRow {
   verb: string;
@@ -370,7 +369,7 @@ export function nexPermissionPrompt(
   if (name === "start_branch") {
     const branch = text(input.branch);
     const base = text(input.base);
-    const body = [text(input.reason), input.environment === true ? ENVIRONMENT_STARTS : ""];
+    const body = [text(input.reason)];
     return {
       title: base ? `Start ${branch} from ${base}` : `Start ${branch}`,
       subject: "",

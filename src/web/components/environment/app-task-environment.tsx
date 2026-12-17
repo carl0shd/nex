@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import type { EnvLogSection, TaskEnvState } from "@native/environments/types";
 import {
   EnvBannerSlot,
@@ -17,10 +16,12 @@ import {
   envLogText,
   envProblemKey,
   envButtonState,
+  hasContainers,
   mainAddress,
   menuServices,
   startStatus,
 } from "@/lib/task-environment";
+import { useAskForEnvironment } from "@/hooks/use-ask-for-environment";
 import { useEnvironmentsStore } from "@/stores/environments.store";
 import { useWorkspaceStore } from "@/stores/workspace.store";
 
@@ -40,29 +41,6 @@ function useOpenInTask(sessionId: string) {
 const useTaskEnvironment = (sessionId: string): TaskEnvState | undefined =>
   useEnvironmentsStore((s) => s.tasks[sessionId]);
 
-function useTurnOnEnvironment(
-  sessionId: string,
-  env: TaskEnvState | undefined,
-): (() => void) | null {
-  const session = useWorkspaceStore((s) => s.sessions.find((item) => item.id === sessionId));
-  const project = useWorkspaceStore((s) =>
-    s.projects.find((item) => item.id === session?.projectId),
-  );
-  const enabled = useEnvironmentsStore((s) => s.status?.enabled ?? false);
-  const startTask = useEnvironmentsStore((s) => s.startTask);
-  const turnEnvironmentOn = useWorkspaceStore((s) => s.turnEnvironmentOn);
-  const off =
-    enabled &&
-    session?.kind === "worktree" &&
-    (project?.environment?.services.length ?? 0) > 0 &&
-    (!env || env.status === "none");
-  if (!off) return null;
-  return () => {
-    turnEnvironmentOn(sessionId);
-    startTask(sessionId);
-  };
-}
-
 export function AppEnvButton({
   sessionId,
   onLogs,
@@ -75,12 +53,13 @@ export function AppEnvButton({
   const pauseTask = useEnvironmentsStore((s) => s.pauseTask);
   const restartTask = useEnvironmentsStore((s) => s.restartTask);
   const openInTask = useOpenInTask(sessionId);
-  const turnOn = useTurnOnEnvironment(sessionId, env);
+  const ask = useAskForEnvironment(sessionId, env);
   const state = envButtonState(env);
-  if (turnOn) return <EnvButton state="off" label="Start environment" onClick={turnOn} />;
+  if (ask) return <EnvButton state="off" label="Start environment" onClick={ask} />;
   if (!env || !state) return null;
   const main = mainAddress(env);
   const paused = env.status === "paused";
+  const containers = hasContainers(env);
   return (
     <EnvTaskButton
       state={state}
@@ -99,9 +78,11 @@ export function AppEnvButton({
             }
           : undefined,
         onOpenWindow: main ? () => openInTask(main.url) : undefined,
-        onRestart: () => restartTask(sessionId),
-        onTogglePause: () => (paused ? startTask(sessionId) : pauseTask(sessionId)),
-        onLogs: () => onLogs(),
+        ...(containers && {
+          onRestart: () => restartTask(sessionId),
+          onTogglePause: () => (paused ? void startTask(sessionId) : pauseTask(sessionId)),
+          onLogs: () => onLogs(),
+        }),
       }}
     />
   );
@@ -120,9 +101,7 @@ export function AppEnvBanner({
 }) {
   const env = useTaskEnvironment(sessionId);
   const startTask = useEnvironmentsStore((s) => s.startTask);
-  const pauseTask = useEnvironmentsStore((s) => s.pauseTask);
   const restartTask = useEnvironmentsStore((s) => s.restartTask);
-  const navigate = useNavigate();
   const now = useNow(env?.status === "starting" ? TICK_MS : IDLE_TICK_MS);
   const log = useFailureLog(sessionId, env, onLogs);
   const fix = onFix
@@ -135,10 +114,9 @@ export function AppEnvBanner({
 
   function withActions(state: EnvBannerState | null): EnvBannerState | null {
     if (!env || !state) return null;
-    const suggested = env.waiting?.suggestion?.sessionId;
     switch (state.kind) {
       case "paused":
-        return { ...state, onResume: () => startTask(sessionId) };
+        return { ...state, onResume: () => void startTask(sessionId) };
       case "down":
         return {
           ...state,
@@ -150,14 +128,8 @@ export function AppEnvBanner({
         return {
           ...state,
           log,
-          onRetry: () => startTask(sessionId),
+          onRetry: () => restartTask(sessionId),
           onFix: fix,
-        };
-      case "waiting":
-        return {
-          ...state,
-          onManage: () => navigate("/settings", { state: { section: "environments" } }),
-          onPause: suggested ? () => pauseTask(suggested) : undefined,
         };
       default:
         return state;
@@ -195,20 +167,11 @@ function useFailureLog(
 
 export function AppEnvStartStatus({ sessionId }: { sessionId: string }) {
   const env = useTaskEnvironment(sessionId);
-  const pauseTask = useEnvironmentsStore((s) => s.pauseTask);
   const openInTask = useOpenInTask(sessionId);
-  const turnOn = useTurnOnEnvironment(sessionId, env);
-  if (turnOn) return <EnvStartStatus state={{ kind: "off", onStart: turnOn }} />;
+  const ask = useAskForEnvironment(sessionId, env);
+  if (ask) return <EnvStartStatus state={{ kind: "off", onStart: ask }} />;
   const state = startStatus(env);
   if (!state) return null;
-  const suggested = env?.waiting?.suggestion?.sessionId;
   if (state.kind === "ready") return <EnvStartStatus state={{ ...state, onOpen: openInTask }} />;
-  if (state.kind === "waiting") {
-    return (
-      <EnvStartStatus
-        state={{ ...state, onPause: suggested ? () => pauseTask(suggested) : undefined }}
-      />
-    );
-  }
   return <EnvStartStatus state={state} />;
 }

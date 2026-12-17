@@ -58,7 +58,6 @@ const project = (
   baseBranch: "main",
   pullBase: true,
   setup: null,
-  environment: null,
   quickCommands: [],
   brain: null,
   sortOrder,
@@ -101,7 +100,6 @@ const session = (
   sortOrder,
   width: 600,
   envSlug: branch,
-  envOff: false,
   minimized: false,
   kind: "worktree",
   parentId: null,
@@ -128,7 +126,6 @@ const chat = (
   baseBranch: "",
   worktreePath: `/demo/chats/${id}`,
   envSlug: "",
-  envOff: true,
   savedAgentId,
 });
 
@@ -351,6 +348,7 @@ const service = (
   opens: boolean,
 ): TaskEnvService => ({
   name,
+  kind: "container",
   state: "ready",
   address: opens ? (main ? `${slug}.nex` : `${name}.${slug}.nex`) : null,
   url: opens ? `http://${main ? slug : `${name}.${slug}`}.nex` : null,
@@ -375,8 +373,6 @@ const envState = (sessionId: string, projectId: string, slug: string): TaskEnvSt
           service(slug, "mailpit", 8025, false, true),
         ],
   steps: [],
-  memoryMb: 1536,
-  usedGb: 1.2,
   lastActiveAt: now,
   idle: false,
   startedAt: now - 20 * 60_000,
@@ -386,24 +382,11 @@ const envState = (sessionId: string, projectId: string, slug: string): TaskEnvSt
 const taskEnvironments = tasks.map((item) => envState(item.id, item.projectId, item.envSlug));
 
 const environmentStatus: EnvironmentStatus = {
-  supported: true,
-  reasonUnsupported: null,
-  macos: "26.1",
-  hostMemoryGb: 36,
-  memoryChoices: [4, 6, 8, 12, 16],
-  enabled: true,
-  runtime: {
-    installed: true,
-    version: "1.7.1",
-    path: "/usr/local/bin/container",
-    compatible: true,
-    installedByNex: true,
-    running: true,
-  },
-  dns: { domain: "nex", registered: true },
+  engine: { installed: true, running: true, label: "OrbStack", app: "OrbStack", version: "28.3.3" },
+  dns: { domain: "nex", owned: true, registered: true },
   blockedPorts: [],
-  usage: { containers: 10, running: 10, usedGb: 4.8 },
-  setup: null,
+  usage: { tasks: taskEnvironments.length, running: taskEnvironments.length },
+  legacyMachine: false,
 };
 
 const totals = (costUsd: number): UsageTotals => ({
@@ -548,9 +531,6 @@ const overrides: Partial<NexAPI> = {
   ptyEnsure: async () => true,
   getEnvironmentStatus: async () => environmentStatus,
   getTaskEnvironments: async () => taskEnvironments,
-  getTaskEnvironmentSize: async () => null,
-  getEnvironmentCheck: async () => null,
-  getProjectEnvironment: async () => null,
   getSavedAgents: async () => savedAgents,
   getAgentSchedules: async () => schedules,
   getArchivedSessions: async () => [],

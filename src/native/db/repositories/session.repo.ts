@@ -32,7 +32,6 @@ interface SessionRow {
   sort_order: number;
   width: number;
   env_slug: string;
-  env_off: number;
   minimized: number;
   kind: string;
   parent_id: string | null;
@@ -78,7 +77,6 @@ function toSession(row: SessionRow): Session {
     sortOrder: row.sort_order,
     width: row.width,
     envSlug: row.env_slug ?? "",
-    envOff: row.env_off === 1,
     minimized: row.minimized === 1,
     kind: (row.kind ?? "worktree") as Session["kind"],
     parentId: row.parent_id ?? null,
@@ -143,8 +141,8 @@ export function create(input: CreateSessionInput): Session {
 
   const row = getDb()
     .prepare(
-      `INSERT INTO sessions (id, project_id, agent_id, account_id, name, title, branch, base_branch, worktree_path, notes_path, symlinks, sort_order, width, env_off, kind, parent_id, saved_agent_id, run_trigger, run_late)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+      `INSERT INTO sessions (id, project_id, agent_id, account_id, name, title, branch, base_branch, worktree_path, notes_path, symlinks, sort_order, width, kind, parent_id, saved_agent_id, run_trigger, run_late)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     )
     .get(
       input.id ?? randomUUID(),
@@ -160,7 +158,6 @@ export function create(input: CreateSessionInput): Session {
       JSON.stringify(input.symlinks ?? []),
       nextOrder,
       DEFAULT_SESSION_WIDTH,
-      input.envOff ? 1 : 0,
       input.kind ?? "worktree",
       input.parentId ?? null,
       input.savedAgentId ?? null,
@@ -268,7 +265,7 @@ export interface WorktreeConversion {
 export function convertToWorktree(id: string, input: WorktreeConversion): Session {
   const row = getDb()
     .prepare(
-      `UPDATE sessions SET kind = 'worktree', name = ?, branch = ?, base_branch = ?, worktree_path = ?, symlinks = ?, env_slug = ?, env_off = 0 WHERE id = ? RETURNING *`,
+      `UPDATE sessions SET kind = 'worktree', name = ?, branch = ?, base_branch = ?, worktree_path = ?, symlinks = ?, env_slug = ? WHERE id = ? RETURNING *`,
     )
     .get(
       input.name,
@@ -285,12 +282,6 @@ export function convertToWorktree(id: string, input: WorktreeConversion): Sessio
 
 export function setEnvSlug(id: string, slug: string): void {
   getDb().prepare("UPDATE sessions SET env_slug = ? WHERE id = ?").run(slug, id);
-}
-
-export function setEnvOff(id: string, off: boolean): void {
-  getDb()
-    .prepare("UPDATE sessions SET env_off = ? WHERE id = ?")
-    .run(off ? 1 : 0, id);
 }
 
 export function getArchived(): Session[] {

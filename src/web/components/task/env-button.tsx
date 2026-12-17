@@ -2,13 +2,12 @@ import { Globe } from "lucide-react";
 import { Orbit } from "@/components/atoms/orbit";
 import { cn } from "@/lib/utils";
 
-export type EnvState = "running" | "starting" | "paused" | "down" | "waiting" | "off";
+export type EnvState = "running" | "starting" | "paused" | "down" | "off";
 
 const DOT: Record<Exclude<EnvState, "starting" | "off">, string> = {
   running: "bg-green",
   paused: "bg-ink-5",
   down: "bg-red",
-  waiting: "bg-orange",
 };
 
 export function EnvButton({

@@ -43,7 +43,6 @@ export async function startChat(input: StartChatInput): Promise<Session> {
     worktreePath: folder,
     notesPath,
     symlinks: [],
-    envOff: true,
     parentId: input.parentId,
     savedAgentId: input.savedAgentId,
     runTrigger: input.runTrigger,

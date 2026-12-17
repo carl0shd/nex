@@ -220,12 +220,8 @@ describe("nexPermissionPrompt", () => {
       alwaysLabel: "Always allow",
     });
     expect(
-      nexPermissionPrompt(
-        "mcp__nex__start_branch",
-        { branch: "feat/fix-tax", base: "main", environment: true },
-        "",
-      ),
-    ).toMatchObject({ subject: "", body: ["Its environment starts too."] });
+      nexPermissionPrompt("mcp__nex__start_branch", { branch: "feat/fix-tax", base: "main" }, ""),
+    ).toMatchObject({ subject: "", body: [] });
   });
 
   it("words the handoff card", () => {

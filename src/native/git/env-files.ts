@@ -1,65 +1,28 @@
 import { constants, existsSync } from "fs";
 import { copyFile, mkdir } from "fs/promises";
 import { dirname, join, posix } from "path";
-import type { ProjectEnvironment } from "@native/db/types";
-import { composeFiles } from "@native/environments/compose-plan";
 import { gitSilent } from "@native/git/git";
 
 export const MAX_ENV_FILES = 50;
 
-export interface EnvFileSources {
-  files: string[];
-  dirs: string[];
-}
-
-const clean = (path: string) => {
-  const normalized = posix.normalize(path).replace(/^\.\/+|\/+$/g, "");
-  return normalized === "." ? "" : normalized;
-};
-
-const outside = (path: string) => path === ".." || path.startsWith("../") || path.startsWith("/");
-
-export function envFileSources(env: ProjectEnvironment): EnvFileSources {
-  const files = new Set<string>();
-  const dirs = new Set<string>(composeFiles(env).length > 0 ? [""] : []);
-  for (const service of env.services) {
-    for (const file of service.envFiles ?? []) files.add(clean(file));
-    if (service.kind === "app") dirs.add("");
-    if (service.build) dirs.add(clean(service.build.context));
-    for (const mount of service.mounts ?? []) dirs.add(clean(mount.source));
-  }
-  return {
-    files: [...files].filter((file) => file && !outside(file)),
-    dirs: [...dirs].filter((dir) => !outside(dir)),
-  };
-}
-
-const isEnvFile = (dir: string, path: string) => {
-  const rest = dir ? path.slice(dir.length + 1) : path;
-  return (!dir || path.startsWith(`${dir}/`)) && rest.startsWith(".env");
-};
+const SKIPPED = /(^|\/)(node_modules|\.git|\.worktrees|vendor|\.venv)\//;
 
 export interface EnvFileCheck {
   inMain: (path: string) => boolean;
   inWorktree: (path: string) => boolean;
 }
 
-export function pickEnvFiles(
-  sources: EnvFileSources,
-  ignored: Readonly<Record<string, readonly string[]>>,
-  check: EnvFileCheck,
-): string[] {
-  const listed = sources.dirs.flatMap((dir) =>
-    (ignored[dir] ?? []).filter((path) => isEnvFile(dir, path)),
-  );
-  return [...new Set([...sources.files, ...listed])]
-    .filter((path) => !outside(path) && check.inMain(path) && !check.inWorktree(path))
+export function pickEnvFiles(listed: readonly string[], check: EnvFileCheck): string[] {
+  return [...new Set(listed)]
+    .filter((path) => posix.basename(path).startsWith(".env"))
+    .filter((path) => !SKIPPED.test(path) && !path.startsWith("../") && !path.startsWith("/"))
+    .filter((path) => check.inMain(path) && !check.inWorktree(path))
     .toSorted()
     .slice(0, MAX_ENV_FILES);
 }
 
-async function ignoredIn(root: string, dir: string): Promise<string[]> {
-  const cwd = join(root, dir);
+async function ignoredEnvFiles(root: string, repo: string): Promise<string[]> {
+  const cwd = join(root, repo);
   if (!existsSync(cwd)) return [];
   const listed = await gitSilent(cwd, [
     "ls-files",
@@ -67,25 +30,34 @@ async function ignoredIn(root: string, dir: string): Promise<string[]> {
     "--ignored",
     "--exclude-standard",
     "--",
-    ".env*",
+    ":(glob).env*",
+    ":(glob)**/.env*",
   ]);
   return listed
     .split("\n")
     .filter(Boolean)
-    .slice(0, MAX_ENV_FILES)
-    .map((path) => posix.join(dir, path));
+    .map((path) => posix.join(repo, path));
 }
 
-export async function copyEnvFiles(
-  mainPath: string,
-  worktreePath: string,
-  env: ProjectEnvironment,
-): Promise<string[]> {
-  const sources = envFileSources(env);
-  const ignored = Object.fromEntries(
-    await Promise.all(sources.dirs.map(async (dir) => [dir, await ignoredIn(mainPath, dir)])),
-  );
-  const picked = pickEnvFiles(sources, ignored, {
+async function submodulePaths(root: string): Promise<string[]> {
+  if (!existsSync(join(root, ".gitmodules"))) return [];
+  const listed = await gitSilent(root, [
+    "config",
+    "--file",
+    ".gitmodules",
+    "--get-regexp",
+    "\\.path$",
+  ]);
+  return listed
+    .split("\n")
+    .map((line) => line.split(" ").slice(1).join(" ").trim())
+    .filter((path) => path && !path.startsWith("..") && !path.startsWith("/"));
+}
+
+export async function copyEnvFiles(mainPath: string, worktreePath: string): Promise<string[]> {
+  const repos = ["", ...(await submodulePaths(mainPath))];
+  const listed = (await Promise.all(repos.map((repo) => ignoredEnvFiles(mainPath, repo)))).flat();
+  const picked = pickEnvFiles(listed, {
     inMain: (path) => existsSync(join(mainPath, path)),
     inWorktree: (path) => existsSync(join(worktreePath, path)),
   });

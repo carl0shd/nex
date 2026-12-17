@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vite-plus/test";
-import type { Project, Session } from "@native/db/types";
 import type { TaskEnvService, TaskEnvState } from "@native/environments/types";
 import { sidebarEnv } from "@/lib/sidebar-model";
 import {
@@ -8,17 +7,16 @@ import {
   closeEnvironment,
   envButtonLabel,
   envButtonState,
-  idleCount,
-  machineEnvironments,
+  hasContainers,
   mainAddress,
   menuServices,
-  sizeLabel,
   startProgress,
   startStatus,
 } from "@/lib/task-environment";
 
 const service = (overrides: Partial<TaskEnvService>): TaskEnvService => ({
   name: "db",
+  kind: "container",
   state: "ready",
   address: null,
   url: null,
@@ -54,8 +52,6 @@ const env = (overrides: Partial<TaskEnvState> = {}): TaskEnvState => ({
     service({ name: "worker", ports: [] }),
   ],
   steps: [],
-  memoryMb: 2048,
-  usedGb: 1.2,
   lastActiveAt: 0,
   idle: false,
   ...overrides,
@@ -65,7 +61,6 @@ describe("task environment button and menu", () => {
   it("shows a state for every environment that exists", () => {
     expect(envButtonState(undefined)).toBeNull();
     expect(envButtonState(env({ status: "none" }))).toBeNull();
-    expect(envButtonState(env({ status: "queued" }))).toBe("waiting");
     expect(envButtonState(env({ status: "failed" }))).toBe("down");
     expect(envButtonState(env())).toBe("running");
   });
@@ -150,68 +145,46 @@ describe("task environment button and menu", () => {
   });
 });
 
-describe("starting, waiting, down and paused", () => {
+describe("starting, down and paused", () => {
   const starting = env({
     status: "starting",
     startedAt: 1000,
     services: [
       service({}),
       service({ name: "api", state: "starting" }),
-      service({ name: "web", state: "waiting" }),
+      service({ name: "web", state: "stopped" }),
     ],
   });
 
-  it("counts every service that is ready, then the steps that fill its data", () => {
+  it("shows Claude's commands first, then each service as it gets ready", () => {
     expect(startProgress(starting)).toEqual({ step: 1, total: 3 });
     expect(bannerState(starting, 7000)).toEqual({
       kind: "starting",
       elapsed: "6s",
       services: [
-        { name: "db", state: "done" },
-        { name: "api", state: "running" },
-        { name: "web", state: "pending" },
+        { id: "service:db", name: "db", state: "done" },
+        { id: "service:api", name: "api", state: "running" },
+        { id: "service:web", name: "web", state: "pending" },
       ],
     });
     expect(startStatus(starting)).toEqual({ kind: "starting", step: 1, total: 3 });
-    const filling = {
+    const building = {
       ...starting,
-      services: starting.services.map((item) => ({ ...item, state: "ready" as const })),
-      steps: [{ service: "api", command: "make seed", state: "running" as const }],
-    };
-    expect(startStatus(filling)).toEqual({ kind: "filling", step: 3, total: 4 });
-    expect(bannerState(filling, 7000)).toMatchObject({
-      services: [
-        { name: "db", state: "done" },
-        { name: "api", state: "done" },
-        { name: "web", state: "done" },
-        { name: "api data", state: "running" },
+      services: [],
+      steps: [
+        { label: "Building the images", command: "docker compose build", state: "done" as const },
+        {
+          label: "Starting the services",
+          command: "docker compose up -d",
+          state: "running" as const,
+        },
       ],
-    });
-  });
-
-  it("says why it waits and which task to pause", () => {
-    const queued = env({
-      status: "queued",
-      waiting: {
-        reason: "memory",
-        running: 2,
-        max: 3,
-        usedGb: 7.42,
-        budgetGb: 8,
-        suggestion: { sessionId: "s2", title: "Usage panel charts" },
-      },
-    });
-    expect(bannerState(queued, 0)).toEqual({
-      kind: "waiting",
-      reason: "memory",
-      detail: "7.4 of 8 GB in use",
-      suggestion: "Usage panel charts",
-    });
-    expect(startStatus(queued)).toEqual({
-      kind: "waiting",
-      running: 2,
-      max: 3,
-      suggestion: "Usage panel charts",
+    };
+    expect(bannerState(building, 7000)).toMatchObject({
+      services: [
+        { name: "Building the images", state: "done" },
+        { name: "Starting the services", state: "running" },
+      ],
     });
   });
 
@@ -251,10 +224,7 @@ describe("starting, waiting, down and paused", () => {
   });
 });
 
-describe("sidebar and machine popover", () => {
-  const session = (id: string, title: string) => ({ id, title, name: id }) as Session;
-  const project = { id: "p1", name: "nex" } as Project;
-
+describe("sidebar and closing", () => {
   it("marks tasks that start or broke", () => {
     expect(sidebarEnv(env({ status: "starting" }))).toBe("starting");
     expect(sidebarEnv(env({ status: "failed" }))).toBe("down");
@@ -262,59 +232,14 @@ describe("sidebar and machine popover", () => {
     expect(sidebarEnv(env({ status: "paused" }))).toBeUndefined();
   });
 
-  it("lists each environment with what it uses and suggests the idlest one when full", () => {
-    const all = [
-      env({ sessionId: "a", usedGb: 2.6 }),
-      env({ sessionId: "b", idle: true, lastActiveAt: 0, usedGb: 1.1 }),
-      env({ sessionId: "c", status: "paused", pausedAt: 0 }),
-      env({ sessionId: "d", status: "none" }),
-    ];
-    const listed = machineEnvironments(
-      {
-        environments: all,
-        sessions: [session("a", "Fix login"), session("b", "Usage panel"), session("c", "Bump")],
-        projects: [project],
-        nearlyFull: true,
-      },
-      40 * 60_000,
-    );
-    expect(listed).toEqual([
-      {
-        id: "a",
-        title: "Fix login",
-        project: "nex",
-        detail: "4 services",
-        state: "running",
-        gb: 2.6,
-        suggested: false,
-      },
-      {
-        id: "b",
-        title: "Usage panel",
-        project: "nex",
-        detail: "idle 40 min",
-        state: "running",
-        gb: 1.1,
-        suggested: true,
-      },
-      { id: "c", title: "Bump", project: "nex", detail: "", state: "paused", pausedFor: "40m" },
-    ]);
-    expect(idleCount(all)).toBe(1);
-  });
-
-  it("tells the close dialog what goes away", () => {
-    expect(closeEnvironment(undefined, null)).toBeUndefined();
-    expect(closeEnvironment(env({ status: "none" }), null)).toBeUndefined();
-    expect(closeEnvironment(env(), 240e6)).toEqual({
-      size: "240 MB",
-      address: "fix-login.nex",
+  it("tells the close dialog what goes away, never a dev server", () => {
+    expect(closeEnvironment(undefined)).toBeUndefined();
+    expect(closeEnvironment(env({ status: "none", services: [] }))).toBeUndefined();
+    expect(closeEnvironment(env())).toEqual({ address: "fix-login.nex" });
+    const devServer = env({
+      services: [service({ name: "vite", kind: "process", url: "http://fix-login.nex" })],
     });
-  });
-});
-
-describe("sizes", () => {
-  it("formats sizes in MB or GB", () => {
-    expect(sizeLabel(340e6)).toBe("340 MB");
-    expect(sizeLabel(1.42e9)).toBe("1.4 GB");
+    expect(closeEnvironment(devServer)).toBeUndefined();
+    expect(hasContainers(devServer)).toBe(false);
   });
 });

@@ -1,29 +1,22 @@
-import { Container, FolderGit2, Globe, Package, Trash2 } from "lucide-react";
+import { Container, FolderGit2, Package, Trash2 } from "lucide-react";
 import { Button } from "@/components/atoms/button";
 import { ModalCard, ModalConsequence, StatusIcon } from "@/components/primitives/modal-card";
 
-const containersDetail = (count: number) =>
-  count === 0
-    ? "Their containers and data"
-    : `${count} ${count === 1 ? "container" : "containers"} and their data`;
-
-export function RemoveEnvironmentsDialog({
-  containers,
-  removesRuntime,
+export function RemoveOldMachineDialog({
+  engine,
   removing = false,
   onCancel,
   onRemove,
 }: {
-  containers: number;
-  removesRuntime: boolean;
+  engine: string;
   removing?: boolean;
   onCancel?: () => void;
   onRemove?: () => void;
 }) {
   return (
     <ModalCard
-      title="Remove environments?"
-      description="Nex deletes the environments it created and asks for your password once to remove its .nex addresses. You can set environments up again from Settings."
+      title="Remove Nex’s old machine?"
+      description={`Environments now run on ${engine}. Claude starts each task’s environment there again, with a fresh database.`}
       icon={<StatusIcon tone="red" icon={Trash2} />}
       onClose={onCancel}
       footer={
@@ -31,7 +24,7 @@ export function RemoveEnvironmentsDialog({
           <span className="ml-auto" />
           <Button onClick={onCancel}>Cancel</Button>
           <Button variant="danger" disabled={removing} onClick={onRemove}>
-            {removing ? "Removing…" : "Remove environments"}
+            {removing ? "Removing…" : "Remove machine"}
           </Button>
         </>
       }
@@ -39,25 +32,15 @@ export function RemoveEnvironmentsDialog({
       <div className="flex flex-col">
         <ModalConsequence
           icon={Package}
-          title="Environments"
-          detail={containersDetail(containers)}
+          title="Old environments"
+          detail="Their containers and data"
           outcome="Deleted"
           warn
         />
         <ModalConsequence
-          icon={Globe}
-          title=".nex addresses"
-          detail="Registered on this Mac"
-          outcome="Removed"
-        />
-        <ModalConsequence
           icon={Container}
           title="Colima"
-          detail={
-            removesRuntime
-              ? "Its Nex machine goes; Colima and Docker stay in Homebrew"
-              : "Its Nex machine goes; your Colima and Docker stay"
-          }
+          detail="Its Nex machine goes; Colima stays installed"
           outcome="Machine deleted"
         />
         <ModalConsequence

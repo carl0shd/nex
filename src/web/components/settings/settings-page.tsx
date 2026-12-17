@@ -3,8 +3,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { Monitor, Moon, Play, Plus, Sun } from "lucide-react";
 import type { Preferences } from "@native/db/types";
 import { ClaudeTile } from "@/components/atoms/agent-tile";
-import { SetupProgress, type SetupProgressPhase } from "@/components/environment/setup-progress";
-import type { CheckItem } from "@/components/onboarding/check-list";
 import { Button } from "@/components/atoms/button";
 import { DitherScene } from "@/components/atoms/dither-scene";
 import { SparkleWord } from "@/components/atoms/sparkle-word";
@@ -33,13 +31,14 @@ import {
   LicensesView,
   type PackageLicense,
 } from "@/components/settings/licenses-view";
-import { RemoveEnvironmentsDialog } from "@/components/settings/remove-environments-dialog";
-import { RuntimeCard, type RuntimeStatus } from "@/components/settings/runtime-card";
+import { RemoveOldMachineDialog } from "@/components/settings/remove-old-machine-dialog";
+import { RuntimeCard } from "@/components/settings/runtime-card";
 import { SettingsIndex, type SettingsIndexGroup } from "@/components/settings/settings-index";
 import { SettingsSection } from "@/components/settings/settings-section";
 import * as OPTIONS from "@/components/settings/settings-values";
 import { ShortcutRow } from "@/components/settings/shortcut-row";
 import { WorkspaceCard, type SettingsWorkspace } from "@/components/settings/workspace-card";
+import type { AddressesState, EngineView } from "@/lib/environments";
 import { ImportRepoButton } from "@/components/settings/import-repo-button";
 import type { WorkspaceLookChange } from "@/components/sidebar/workspace-header";
 import { DEFAULT_SHORTCUTS, shortcutConflict, type ShortcutId } from "@/lib/app-shortcuts";
@@ -71,25 +70,14 @@ interface Section {
   groups: Group[];
 }
 
-export interface SettingsEnvironmentSetup {
-  items: readonly CheckItem[];
-  current: number;
-  phase: SetupProgressPhase;
-  leftLabel?: string;
-  took?: string;
-  error?: string;
-}
-
 export interface SettingsEnvironments {
-  unsupported: { title: string; description: string } | null;
-  enabled: boolean;
-  runtime: RuntimeStatus;
-  containers: number;
-  memory: string;
-  memoryOptions: readonly SelectOption<string>[];
-  setup: SettingsEnvironmentSetup | null;
-  removesRuntime: boolean;
-  removing: boolean;
+  engine: EngineView;
+  addresses: AddressesState | null;
+  running: number;
+  opening: boolean;
+  blocked?: string;
+  legacyMachine: boolean;
+  removingLegacy: boolean;
 }
 
 export interface SettingsData {
@@ -142,12 +130,9 @@ export interface SettingsActions {
   onRescan: () => void;
   onUpgradeClaude: () => void;
   onShowDataFolder: () => void;
-  onSetUpEnvironments: () => void;
-  onShowEnvironmentLog: () => void;
-  onRestartEnvironments: () => void;
+  onOpenDockerApp: () => void;
   onRepairAddresses: () => void;
-  onEnvironmentMemory: (memory: string) => void;
-  onRemoveEnvironments: () => Promise<void>;
+  onRemoveOldMachine: () => Promise<void>;
 }
 
 type SelectKey = {
@@ -292,78 +277,10 @@ function scrollToSection(root: HTMLElement | null, id: string, behavior: ScrollB
 
 function environmentGroups(
   env: SettingsEnvironments,
-  values: Preferences,
   actions: SettingsActions,
   select: (key: SelectKey, options: readonly SelectOption<string>[]) => ReactNode,
-  onUninstall: () => void,
+  onRemoveOldMachine: () => void,
 ): Group[] {
-  if (env.unsupported) {
-    return [
-      card("env-unsupported", [row(env.unsupported.title, env.unsupported.description, null)]),
-    ];
-  }
-  const memory = row(
-    "Memory for environments",
-    "Shared by every task. New environments wait when it is full.",
-    <SelectMenu
-      value={env.memory}
-      options={env.memoryOptions}
-      onChange={actions.onEnvironmentMemory}
-      className="w-[90px] min-w-0"
-    />,
-  );
-  if (!env.enabled) {
-    const { setup } = env;
-    return [
-      ...(setup
-        ? [
-            {
-              key: "env-progress",
-              card: false,
-              blocks: [
-                custom(
-                  "env-progress",
-                  ["Set up environments", ...setup.items.map((item) => item.label)],
-                  <SetupProgress
-                    items={setup.items}
-                    current={setup.current}
-                    phase={setup.phase}
-                    leftLabel={setup.leftLabel}
-                    took={setup.took}
-                  />,
-                ),
-              ],
-            },
-          ]
-        : []),
-      card("env-setup", [
-        memory,
-        row(
-          setup?.phase === "failed" ? "Setup stopped" : "Set up environments",
-          setup?.error ??
-            "Installs Colima and Docker with Homebrew and registers .nex addresses on this Mac.",
-          <>
-            {setup && (
-              <Button variant="quiet" size="sm" onClick={actions.onShowEnvironmentLog}>
-                Show log
-              </Button>
-            )}
-            <Button
-              size="sm"
-              disabled={setup?.phase === "running"}
-              onClick={actions.onSetUpEnvironments}
-            >
-              {setup?.phase === "running"
-                ? "Setting up…"
-                : setup?.phase === "failed"
-                  ? "Try again"
-                  : "Set up"}
-            </Button>
-          </>,
-        ),
-      ]),
-    ];
-  }
   return [
     {
       key: "env-runtime",
@@ -371,10 +288,14 @@ function environmentGroups(
       blocks: [
         custom(
           "runtime",
-          ["Colima", "Docker", "Restart", "Repair", ".nex addresses", env.runtime.version ?? ""],
+          [env.engine.label, "Docker", "OrbStack", "Repair", ".nex addresses"],
           <RuntimeCard
-            runtime={env.runtime}
-            onRestart={actions.onRestartEnvironments}
+            engine={env.engine}
+            addresses={env.addresses}
+            running={env.running}
+            blocked={env.blocked}
+            opening={env.opening}
+            onOpen={actions.onOpenDockerApp}
             onRepair={actions.onRepairAddresses}
           />,
         ),
@@ -383,35 +304,27 @@ function environmentGroups(
     card(
       "env-behaviour",
       [
-        memory,
-        row(
-          "Run at most",
-          "New tasks wait for room once this many are running.",
-          select("envRunAtMost", OPTIONS.RUN_AT_MOST),
-        ),
         row(
           "Pause idle environments after",
-          "Frees memory. They resume when you open the task.",
+          "Frees memory. They resume when Claude works in the task again.",
           select("envPauseAfter", OPTIONS.PAUSE_AFTER),
-        ),
-        switchRow(
-          "Start when a task is created",
-          "Otherwise it starts the first time you open the task.",
-          values.envStartOnCreate,
-          (checked) => actions.onPreference("envStartOnCreate", checked),
         ),
       ],
       "Behaviour",
     ),
-    card("env-remove", [
-      row(
-        "Remove environments",
-        "Deletes every environment Nex created. Projects are not touched.",
-        <Button variant="destructive" size="sm" onClick={onUninstall}>
-          Uninstall…
-        </Button>,
-      ),
-    ]),
+    ...(env.legacyMachine
+      ? [
+          card("env-legacy", [
+            row(
+              "Nex’s old machine",
+              "Colima still keeps the environments Nex used to create. Nothing uses them now.",
+              <Button variant="destructive" size="sm" onClick={onRemoveOldMachine}>
+                Remove…
+              </Button>,
+            ),
+          ]),
+        ]
+      : []),
   ];
 }
 
@@ -885,9 +798,9 @@ export function SettingsPage({
           {
             id: "environments",
             title: "Environments",
-            description: "Each task can run its own services and data.",
+            description: "Claude runs each task’s services in your Docker, and Nex follows them.",
             part: "work" as const,
-            groups: environmentGroups(data.environments, values, actions, select, () =>
+            groups: environmentGroups(data.environments, actions, select, () =>
               setUninstalling(true),
             ),
           },
@@ -1229,14 +1142,11 @@ export function SettingsPage({
       )}
       {uninstalling && data.environments && (
         <Overlay fullWindow onClose={() => setUninstalling(false)}>
-          <RemoveEnvironmentsDialog
-            containers={data.environments.containers}
-            removesRuntime={data.environments.removesRuntime}
-            removing={data.environments.removing}
+          <RemoveOldMachineDialog
+            engine={data.environments.engine.label}
+            removing={data.environments.removingLegacy}
             onCancel={() => setUninstalling(false)}
-            onRemove={() =>
-              void actions.onRemoveEnvironments().finally(() => setUninstalling(false))
-            }
+            onRemove={() => void actions.onRemoveOldMachine().finally(() => setUninstalling(false))}
           />
         </Overlay>
       )}

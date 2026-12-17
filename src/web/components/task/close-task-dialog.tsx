@@ -16,7 +16,7 @@ export type CloseTaskSummary =
       title: string;
       branch: string;
       uncommitted: number;
-      environment?: { size?: string; address?: string };
+      environment?: { address?: string };
       conversation?: boolean;
     }
   | { kind: "chat"; title: string };
@@ -116,11 +116,7 @@ export function CloseTaskDialog({
             <ModalConsequence
               icon={Database}
               title="Environment data"
-              detail={
-                task.environment.size
-                  ? `Its database copy and uploads · ${task.environment.size}`
-                  : "Its database copy and uploads"
-              }
+              detail="Its containers, database and uploads"
               outcome="Deleted"
             />
             {task.environment.address && (

@@ -73,6 +73,7 @@ describe("environment status", () => {
     services: [
       {
         name: "web",
+        kind: "container",
         state: "ready",
         address: "fix-tax.nex",
         url: "http://fix-tax.nex",
@@ -83,6 +84,7 @@ describe("environment status", () => {
       },
       {
         name: "api",
+        kind: "container",
         state: "exited",
         detail: "exit 1",
         address: null,
@@ -94,8 +96,6 @@ describe("environment status", () => {
       },
     ],
     steps: [],
-    memoryMb: 512,
-    usedGb: 0,
     lastActiveAt: 0,
     idle: false,
     down: { service: "api", code: 1, line: "Error: no database" },
@@ -112,19 +112,6 @@ describe("environment status", () => {
         "Ports:",
         "- localhost:5432 is used by another app",
       ].join("\n"),
-    );
-  });
-
-  it("explains why a start waits", () => {
-    const waiting: TaskEnvState = {
-      ...state,
-      status: "queued",
-      services: [],
-      blockedPorts: [],
-      waiting: { reason: "count", running: 3, max: 3, usedGb: 4, budgetGb: 8 },
-    };
-    expect(envStatusText(waiting)).toBe(
-      "Status: waiting to start, because 3 of 3 environments already run",
     );
   });
 });

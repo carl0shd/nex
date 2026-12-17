@@ -3,13 +3,7 @@ import { IPC } from "@native/ipc/channels";
 import type { TerminalStatus } from "@native/db/types";
 import type { PtyMark } from "@native/pty/scrollback";
 import type { AttentionReport } from "@native/agents/attention";
-import type {
-  EnvCheckInput,
-  EnvCheckState,
-  EnvSetupState,
-  TaskEnvState,
-} from "@native/environments/types";
-import type { ProjectEnvironment } from "@native/db/types";
+import type { TaskEnvState } from "@native/environments/types";
 
 type SpeechEvent = {
   type: "state" | "partial" | "final" | "error" | "end" | "devicesChanged";
@@ -369,34 +363,10 @@ const api = {
   },
 
   getEnvironmentStatus: () => ipcRenderer.invoke(IPC.ENV_STATUS),
-  setupEnvironments: () => ipcRenderer.invoke(IPC.ENV_SETUP),
-  restartEnvironments: () => ipcRenderer.invoke(IPC.ENV_RESTART),
   repairEnvironmentAddresses: () => ipcRenderer.invoke(IPC.ENV_REPAIR_ADDRESSES),
-  uninstallEnvironments: () => ipcRenderer.invoke(IPC.ENV_UNINSTALL),
+  openDockerApp: () => ipcRenderer.invoke(IPC.ENV_OPEN_APP),
+  removeOldEnvironmentMachine: () => ipcRenderer.invoke(IPC.ENV_REMOVE_OLD_MACHINE),
   showEnvironmentLog: () => ipcRenderer.invoke(IPC.ENV_SHOW_LOG),
-  onEnvironmentSetup: (callback: (state: EnvSetupState) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, state: EnvSetupState): void =>
-      callback(state);
-    ipcRenderer.on(IPC.ENV_SETUP_PROGRESS, handler);
-    return () => ipcRenderer.removeListener(IPC.ENV_SETUP_PROGRESS, handler);
-  },
-  detectEnvironment: (path: string) => ipcRenderer.invoke(IPC.ENV_DETECT, path),
-  detectProjectEnvironment: (projectId: string) =>
-    ipcRenderer.invoke(IPC.ENV_DETECT_PROJECT, projectId),
-  getProjectEnvironment: (projectId: string) => ipcRenderer.invoke(IPC.ENV_PROJECT_GET, projectId),
-  saveProjectEnvironment: (projectId: string, environment: ProjectEnvironment) =>
-    ipcRenderer.invoke(IPC.ENV_PROJECT_SAVE, projectId, environment),
-  checkEnvironment: (input: EnvCheckInput) => ipcRenderer.invoke(IPC.ENV_CHECK, input),
-  stopEnvironmentCheck: (projectPath: string) =>
-    ipcRenderer.invoke(IPC.ENV_CHECK_STOP, projectPath),
-  getEnvironmentCheck: (projectPath: string) =>
-    ipcRenderer.invoke(IPC.ENV_CHECK_STATE, projectPath),
-  onEnvironmentCheck: (callback: (state: EnvCheckState) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, state: EnvCheckState): void =>
-      callback(state);
-    ipcRenderer.on(IPC.ENV_CHECK_PROGRESS, handler);
-    return () => ipcRenderer.removeListener(IPC.ENV_CHECK_PROGRESS, handler);
-  },
   getTaskEnvironments: () => ipcRenderer.invoke(IPC.ENV_TASK_GET_ALL),
   startTaskEnvironment: (sessionId: string) => ipcRenderer.invoke(IPC.ENV_TASK_START, sessionId),
   pauseTaskEnvironment: (sessionId: string) => ipcRenderer.invoke(IPC.ENV_TASK_PAUSE, sessionId),
@@ -410,8 +380,6 @@ const api = {
     ipcRenderer.invoke(IPC.ENV_TASK_VIEW, sessionId),
   openTaskEnvironmentLogs: (sessionId: string, service?: string) =>
     ipcRenderer.invoke(IPC.ENV_TASK_LOGS, sessionId, service),
-  getTaskEnvironmentSize: (sessionId: string) => ipcRenderer.invoke(IPC.ENV_TASK_SIZE, sessionId),
-  pauseIdleTaskEnvironments: () => ipcRenderer.invoke(IPC.ENV_TASK_PAUSE_IDLE),
   onTaskEnvironment: (callback: (state: TaskEnvState) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: TaskEnvState): void =>
       callback(state);

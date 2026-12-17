@@ -78,20 +78,13 @@ function serviceLine(service: TaskEnvService): string {
 }
 
 function statusLine(state: TaskEnvState): string {
-  if (state.status === "queued" && state.waiting) {
-    const why =
-      state.waiting.reason === "count"
-        ? `${state.waiting.running} of ${state.waiting.max} environments already run`
-        : `it needs memory (${state.waiting.usedGb} of ${state.waiting.budgetGb} GB in use)`;
-    return `Status: waiting to start, because ${why}`;
-  }
   if (state.status === "down" && state.down) {
     const code = state.down.code === null ? "" : ` with code ${state.down.code}`;
     return `Status: ${state.down.service} stopped${code}: ${state.down.line}`;
   }
   if (state.status === "failed") return `Status: failed${state.error ? `: ${state.error}` : ""}`;
   if (state.status === "paused") return "Status: paused";
-  return `Status: ${state.status === "none" ? "not started" : state.status}`;
+  return `Status: ${state.status === "none" ? "nothing running" : state.status}`;
 }
 
 export function envStatusText(state: TaskEnvState): string {

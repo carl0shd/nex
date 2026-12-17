@@ -24,8 +24,7 @@ import { nameBranchFromConversation } from "@native/chats/refine-title";
 import { publishBranchProgress } from "@native/chats/session-events";
 import { sessionPlace } from "@native/chats/session-place";
 import { taskSlug } from "@native/environments/task-env-plan";
-import { environmentsEnabled } from "@native/environments/service";
-import { startTaskEnvironmentOnCreate, takenEnvSlugs } from "@native/environments/task-env";
+import { takenEnvSlugs } from "@native/environments/task-env";
 import {
   branchRefs,
   deleteBranch,
@@ -36,7 +35,6 @@ import {
   removeWorktree,
 } from "@native/git/git";
 import { prepareWorktree, startSetup } from "@native/git/start-work";
-import { readPreferences } from "@native/main/preferences";
 import { nexToolName } from "@native/nex-mcp/registry";
 
 export class BranchError extends Error {}
@@ -63,14 +61,6 @@ const branching = new Set<string>();
 
 const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split("\n")[0].trim();
-
-function environmentStarts(project: Project): boolean {
-  return (
-    Boolean(project.environment?.services.length) &&
-    environmentsEnabled() &&
-    readPreferences().envStartOnCreate !== false
-  );
-}
 
 function guard(sessionId: string): { session: Session; project: Project } {
   const place = sessionPlace(sessionId);
@@ -130,12 +120,7 @@ async function resolveBranch(
   return { ...name, base, startPoint };
 }
 
-async function askFirst(
-  session: Session,
-  project: Project,
-  resolved: ResolvedBranch,
-  input: StartBranchInput,
-) {
+async function askFirst(session: Session, resolved: ResolvedBranch, input: StartBranchInput) {
   const automatic = session.runTrigger !== null && AUTOMATIC.has(session.runTrigger);
   if (!automatic && NO_CARD_MODES.has(agentSettingsOf(session.id).mode)) return;
   const reason = input.reason?.trim();
@@ -147,7 +132,6 @@ async function askFirst(
       branch: resolved.branch,
       base: resolved.base,
       ...(reason && { reason }),
-      ...(environmentStarts(project) && { environment: true }),
     },
     suggestions: [],
   });
@@ -201,9 +185,8 @@ function refuseUnlessWanted(sessionId: string, stopped: boolean): void {
   if (refused) throw new BranchError(refused);
 }
 
-function successText(resolved: ResolvedBranch, worktreePath: string, project: Project): string {
-  const environment = environmentStarts(project) ? "; its environment starts when you move" : "";
-  return `Created ${resolved.branch} from ${resolved.base} in ${worktreePath}${environment}. Nex moves this conversation there when this turn ends and then asks you to continue. End your turn now with one line saying what you'll do next. Don't call other tools: the main checkout stays read-only.`;
+function successText(resolved: ResolvedBranch, worktreePath: string): string {
+  return `Created ${resolved.branch} from ${resolved.base} in ${worktreePath}. Nex moves this conversation there when this turn ends and then asks you to continue. End your turn now with one line saying what you'll do next. Don't call other tools: the main checkout stays read-only.`;
 }
 
 export async function startBranch(sessionId: string, input: StartBranchInput): Promise<string> {
@@ -228,7 +211,7 @@ export async function startBranch(sessionId: string, input: StartBranchInput): P
     if (!input.forced) {
       refuseUnlessWanted(sessionId, stopped);
       try {
-        await askFirst(session, project, resolved, input);
+        await askFirst(session, resolved, input);
       } catch (error) {
         refuseUnlessWanted(sessionId, stopped);
         throw error;
@@ -264,7 +247,7 @@ export async function startBranch(sessionId: string, input: StartBranchInput): P
       );
     });
     if (!held) console.warn(`${sessionId} stopped before its move; the next message moves it.`);
-    return successText(final, worktreePath, project);
+    return successText(final, worktreePath);
   } catch (error) {
     if (created) {
       await removeWorktree(project.path, created.worktreePath).catch(() => {});
@@ -298,10 +281,9 @@ export async function forceBranch(sessionId: string): Promise<Session> {
 }
 
 export function initBranchSetup(): void {
-  onSessionMoved((sessionId, { startup }) => {
+  onSessionMoved((sessionId) => {
     const place = sessionPlace(sessionId);
     if (!place?.codeProject) return;
     if (place.codeProject.setup) startSetup(place.session, place.codeProject.setup);
-    if (!startup) startTaskEnvironmentOnCreate(sessionId);
   });
 }

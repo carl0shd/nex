@@ -5,7 +5,6 @@ import { outsideJobs } from "@native/jobs/qos";
 import { run } from "./cli";
 import { WEB_ENTRY_PORT } from "./definition";
 import { envInstance } from "./instance";
-import { composeProject } from "./compose-plan";
 import { proxyPageHtml, wantsHtml, type ProxyPage } from "./proxy-page";
 import {
   forwardedHeaders,
@@ -77,10 +76,8 @@ const changed = () => {
   for (const listener of changeListeners) listener();
 };
 
-export function forgetAddresses(slug?: string): void {
-  for (const key of addresses.keys()) {
-    if (!slug || key.startsWith(`${composeProject(slug)}-`)) addresses.delete(key);
-  }
+export function forgetAddresses(): void {
+  addresses.clear();
 }
 
 const sameUpstream = (a: Upstream | null, b: Upstream | null) =>
@@ -291,7 +288,7 @@ function missPage({ miss, slug }: RouteMiss): ProxyPage {
     return {
       tone: "waiting",
       title: `${slug ?? "This task"} is paused`,
-      detail: "Open the task in Nex to resume it. This page reloads once it's back.",
+      detail: "Resume it from the task in Nex. This page reloads once it's back.",
       text: `The environment of ${task} is paused. Open the task in Nex to resume it.`,
       retrySeconds: 4,
     };
@@ -309,7 +306,7 @@ function missPage({ miss, slug }: RouteMiss): ProxyPage {
     tone: "quiet",
     title: "Nothing is running here",
     detail: slug
-      ? `Nex isn't running ${slug} right now. The task may be closed, waiting its turn, or have its environment off.`
+      ? `Nothing of ${slug} is running right now. Ask Claude in that task to start it.`
       : "Open a task's address to reach its environment.",
     text: "Nex has no running task at this address.",
   };

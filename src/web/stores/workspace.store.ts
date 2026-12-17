@@ -74,7 +74,6 @@ interface WorkspaceStore {
   renameTask: (id: string, title: string) => Promise<void>;
   reorderTasks: (orderedIds: readonly string[]) => void;
   setTaskWidth: (id: string, width: number) => void;
-  turnEnvironmentOn: (id: string) => void;
   setTaskMinimized: (id: string, minimized: boolean) => void;
   setWorkspaceHidden: (id: string, hidden: boolean) => void;
   closeTask: (id: string) => Promise<void>;
@@ -415,13 +414,6 @@ export const useWorkspaceStore = create<WorkspaceStore>((set, get) => {
         sessions: state.sessions.map((item) => (item.id === id ? { ...item, width } : item)),
       }));
       void window.api.updateSession(id, { width });
-    },
-    turnEnvironmentOn: (id) => {
-      set((state) => ({
-        sessions: state.sessions.map((item) =>
-          item.id === id ? { ...item, envOff: false } : item,
-        ),
-      }));
     },
     setTaskMinimized: (id, minimized) => {
       setMinimized(id, minimized);

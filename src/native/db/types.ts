@@ -36,64 +36,6 @@ export interface ProjectSetup {
   script: { on: boolean; path: string };
 }
 
-export type EnvServiceKind = "image" | "app" | "build";
-
-export interface EnvBuild {
-  context: string;
-  dockerfile: string;
-  target?: string;
-  args?: Record<string, string>;
-  contexts?: Record<string, string>;
-  ssh?: boolean;
-}
-
-export interface EnvMount {
-  source: string;
-  target: string;
-  readOnly?: boolean;
-}
-
-export interface EnvHostPort {
-  host: number;
-  container: number;
-}
-
-export interface EnvServiceDef {
-  name: string;
-  kind: EnvServiceKind;
-  image: string;
-  build?: EnvBuild;
-  entrypoint?: string;
-  command?: string;
-  workdir?: string;
-  mounts?: EnvMount[];
-  volumes?: string[];
-  ports: number[];
-  hostPorts?: EnvHostPort[];
-  env: Record<string, string>;
-  envFiles?: string[];
-  data?: { path: string };
-  dependsOn: string[];
-  ready?: { command?: string[]; port?: number };
-  seed?: { file: string };
-  memoryMb: number;
-}
-
-export interface EnvPrepareStep {
-  service: string;
-  command: string;
-}
-
-export interface ProjectEnvironment {
-  services: EnvServiceDef[];
-  compose?: { files: string[] };
-  prepare?: EnvPrepareStep[];
-  taskPrepare?: EnvPrepareStep[];
-  source: "detected" | "edited";
-  detectedFrom: string[];
-  warnings: string[];
-}
-
 export type ProjectKind = "code" | "general";
 
 export interface Project {
@@ -106,7 +48,6 @@ export interface Project {
   baseBranch: string;
   pullBase: boolean;
   setup: ProjectSetup | null;
-  environment: ProjectEnvironment | null;
   quickCommands: QuickCommand[];
   brain: string | null;
   sortOrder: number;
@@ -126,7 +67,6 @@ export interface CreateProjectInput {
   baseBranch?: string;
   pullBase?: boolean;
   setup?: ProjectSetup | null;
-  environment?: ProjectEnvironment | null;
   quickCommands?: QuickCommand[];
 }
 
@@ -137,7 +77,6 @@ export interface UpdateProjectInput {
   baseBranch?: string;
   pullBase?: boolean;
   setup?: ProjectSetup | null;
-  environment?: ProjectEnvironment | null;
   quickCommands?: QuickCommand[];
   brain?: string | null;
   sortOrder?: number;
@@ -233,7 +172,6 @@ export interface Session {
   sortOrder: number;
   width: number;
   envSlug: string;
-  envOff: boolean;
   minimized: boolean;
   kind: SessionKind;
   parentId: string | null;
@@ -259,7 +197,6 @@ export interface CreateSessionInput {
   worktreePath: string;
   notesPath?: string;
   symlinks?: string[];
-  envOff?: boolean;
   parentId?: string;
   savedAgentId?: string;
   runTrigger?: RunTrigger;
@@ -312,7 +249,6 @@ export interface StartWorkInput {
   baseBranch?: string;
   prompt?: string;
   agentSettings?: { model: string; effort: string; mode: string };
-  environment?: boolean;
   resumeClaudeSession?: { id: string; title: string; updatedAt: number; path: string };
 }
 
@@ -416,10 +352,7 @@ export interface Preferences {
   showUsage: boolean;
   warnAt: string;
   dailyAlert: string;
-  envMemory: string;
-  envRunAtMost: string;
   envPauseAfter: string;
-  envStartOnCreate: boolean;
   keepInMenuBar: boolean;
   openAtLogin: boolean;
 }

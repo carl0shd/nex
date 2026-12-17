@@ -22,8 +22,6 @@ export function envChipLabel(env: TaskEnvState): EnvChipLabel | null {
       const { step, total } = startProgress(env);
       return { tone: "orange", host, detail: `starting, ${step} of ${total}` };
     }
-    case "queued":
-      return { tone: "orange", host, detail: "waiting for room" };
     case "paused":
       return { tone: "idle", host, detail: "paused" };
     case "down":

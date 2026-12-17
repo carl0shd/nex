@@ -73,6 +73,7 @@ import {
   ThoughtToggle,
 } from "@/components/task/agent-flow";
 import { WorkingLine } from "@/components/task/conversation";
+import { AppBackgroundWork } from "@/components/task/background-work";
 import { ConversationFrozen, useConversationClock } from "@/components/task/conversation-frozen";
 import {
   HoveredResponse,
@@ -1722,6 +1723,9 @@ function Conversation({
               footer={hasFooter}
               compacting={compacting}
             />
+            {sessionId && (
+              <AppBackgroundWork sessionId={sessionId} className={cn(spaced && "mt-3")} />
+            )}
             {branchStep && (
               <div key={branchStep} className={cn("enter-fade", spaced && "mt-3")}>
                 <WorkingLine>{branchStep}</WorkingLine>
