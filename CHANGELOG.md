@@ -1,5 +1,14 @@
 # nex
 
+## 2.7.1
+
+### Patch Changes
+
+- c776d68: Claude can now publish artifacts from tasks and chats, as it does in Claude Code.
+- ae060d2: We fixed an issue where pressing Esc to close an image in a task also stopped Claude.
+- 0239687: We fixed the edge of the selected terminal tab being cut off in the shell.
+- ae060d2: We fixed an issue where the first letter you typed outside the message box only focused it, so you had to type it again.
+
 ## 2.7.0
 
 ### Minor Changes
