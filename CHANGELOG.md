@@ -1,5 +1,20 @@
 # nex
 
+## 3.0.0
+
+### Major Changes
+
+- 9d861a6: Environments now run on the Docker you already use, like OrbStack or Docker Desktop: Claude starts each task's services there, and Nex follows them with their steps, their state and an address for each task. Nex no longer installs or runs its own machine, so tasks start their environments again on your Docker, and Settings lets you remove the old one.
+
+### Minor Changes
+
+- 9d861a6: Dev servers running from a task, like Vite or Rails, now show up in its environment with their own address.
+
+### Patch Changes
+
+- 9d861a6: Commands Claude leaves running in the background now show at the end of the conversation with how long they've run and a Stop button.
+- 9d861a6: We simplified adding a project: there is no environment to configure anymore, since Claude works out what each task needs.
+
 ## 2.7.1
 
 ### Patch Changes
