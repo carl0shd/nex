@@ -65,6 +65,9 @@ export function ImageViewer({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={names[index] ?? `Image ${index + 1}`}
       onClick={(event) => {
         if (view.scale > 1 || justDragged() || isClickable(event.target)) return;
         onClose();
