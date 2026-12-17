@@ -17,6 +17,7 @@ export interface TerminalTabItem {
 
 const TAB_GAP = 4;
 const NEW_BUTTON = 26;
+const SHADOW_ROOM = 8;
 
 interface Measure {
   widths: number[];
@@ -129,7 +130,7 @@ export function TerminalTabs({
         setMeasure({
           widths: items.slice(0, -1),
           moreWidth: items.at(-1) ?? 0,
-          available: row.clientWidth - NEW_BUTTON,
+          available: row.clientWidth - NEW_BUTTON - SHADOW_ROOM,
         }),
       );
     });
@@ -150,13 +151,13 @@ export function TerminalTabs({
       ref={rowRef}
       role="tablist"
       aria-label="Terminals"
-      className="relative flex min-w-0 flex-1 items-center gap-1 overflow-hidden"
+      className="relative -m-1 flex min-w-0 flex-1 items-center gap-1 overflow-hidden p-1"
     >
       <div
         ref={measureRef}
         aria-hidden
         inert
-        className="pointer-events-none invisible absolute top-0 left-0 flex"
+        className="pointer-events-none invisible absolute top-1 left-1 flex"
       >
         {terminals.map((terminal) => (
           <TerminalTab
